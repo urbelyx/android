@@ -1,0 +1,10 @@
+node_modules/
+dist/
+build/
+.env
+.env.*
+.gradle/
+local.properties
+*.jks
+*.keystore
+google-services.json
