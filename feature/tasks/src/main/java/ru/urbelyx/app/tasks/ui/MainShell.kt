@@ -64,7 +64,7 @@ fun MainShell(controller: AppController, session: SignedIn, version: String) {
     if (creating) {
         BackHandler { creating = false }
         Column(Modifier.fillMaxSize()) {
-            TopBar("Новая задача", onBack = { creating = false })
+            TopBar("Новая заявка", onBack = { creating = false })
             // Box обязателен: лист выбора ложится поверх экрана. В Column ему осталась бы нулевая высота.
             Box(Modifier.weight(1f)) {
                 CreateTaskScreen(session, onCreated = { creating = false; refreshKey++; openTaskId = it.id },
@@ -76,7 +76,7 @@ fun MainShell(controller: AppController, session: SignedIn, version: String) {
     if (openTaskId != null) {
         BackHandler { openTaskId = null }
         Column(Modifier.fillMaxSize()) {
-            TopBar("Задача", onBack = { openTaskId = null })
+            TopBar("Заявка", onBack = { openTaskId = null })
             // Box обязателен: листы действий ложатся поверх карточки. В Column им осталась бы нулевая высота.
             Box(Modifier.weight(1f)) {
                 TaskDetailScreen(session, openTaskId!!, onChanged = { refreshKey++ }, onSignedOut = controller::signedOut)
@@ -98,7 +98,7 @@ fun MainShell(controller: AppController, session: SignedIn, version: String) {
             val title = if (profile) "Профиль" else section?.title ?: "Urbelyx"
             TopBar(title, subtitle = session.me.name, onMenu = { scope.launch { drawer.open() } }) {
                 if (!profile && section == Section.TASKS && session.me.can(Permission.TASKS_CREATE)) {
-                    IconButton(onClick = { creating = true }, Modifier.testTag("new_task")) { Icon(Icons.Filled.Add, "Новая задача") }
+                    IconButton(onClick = { creating = true }, Modifier.testTag("new_task")) { Icon(Icons.Filled.Add, "Новая заявка") }
                 }
                 if (!profile && section != Section.PEOPLE) IconButton(onClick = { refreshKey++ }, Modifier.testTag("refresh")) { Icon(Icons.Filled.Refresh, "Обновить") }
             }

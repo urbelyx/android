@@ -154,7 +154,7 @@ private fun PhotoViewer(session: SignedIn, task: Task, photo: TaskPhoto, canRemo
                 image?.let { Image(it, "Фото", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                 error?.let { Text(it, color = Color.White) }
             }
-            photo.authorName?.let { Text("Снял: $it", color = Color.White.copy(alpha = .8f), fontSize = 13.sp) }
+            photo.authorName?.let { Text("Снял: $it", color = Color.White.copy(alpha = .8f), fontSize = 14.sp) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (canRemove) SecondaryButton("Убрать фото", onClick = {
                     scope.launch { runCatching { session.deletePhoto(task.id, photo.id) }.onSuccess { onRemoved() }.onFailure { error = it.message } }

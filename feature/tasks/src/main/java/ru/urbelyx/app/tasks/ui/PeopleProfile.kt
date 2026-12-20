@@ -52,6 +52,8 @@ fun PeopleScreen(session: SignedIn) {
     val context = LocalContext.current
     val people = session.people.values.filter { it.active }.sortedBy { it.name }
     val manage = session.me.can(Permission.PEOPLE_MANAGE)
+    var codeFor by remember { mutableStateOf<Pair<String, String>?>(null) }
+    codeFor?.let { (id, name) -> LoginCodeDialog(session, id, name, onDismiss = { codeFor = null }) }
     if (people.isEmpty()) { Column(Modifier.padding(16.dp)) { EmptyState("Сотрудников нет") }; return }
     LazyColumn(Modifier.fillMaxSize().testTag("people_list"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(people, key = { it.id }) { person ->
@@ -61,11 +63,15 @@ fun PeopleScreen(session: SignedIn) {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(person.name, color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text(RoleTitles.line(person.roles), color = p.muted, fontSize = 13.sp)
+                        Text(RoleTitles.line(person.roles), color = p.muted, fontSize = 14.sp)
                         val services = person.serviceIds.map { session.serviceTitle(it) }.filter { it != "—" }
-                        if (services.isNotEmpty()) Text(services.joinToString(", "), color = p.muted, fontSize = 13.sp)
+                        if (services.isNotEmpty()) Text(services.joinToString(", "), color = p.muted, fontSize = 14.sp)
                     }
-                    if (manage) ResetSecondFactor(session, person.id)
+                    // Код входа — только работникам без пароля (одна роль «работник»), как в договоре.
+                    if (manage && person.roles == listOf("worker")) {
+                        Text("Код входа", Modifier.clickable { codeFor = person.id to person.name }.padding(8.dp).testTag("login_code_${person.id}"),
+                            color = p.accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    }
                     person.phone?.let { phone ->
                         Text("Позвонить", Modifier.clickable {
                             context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + phone.filter { it.isDigit() || it == '+' })))
@@ -87,10 +93,11 @@ fun ProfileScreen(session: SignedIn, version: String, onChangePassword: () -> Un
         Panel {
             InfoField("Сотрудник", session.me.name)
             InfoField("Роль", RoleTitles.line(session.me.roles))
-            factor?.let { InfoField("Второй шаг входа", if (it.enabled) "Подключён" else "Не подключён") }
+            factor?.takeIf { it.enabled }?.let { InfoField("Вход с кодом из приложения", "Включён") }
             InfoField("Версия приложения", version)
         }
-        if (factor?.enabled == false) SecondaryButton("Подключить второй шаг входа", onClick = onSecondFactor, modifier = Modifier.testTag("profile_second_factor"))
+        // Подключение кода из приложения-аутентификатора по желанию не предлагаем: людям это сложно (владелец 20.12).
+        // Вход защищает доверенный телефон с ПИН; экран кода остаётся только для тех, кому ядро его включило.
         SecondaryButton("Сменить пароль", onClick = onChangePassword, modifier = Modifier.testTag("profile_password"))
         SecondaryButton("Сменить ПИН-код", onClick = onChangePin, modifier = Modifier.testTag("profile_pin"))
         PrimaryButton("Выйти", onClick = onLogout, modifier = Modifier.testTag("profile_logout"))
@@ -112,5 +119,5 @@ private fun ResetSecondFactor(session: SignedIn, personId: String) {
         if (state == 0) { state = 1; failure = null } else scope.launch {
             failure = try { session.resetSecondFactor(personId); state = 2; null } catch (e: ApiError) { state = 0; e.message }
         }
-    }.padding(8.dp).testTag("reset_second_factor_$personId"), color = if (state == 1) p.danger else p.muted, fontSize = 13.sp)
+    }.padding(8.dp).testTag("reset_second_factor_$personId"), color = if (state == 1) p.danger else p.muted, fontSize = 14.sp)
 }

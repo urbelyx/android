@@ -47,7 +47,7 @@ import ru.urbelyx.app.tasks.SignedIn
 /** Быстрый отбор. Каждый — параметры `GET /tasks` из договора, число — из `GET /tasks/counts`. Своих правил нет. */
 internal enum class ListFilter(val label: String, val count: (TaskCounts) -> Int?) {
     MINE("Мои", { it.mine }),
-    FREE("Свободные", { null }),
+    FREE("Можно взять", { null }),
     OPEN("Открытые", { it.open }),
     UNASSIGNED("Без исполнителя", { it.unassigned }),
     ATTENTION("Нужен человек", { it.needsAttention }),
@@ -95,7 +95,7 @@ fun TaskListScreen(session: SignedIn, mine: Boolean, refreshKey: Int, onOpen: (T
         loading = true
         runCatching { session.tasks(filters[selected].filter(session.me.userId, applied)) }
             .onSuccess { result = it }
-            .onFailure { e -> if (e is ApiError && e.signedOut) onSignedOut() else error = e.message ?: "Не удалось загрузить задачи" }
+            .onFailure { e -> if (e is ApiError && e.signedOut) onSignedOut() else error = e.message ?: "Не удалось загрузить заявки" }
         counts = runCatching { session.counts() }.getOrNull() ?: counts
         loading = false
     }
@@ -111,7 +111,7 @@ fun TaskListScreen(session: SignedIn, mine: Boolean, refreshKey: Int, onOpen: (T
             list.items.isEmpty() -> Column(Modifier.padding(16.dp)) { EmptyState(emptyTitle(filters[selected], applied), null) }
             else -> LazyColumn(Modifier.testTag("task_list"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (list.total > list.items.size) item {
-                    Text("Показаны ${list.items.size} из ${list.total}. Сузьте отбор или найдите по номеру.", color = staffPalette.warning, fontSize = 13.sp)
+                    Text("Показаны первые ${list.items.size} из ${list.total}. Нужную найдите по номеру или адресу.", color = staffPalette.warning, fontSize = 14.sp)
                 }
                 items(list.items, key = { it.id }) { task ->
                     RequestCard(card(task, showAssignee = !mine), Modifier.clickable { onOpen(task) }.testTag("task_${task.id}"))
@@ -123,8 +123,8 @@ fun TaskListScreen(session: SignedIn, mine: Boolean, refreshKey: Int, onOpen: (T
 
 private fun emptyTitle(filter: ListFilter, q: String) = when {
     q.isNotEmpty() -> "По запросу «$q» ничего нет"
-    filter == ListFilter.MINE -> "Своих задач нет"
-    filter == ListFilter.FREE -> "Свободных задач нет"
+    filter == ListFilter.MINE -> "Своих заявок нет"
+    filter == ListFilter.FREE -> "Взять пока нечего"
     else -> "Ничего не найдено"
 }
 

@@ -142,7 +142,7 @@ internal fun PickSheet(
                             if (avatars) { InitialsAvatar(name, 36.dp); Spacer(Modifier.width(12.dp)) }
                             Column {
                                 Text(name, color = p.ink, fontSize = 16.sp)
-                                note?.let { Text(it, color = p.muted, fontSize = 13.sp) }
+                                note?.let { Text(it, color = p.muted, fontSize = 14.sp) }
                             }
                         }
                         Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))

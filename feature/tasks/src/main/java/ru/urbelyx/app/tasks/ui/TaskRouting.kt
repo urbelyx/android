@@ -43,7 +43,7 @@ internal fun ResolveSheet(busy: Boolean, onDismiss: () -> Unit, onSubmit: (kind:
             QuickFilters(RESOLVE_KINDS.map { it.second to null }, kind, RESOLVE_KINDS.map { "resolve_${it.first}" }) { kind = it }
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 StaffTextField(note, { note = it.take(2000) }, "Что ответили заявителю", Modifier.testTag("sheet_text"), singleLine = false, minLines = 3)
-                PrimaryButton("Закрыть задачу", onClick = { onSubmit(RESOLVE_KINDS[kind].first, note) }, enabled = !busy && note.isNotBlank(),
+                PrimaryButton("Закрыть заявку", onClick = { onSubmit(RESOLVE_KINDS[kind].first, note) }, enabled = !busy && note.isNotBlank(),
                     modifier = Modifier.testTag("sheet_submit"))
                 SecondaryButton("Назад", onClick = onDismiss, enabled = !busy)
             }

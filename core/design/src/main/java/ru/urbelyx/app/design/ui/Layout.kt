@@ -115,7 +115,7 @@ fun BottomNav(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit = {})
                         if (item.badge != null) CountBadge(item.badge, Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-4).dp))
                     }
                 },
-                label = { Text(item.label, fontSize = 13.sp, fontWeight = FontWeight.Medium) },
+                label = { Text(item.label, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                 colors = NavigationBarItemDefaults.colors(selectedIconColor = p.accent, selectedTextColor = p.accent, indicatorColor = p.accentSoft, unselectedIconColor = p.muted, unselectedTextColor = p.muted),
             )
         }
@@ -159,7 +159,7 @@ fun SectionTabs(tabs: List<String>, selected: Int) {
 @Composable
 fun InfoField(label: String, value: String, valueColor: Color? = null) {
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Text(label, color = p.muted, fontSize = 13.sp)
+        Text(label, color = p.muted, fontSize = 14.sp)
         Spacer(Modifier.height(2.dp))
         Text(value, color = valueColor ?: p.ink, fontSize = 16.sp, lineHeight = 22.sp)
     }

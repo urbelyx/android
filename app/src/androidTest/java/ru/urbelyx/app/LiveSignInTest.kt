@@ -94,11 +94,11 @@ class LiveSignInTest {
     private fun readTasks() {
         waitFor("главный экран") { !has("pin_key_1") && !has("login_field") && has("refresh") }
 
-        waitFor("список задач", 60_000) { has("task_list") || hasText("задач нет") || hasText("Ничего не найдено") || hasText("Не удалось") }
+        waitFor("список задач", 60_000) { has("task_list") || hasText("заявок нет") || hasText("Ничего не найдено") || hasText("Не удалось") }
         check(!hasText("Не удалось")) { "Список не загрузился" }
         if (rule.onAllNodes(taskRow).fetchSemanticsNodes().isNotEmpty()) {
             rule.onAllNodes(taskRow).onFirst().performClick()
-            waitFor("карточка задачи") { hasText("Задача №") }
+            waitFor("карточка задачи") { hasText("Заявка №") }
             waitFor("история задачи") { hasText("История") }
             // Лист действия должен быть виден, а не только создан. Открываем и закрываем: в задаче ничего не меняется.
             listOf("action_assign" to "Кому назначить", "action_complete" to "Что сделано").firstOrNull { has(it.first) }?.let { (button, title) ->

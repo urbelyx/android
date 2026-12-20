@@ -14,6 +14,7 @@ import ru.urbelyx.app.network.PinResult
 import ru.urbelyx.app.network.PlatformApi
 import ru.urbelyx.app.network.SessionVault
 import ru.urbelyx.app.network.confirmSecondFactor
+import ru.urbelyx.app.network.loginByCode
 import ru.urbelyx.app.network.secondFactor
 import ru.urbelyx.app.network.startSecondFactorSetup
 import ru.urbelyx.app.model.SecondFactorSetup as Setup
@@ -95,6 +96,15 @@ class AppController(
         signedIn(s)
     }
 
+    /** Вход работника по коду от мастера (8 цифр или QR). */
+    fun loginByCode(code: String) = work {
+        val s = try { io { api.loginByCode(code) } } catch (e: ApiError) {
+            if (e.invalidCode) { error = "Код не подходит. Он действует 10 минут и один раз — попросите у мастера новый."; return@work }
+            throw e
+        }
+        signedIn(s)
+    }
+
     /** Код из приложения-аутентификатора для входа. Неверный — «Код не подходит», остаёмся на этом экране. */
     fun loginWithCode(code: String) = work {
         val (login, password) = pending ?: return@work signOut()
@@ -152,6 +162,8 @@ class AppController(
     }
 
     fun cancelPasswordChange() { if (session == null) logout() else stage = Stage.Main }
+
+    fun clearError() { error = null }
 
     fun askPasswordChange() { error = null; stage = Stage.ChangePassword(required = false) }
 

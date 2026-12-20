@@ -156,7 +156,7 @@ fun RequestCard(r: Req, modifier: Modifier = Modifier, assigneeTag: String? = nu
                 // Срок важнее номера: длинный номер (IRKC-20261122-…) сокращается сам, а срок показывается целиком.
                 Text(r.due, Modifier.alignByBaseline().testTag("request_due"), color = dueColor, fontSize = 14.sp, fontWeight = if (r.overdue || r.dueSoon) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.width(8.dp))
-                Text(r.number, Modifier.weight(1f).alignByBaseline(), color = p.muted, fontSize = 12.sp, maxLines = 1,
+                Text(r.number, Modifier.weight(1f).alignByBaseline(), color = p.muted, fontSize = 13.sp, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.End)
             }
             if (r.assignee != null) {
@@ -175,7 +175,7 @@ fun RequestCard(r: Req, modifier: Modifier = Modifier, assigneeTag: String? = nu
 private fun CardStatus(label: String, tone: Tone, overdue: Boolean) {
     val c = if (overdue) p.danger else toneColor(tone)
     Text(if (overdue) "просрочено" else label.replaceFirstChar { it.lowercase() }, Modifier.clip(RoundedCornerShape(7.dp)).background(c.copy(alpha = .12f)).padding(horizontal = 8.dp, vertical = 2.dp),
-        color = c, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, lineHeight = 16.sp)
+        color = c, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, lineHeight = 16.sp)
 }
 
 @Composable
@@ -191,7 +191,7 @@ private fun CardTag(icon: ImageVector, text: String, color: Color) {
     Row(Modifier.clip(RoundedCornerShape(7.dp)).background(color.copy(alpha = .1f)).padding(horizontal = 7.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(13.dp), tint = color)
         Spacer(Modifier.width(4.dp))
-        Text(text, color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
+        Text(text, color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
     }
 }
 
