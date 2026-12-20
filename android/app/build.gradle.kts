@@ -4,6 +4,23 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Коммит, из которого собрана сборка: лежит в APK (assets/build-commit.txt), его сверяет scripts/emulator-install.sh.
+val buildCommit = providers.exec {
+    commandLine("git", "rev-parse", "HEAD")
+    isIgnoreExitValue = true
+}.standardOutput.asText.map { it.trim() }
+val writeBuildCommit = tasks.register("writeBuildCommit") {
+    val out = layout.buildDirectory.dir("generated/build-commit")
+    val commit = buildCommit
+    outputs.dir(out)
+    outputs.upToDateWhen { false }
+    doLast {
+        val file = out.get().file("build-commit.txt").asFile
+        file.parentFile.mkdirs()
+        file.writeText(commit.getOrElse("").ifBlank { "unknown" })
+    }
+}
+
 android {
     namespace = "ru.urbelyx.staff"
     compileSdk = 35
@@ -82,6 +99,8 @@ android {
             buildConfigField("String", "STAFF_SERVER_URL", serverUrlField("https://urbelyx.sky-guide.ru:8443"))
         }
     }
+
+    sourceSets.getByName("main").assets.srcDir(writeBuildCommit)
 
     buildFeatures {
         compose = true
