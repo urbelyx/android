@@ -1,0 +1,66 @@
+package ru.urbelyx.staff.push
+
+/**
+ * Push из Core (docs/staff-push.md): только data, все значения — строки. Адресов, телефонов и имён жителей в нём нет;
+ * [lockText] — единственная строка, которая видна на заблокированном экране.
+ */
+data class StaffPushMessage(
+    val type: String,
+    val channel: StaffPushChannel,
+    val screen: String,
+    val title: String,
+    val body: String,
+    val lockText: String,
+    val applicationId: Long?,
+    val publicNumber: String,
+    val requestId: String,
+    val sessionKind: String,
+) {
+    val isSessionRevoked: Boolean get() = type == TYPE_SESSION_REVOKED
+
+    /**
+     * Ключ того же события в фоновой проверке раз в 15 минут (NewWorkNotifications.kt): по нему опрос не звонит второй раз,
+     * и оба пути используют один id уведомления — новое заменяет старое, а не дублирует.
+     */
+    val pollingKey: String? get() {
+        val id = applicationId ?: return null
+        return when (type) {
+            "assigned", "power_job" -> "assigned:$id"
+            "report_returned" -> "returned:$id"
+            "unassigned" -> "unassigned:$id"
+            "report_review" -> "review:$id"
+            else -> null
+        }
+    }
+
+    /** Стабильный id уведомления: одно событие по одной заявке — одна строка в шторке. */
+    val notificationKey: String get() = pollingKey ?: listOf(type, applicationId?.toString().orEmpty(), requestId).joinToString(":")
+
+    companion object {
+        const val TYPE_SESSION_REVOKED = "session_revoked"
+        private val SCREENS = setOf("application", "resident_chat", "home", "none")
+        private val REQUEST_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
+
+        /** null — сообщение не от Core или повреждено: такое не показываем. */
+        fun parse(data: Map<String, String>): StaffPushMessage? {
+            val type = data["type"]?.trim().orEmpty()
+            if (!Regex("^[a-z_]{2,40}$").matches(type)) return null
+            val applicationId = data["applicationId"]?.toLongOrNull()?.takeIf { it > 0 }
+            return StaffPushMessage(
+                type = type,
+                // Сервер может направить вид в общий канал (сообщение из чата → «Ответы жителей»); неизвестный канал — по виду.
+                channel = StaffPushChannel.entries.firstOrNull { it.id == data["channel"] && it != StaffPushChannel.OTHER } ?: StaffPushChannel.forType(type),
+                screen = data["screen"]?.takeIf { it in SCREENS } ?: if (applicationId != null) "application" else "home",
+                title = clean(data["title"], 120).ifBlank { "Urbelyx Про" },
+                body = clean(data["body"], 200),
+                lockText = clean(data["lockText"], 80).ifBlank { "Новое рабочее событие" },
+                applicationId = applicationId,
+                publicNumber = clean(data["publicNumber"], 32),
+                requestId = data["requestId"]?.takeIf { REQUEST_ID.matches(it) }.orEmpty(),
+                sessionKind = data["sessionKind"]?.takeIf { it == "staff" || it == "worker" }.orEmpty(),
+            )
+        }
+
+        private fun clean(value: String?, max: Int) = value.orEmpty().replace(Regex("[\\u0000-\\u001f\\u007f]"), " ").trim().take(max)
+    }
+}

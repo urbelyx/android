@@ -1,0 +1,190 @@
+{
+	auto_https off
+	admin off
+	servers {
+		trusted_proxies static {$STAFF_SITE_TRUSTED_PROXY}
+		client_ip_headers X-Forwarded-For
+		trusted_proxies_strict
+	}
+}
+
+:8080 {
+	root * /srv
+	encode zstd gzip
+
+	route {
+		rate_limit {
+			zone client_requests {
+				key {http.request.client_ip}
+				events 120
+				window 1m
+				ipv6_prefix 64
+			}
+		}
+
+	# Releases are files the owner's Mac release script writes into this project's own volume (read-only at /srv/releases):
+	# the manifest and immutable versioned APKs only. Temporary uploads and the previous manifest are never served.
+	@manifest {
+		method GET HEAD
+		path /latest.json
+	}
+	handle @manifest {
+		# Until the first release the volume is empty: serve the bundled "nothing released yet" manifest.
+		root * /srv
+		try_files /releases/latest.json /latest-empty.json
+		file_server
+	}
+
+	@apk {
+		method GET HEAD
+		path_regexp ^/releases/urbelyx-staff-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.apk$
+	}
+	handle @apk {
+		root * /srv
+		header Content-Type application/vnd.android.package-archive
+		file_server
+	}
+
+	handle /releases* {
+		respond 404
+	}
+
+	@staff_app_auth {
+		method POST
+		path /api/staff-app/v1/auth/login /api/staff-app/v1/auth/totp
+	}
+	handle @staff_app_auth {
+		request_body {
+			max_size 9MB
+		}
+		reverse_proxy {$STAFF_CORE_EDGE_UPSTREAM} {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	@worker_get_fixed {
+		method GET
+		path /api/worker/v1/me /api/worker/v1/applications
+	}
+	@worker_get_application {
+		method GET
+		path_regexp worker_application ^/api/worker/v1/applications/[1-9][0-9]*$
+	}
+	@worker_post_fixed {
+		method POST
+		path /api/worker/v1/auth/login /api/worker/v1/auth/logout
+	}
+	@worker_post_application {
+		method POST
+		path_regexp worker_operation ^/api/worker/v1/applications/[1-9][0-9]*/(start|progress|photos|complete)$
+	}
+	handle @worker_get_fixed {
+		reverse_proxy {$STAFF_CORE_EDGE_UPSTREAM} {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+	handle @worker_get_application {
+		reverse_proxy {$STAFF_CORE_EDGE_UPSTREAM} {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+	handle @worker_post_fixed {
+		request_body {
+			max_size 9MB
+		}
+		reverse_proxy {$STAFF_CORE_EDGE_UPSTREAM} {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+	handle @worker_post_application {
+		request_body {
+			max_size 9MB
+		}
+		reverse_proxy {$STAFF_CORE_EDGE_UPSTREAM} {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	@staff_get_fixed {
+		method GET
+		path /api/staff-mobile/v1/me /api/staff-mobile/v1/departments /api/staff-mobile/v1/queue
+	}
+	@staff_get_department_assignees {
+		method GET
+		path_regexp staff_assignees ^/api/staff-mobile/v1/departments/[1-9][0-9]*/assignees$
+	}
+	@staff_get_application {
+		method GET
+		path_regexp staff_application ^/api/staff-mobile/v1/applications/[1-9][0-9]*$
+	}
+	@staff_get_application_collection {
+		method GET
+		path_regexp staff_application_collection ^/api/staff-mobile/v1/applications/[1-9][0-9]*/(history|completion-reports)$
+	}
+	@staff_get_attachment {
+		method GET
+		path_regexp staff_attachment ^/api/staff-mobile/v1/applications/[1-9][0-9]*/attachments/[1-9][0-9]*/(thumbnail|preview)$
+	}
+	@staff_post_fixed {
+		method POST
+		path /api/staff-mobile/v1/auth/login /api/staff-mobile/v1/auth/logout
+	}
+	@staff_post_application {
+		method POST
+		path_regexp staff_mutation ^/api/staff-mobile/v1/applications/[1-9][0-9]*/(assignment|completion-review)$
+	}
+	handle @staff_get_fixed {
+		reverse_proxy {$STAFF_CORE_EDGE_UPSTREAM} {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+	handle @staff_get_department_assignees {
+		reverse_proxy {$STAFF_CORE_EDGE_UPSTREAM} {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+	handle @staff_get_application {
+		reverse_proxy {$STAFF_CORE_EDGE_UPSTREAM} {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+	handle @staff_get_application_collection {
+		reverse_proxy {$STAFF_CORE_EDGE_UPSTREAM} {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+	handle @staff_get_attachment {
+		reverse_proxy {$STAFF_CORE_EDGE_UPSTREAM} {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+	handle @staff_post_fixed {
+		request_body {
+			max_size 9MB
+		}
+		reverse_proxy {$STAFF_CORE_EDGE_UPSTREAM} {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+	handle @staff_post_application {
+		request_body {
+			max_size 9MB
+		}
+		reverse_proxy {$STAFF_CORE_EDGE_UPSTREAM} {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	handle {
+		root * /srv
+		file_server
+	}
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Cache-Control "no-store"
+		-Server
+	}
+}

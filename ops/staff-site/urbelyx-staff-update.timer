@@ -1,0 +1,12 @@
+[Unit]
+Description=Check the Urbelyx Staff branch for a fast-forward update
+
+[Timer]
+OnBootSec=60s
+OnUnitActiveSec=45s
+RandomizedDelaySec=5s
+Persistent=true
+Unit=urbelyx-staff-update.service
+
+[Install]
+WantedBy=timers.target

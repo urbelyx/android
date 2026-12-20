@@ -1,0 +1,155 @@
+package ru.urbelyx.staff.offline
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import ru.urbelyx.staff.network.WorkerApiException
+import java.io.IOException
+
+class StaffCommandProcessorTest {
+    private val key = "profile-1"
+
+    private class FakeStore : StaffPendingStore {
+        val assignments = mutableListOf<PendingStaffAssignmentEntity>()
+        val reviews = mutableListOf<PendingCompletionReviewEntity>()
+        override suspend fun pendingAssignments(profileKey: String) = assignments.filter { it.profileKey == profileKey }
+        override suspend fun pendingReviews(profileKey: String) = reviews.filter { it.profileKey == profileKey }
+        override suspend fun clearAssignment(operation: PendingStaffAssignmentEntity) { assignments.removeAll { it.operationId == operation.operationId } }
+        override suspend fun failAssignment(operation: PendingStaffAssignmentEntity, reason: String) {
+            assignments.replaceAll { if (it.operationId == operation.operationId) it.copy(error = reason) else it }
+        }
+        override suspend fun clearReview(operation: PendingCompletionReviewEntity) { reviews.removeAll { it.operationId == operation.operationId } }
+        override suspend fun failReview(operation: PendingCompletionReviewEntity, reason: String) {
+            reviews.replaceAll { if (it.operationId == operation.operationId) it.copy(error = reason) else it }
+        }
+        val aiDecisions = mutableListOf<PendingAiDecisionEntity>()
+        override suspend fun pendingAiDecisions(profileKey: String) = aiDecisions.filter { it.profileKey == profileKey }
+        override suspend fun clearAiDecision(decision: PendingAiDecisionEntity) { aiDecisions.removeAll { it.suggestionId == decision.suggestionId } }
+        val commands = mutableListOf<PendingStaffCommandEntity>()
+        override suspend fun pendingCommands(profileKey: String) = commands.filter { it.profileKey == profileKey }
+        override suspend fun clearCommand(command: PendingStaffCommandEntity) { commands.removeAll { it.operationId == command.operationId } }
+        override suspend fun failCommand(command: PendingStaffCommandEntity, reason: String) {
+            commands.replaceAll { if (it.operationId == command.operationId) it.copy(error = reason) else it }
+        }
+    }
+
+    private class FakeGateway(var userId: Long = 7, var failure: Exception? = null, val refuse: Map<String, WorkerApiException> = emptyMap()) : StaffSyncGateway {
+        val sent = mutableListOf<String>()
+        override fun meUserId(): Long { failure?.let { throw it }; return userId }
+        override fun assign(applicationId: Long, assigneeUserId: Long, operationId: String) { refuse[operationId]?.let { throw it }; sent += operationId }
+        override fun review(applicationId: Long, reportId: Long, decision: String, note: String, operationId: String) { refuse[operationId]?.let { throw it }; sent += operationId }
+        override fun command(method: String, path: String, body: String, operationId: String) { refuse[operationId]?.let { throw it }; sent += "$method $path $operationId" }
+        override fun decideAi(suggestionId: Long, accept: Boolean) { refuse["ai$suggestionId"]?.let { throw it }; sent += "ai$suggestionId:${if (accept) "yes" else "no"}" }
+    }
+
+    private fun assignment(op: String, app: Long = 1, error: String? = null) = PendingStaffAssignmentEntity(key, app, 42, op, createdAt = app, error = error)
+    private fun review(op: String, app: Long = 2, decision: String = "accept") = PendingCompletionReviewEntity(key, app, 9, decision, if (decision == "return") "нет фото" else "", op, app, null)
+
+    @Test fun sendsEverythingWithTheStoredKeysAndClearsIt() = runBlocking {
+        val store = FakeStore().apply { assignments += assignment("a1"); reviews += review("r1") }
+        val gateway = FakeGateway()
+        assertEquals(PassResult.COMPLETE, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        assertEquals(listOf("a1", "r1"), gateway.sent)
+        assertTrue(store.assignments.isEmpty() && store.reviews.isEmpty())
+    }
+
+    @Test fun aiAnswersGoAfterStaffCommandsAndEveryServerVerdictIsFinal() = runBlocking {
+        val store = FakeStore().apply {
+            aiDecisions += PendingAiDecisionEntity(key, 11, 50, accept = true, createdAt = 1)
+            aiDecisions += PendingAiDecisionEntity(key, 12, 51, accept = false, createdAt = 2)
+            aiDecisions += PendingAiDecisionEntity(key, 13, 52, accept = true, createdAt = 3)
+        }
+        // 13 was already decided by someone else (409): nothing to keep for the employee.
+        val gateway = FakeGateway(refuse = mapOf("ai13" to WorkerApiException(409, "Подсказка уже решена")))
+        assertEquals(PassResult.COMPLETE, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        assertEquals(listOf("ai11:yes", "ai12:no"), gateway.sent)
+        assertTrue(store.aiDecisions.isEmpty())
+    }
+
+    @Test fun moduleCommandsKeepTheirKeyAndARefusalStaysVisible() = runBlocking {
+        val store = FakeStore().apply {
+            commands += PendingStaffCommandEntity("c1", key, "POST", "/workers/12/absence", "{}", "Отпуск: Иванов", createdAt = 1)
+            commands += PendingStaffCommandEntity("c2", key, "POST", "/workers/12/transfer", "{}", "Передача заявок", createdAt = 2)
+        }
+        val gateway = FakeGateway(refuse = mapOf("c2" to WorkerApiException(400, "Получатель не работает в этом ЖЭУ")))
+        assertEquals(PassResult.COMPLETE, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        assertEquals(listOf("POST /workers/12/absence c1"), gateway.sent)
+        assertEquals("c2", store.commands.single().operationId)
+        assertTrue(store.commands.single().error!!.contains("ЖЭУ"))
+    }
+
+    @Test fun aiAnswerWaitsForTheNetwork() = runBlocking {
+        val store = FakeStore().apply { aiDecisions += PendingAiDecisionEntity(key, 11, 50, accept = true, createdAt = 1) }
+        val gateway = FakeGateway(refuse = mapOf("ai11" to WorkerApiException(503, "Нет связи с сервером")))
+        assertEquals(PassResult.RETRY, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        assertEquals(1, store.aiDecisions.size)
+    }
+
+    @Test fun noNetworkKeepsCommandsForTheNextTry() = runBlocking {
+        val store = FakeStore().apply { assignments += assignment("a1") }
+        assertEquals(PassResult.RETRY, StaffCommandProcessor(store, FakeGateway(failure = IOException("offline")), key, 7).runPass())
+        assertEquals(1, store.assignments.size)
+        assertNull(store.assignments.single().error)
+    }
+
+    @Test fun updateRequiredLeavesCommandsUntouched() = runBlocking {
+        val store = FakeStore().apply { reviews += review("r1") }
+        val gateway = FakeGateway(refuse = mapOf("r1" to WorkerApiException(426, "Обновите приложение")))
+        assertEquals(PassResult.RETRY, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        assertNull(store.reviews.single().error)
+    }
+
+    @Test fun conflictIsKeptWithAPlainReasonAndTheRestStillGoes() = runBlocking {
+        val store = FakeStore().apply { assignments += assignment("a1", 1); assignments += assignment("a2", 3); reviews += review("r1") }
+        val gateway = FakeGateway(refuse = mapOf("a1" to WorkerApiException(409, "Заявку уже назначил Сидоров")))
+        assertEquals(PassResult.COMPLETE, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        assertEquals(listOf("a2", "r1"), gateway.sent)
+        assertEquals("a1", store.assignments.single().operationId)
+        assertTrue(store.assignments.single().error!!.contains("Сидоров"))
+    }
+
+    @Test fun refusedCommandsAreNotResentAutomatically() = runBlocking {
+        val store = FakeStore().apply { assignments += assignment("a1", error = "уже назначено") }
+        val gateway = FakeGateway()
+        StaffCommandProcessor(store, gateway, key, 7).runPass()
+        assertTrue(gateway.sent.isEmpty())
+    }
+
+    @Test fun anotherEmployeeOnThePhoneSendsNothing() = runBlocking {
+        val store = FakeStore().apply { assignments += assignment("a1") }
+        val gateway = FakeGateway(userId = 8)
+        assertEquals(PassResult.PROFILE_MISMATCH, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        assertTrue(gateway.sent.isEmpty())
+        assertEquals(1, store.assignments.size)
+    }
+
+    @Test fun revokedSessionStopsWithoutLosingCommands() = runBlocking {
+        val store = FakeStore().apply { reviews += review("r1", decision = "return") }
+        val gateway = FakeGateway(refuse = mapOf("r1" to WorkerApiException(401, "Сессия истекла")))
+        assertEquals(PassResult.AUTH_BLOCKED, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        assertEquals(1, store.reviews.size)
+        assertNull(store.reviews.single().error)
+    }
+
+    @Test fun serverErrorRetriesLater() = runBlocking {
+        val store = FakeStore().apply { assignments += assignment("a1") }
+        val gateway = FakeGateway(refuse = mapOf("a1" to WorkerApiException(503, "Недоступно")))
+        assertEquals(PassResult.RETRY, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        assertNull(store.assignments.single().error)
+    }
+
+    @Test fun summaryCombinesEveryRoleAndSeparatesProblems() {
+        val worker = listOf(
+            WorkerOutboxEntity("w1", key, 5, WorkerOfflineRepository.KIND_COMPLETE, "", "in_progress", null, WorkerOfflineRepository.STATE_PENDING, 1, 0, null),
+            WorkerOutboxEntity("w2", key, 6, WorkerOfflineRepository.KIND_START, "", "new", null, WorkerOfflineRepository.STATE_CONFLICT, 2, 1, "Статус заявки изменился"),
+            WorkerOutboxEntity("w3", key, 7, WorkerOfflineRepository.KIND_PROGRESS, "", "new", null, WorkerOfflineRepository.STATE_ACKED, 3, 1, null),
+        )
+        val summary = PendingSummary.of(worker, listOf(assignment("a1", 4, error = "уже назначено")), listOf(review("r1", 8, "return")))
+        assertEquals(listOf("w1", "w2", "a1", "r1"), summary.items.map { it.operationId })
+        assertEquals(2, summary.waiting)
+        assertEquals(2, summary.problems)
+        assertEquals(PendingItem.Kind.REVIEW_RETURN, summary.items.last().kind)
+    }
+}

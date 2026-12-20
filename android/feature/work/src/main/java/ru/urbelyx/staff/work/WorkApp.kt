@@ -1,0 +1,1534 @@
+package ru.urbelyx.staff.work
+
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.Intent
+import android.net.Uri
+import android.os.Looper
+import android.util.Log
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import java.io.IOException
+import ru.urbelyx.staff.design.StaffArea
+import ru.urbelyx.staff.design.StaffBottomNavigation
+import ru.urbelyx.staff.design.StaffColors
+import ru.urbelyx.staff.design.StaffInfoBlock
+import ru.urbelyx.staff.design.StaffMessage
+import ru.urbelyx.staff.design.StaffSectionHeader
+import ru.urbelyx.staff.design.StatusTone
+import ru.urbelyx.staff.network.StaffAppLoginResult
+import ru.urbelyx.staff.network.StaffAppUpdate
+import ru.urbelyx.staff.network.shouldShowStaffAppUpdate
+import ru.urbelyx.staff.design.StaffLanguage
+import ru.urbelyx.staff.design.R
+import ru.urbelyx.staff.network.ApplicationDetails
+import ru.urbelyx.staff.network.SessionVault
+import ru.urbelyx.staff.network.WorkerApi
+import ru.urbelyx.staff.network.WorkerApiException
+import ru.urbelyx.staff.network.WorkerApplication
+import ru.urbelyx.staff.network.WorkerSession
+import ru.urbelyx.staff.network.StaffMobileApi
+import ru.urbelyx.staff.network.StaffMobileSession
+import ru.urbelyx.staff.network.StaffAppLoginApi
+import ru.urbelyx.staff.network.StaffAppLoginException
+import ru.urbelyx.staff.network.StaffDepartment
+import ru.urbelyx.staff.network.StaffAssignee
+import ru.urbelyx.staff.network.StaffCompletionReport
+import ru.urbelyx.staff.network.StaffHistoryEvent
+import ru.urbelyx.staff.network.ForemanApplication
+import ru.urbelyx.staff.offline.WorkerOfflineRepository
+import ru.urbelyx.staff.offline.WorkerOutboxSyncWorker
+import ru.urbelyx.staff.offline.WorkerOutboxEntity
+import ru.urbelyx.staff.offline.WorkerDraftEntity
+import ru.urbelyx.staff.offline.PendingCompletionReviewEntity
+import ru.urbelyx.staff.offline.toApplication
+
+private fun traceRoomUiCollector(context: Context, source: String) {
+    if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+    val onMainThread = Looper.myLooper() === Looper.getMainLooper()
+    Log.d("StaffFlowThread", "$source: thread=${Thread.currentThread().name}, onMainThread=$onMainThread")
+    check(onMainThread) { "Room UI collector '$source' must update Compose state on the main thread" }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun WorkApp(
+    serverUrl: String,
+    apiFactory: (String) -> WorkerApi,
+    vault: SessionVault,
+    offlineRepository: WorkerOfflineRepository,
+    appVersionName: String = "—",
+    readUri: (Uri) -> ByteArray?,
+    mimeType: (Uri) -> String?,
+    createCameraCaptureUri: () -> Uri?,
+    cleanupCameraCapture: (Uri) -> Unit,
+    localLockEnabled: Boolean,
+    onChangeLocalLock: (Boolean) -> Unit,
+    prototypeEnabled: Boolean = false,
+    onOpenPrototype: () -> Unit = {},
+    readinessRefreshKey: Int = 0,
+    onOpenReadinessSetting: (String) -> Unit = {},
+    onInstallUpdate: (StaffAppUpdate) -> Unit = {},
+    onSessionStarted: () -> Unit = {},
+    /** Нажатое уведомление: что открыть после входа (core:push). */
+    pushOpen: ru.urbelyx.staff.push.StaffPushOpen? = null,
+    onPushOpenHandled: () -> Unit = {},
+) {
+    val scope = rememberCoroutineScope()
+    val appContext = LocalContext.current.applicationContext
+    val draftWriter = remember { Dispatchers.IO.limitedParallelism(1) }
+    // The server address is built into the app: employees never type it.
+    val baseUrl = remember(serverUrl) { serverUrl.trim().trimEnd('/') }
+    var pendingAppUpdate by remember { mutableStateOf<StaffAppUpdate?>(null) }
+    var dismissedAppUpdateVersion by remember { mutableStateOf<String?>(null) }
+    val handleAppUpdate: (StaffAppUpdate) -> Unit = { candidate -> scope.launch(Dispatchers.Main.immediate) {
+        if (shouldShowStaffAppUpdate(candidate.version, candidate.mandatory, dismissedAppUpdateVersion)) pendingAppUpdate = candidate
+    } }
+    val api = remember(baseUrl, appVersionName) { runCatching { apiFactory(baseUrl).also { it.onAppUpdate = handleAppUpdate } }.getOrNull() }
+    val staffApi = remember(baseUrl, appVersionName) { runCatching { StaffMobileApi(baseUrl, appVersionName = appVersionName, onAppUpdate = handleAppUpdate) }.getOrNull() }
+    val appLoginApi = remember(baseUrl, appVersionName) { runCatching { StaffAppLoginApi(baseUrl, appVersionName = appVersionName, onAppUpdate = handleAppUpdate) }.getOrNull() }
+    // Вход через мессенджер (Core docs/messenger-login.md): какие мессенджеры включены на сервере, ожидание ответа в боте.
+    var messengerChannels by remember { mutableStateOf<List<ru.urbelyx.staff.network.MessengerChannel>>(emptyList()) }
+    var messengerWait by remember { mutableStateOf<MessengerWait?>(null) }
+    var messengerJob by remember { mutableStateOf<Job?>(null) }
+    var session by remember { mutableStateOf<WorkerSession?>(null) }
+    // Список мессенджеров спрашиваем, пока открыт экран входа: при плохой сети — повтор каждые 5 секунд, пока не ответит сервер.
+    LaunchedEffect(appLoginApi, session == null) {
+        val api = appLoginApi ?: return@LaunchedEffect
+        while (session == null) {
+            val loaded = withContext(Dispatchers.IO) { runCatching { api.messengerChannels() }.getOrNull() }
+            if (loaded != null) { messengerChannels = loaded; break }
+            delay(5_000)
+        }
+    }
+    var staffSession by remember { mutableStateOf<StaffMobileSession?>(null) }
+    var token by remember { mutableStateOf<String?>(null) }
+    var applications by remember { mutableStateOf<List<WorkerApplication>>(emptyList()) }
+    var staleApplications by remember { mutableStateOf<List<WorkerApplication>>(emptyList()) }
+    var selected by remember { mutableStateOf<ApplicationDetails?>(null) }
+    var foremanSelected by remember { mutableStateOf<ForemanApplication?>(null) }
+    var foremanAssigneePickerOpen by remember { mutableStateOf(false) }
+    var foremanDepartments by remember { mutableStateOf<List<StaffDepartment>>(emptyList()) }
+    var foremanDepartmentId by remember { mutableStateOf<Long?>(null) }
+    var foremanApplications by remember { mutableStateOf<List<ForemanApplication>>(emptyList()) }
+    var foremanAssignees by remember { mutableStateOf<List<StaffAssignee>>(emptyList()) }
+    var queueFilter by remember { mutableStateOf("active") }
+    var reviewReports by remember { mutableStateOf<List<StaffCompletionReport>>(emptyList()) }
+    var reviewHistory by remember { mutableStateOf<List<StaffHistoryEvent>>(emptyList()) }
+    var reviewPhotos by remember { mutableStateOf<Map<Long, ByteArray>>(emptyMap()) }
+    var pendingReview by remember { mutableStateOf<PendingCompletionReviewEntity?>(null) }
+    var pendingReviewOperations by remember { mutableStateOf<List<PendingCompletionReviewEntity>>(emptyList()) }
+    var staffProfileKey by remember { mutableStateOf<String?>(null) }
+    val staffPendingSummary by remember(staffProfileKey) {
+        staffProfileKey?.let { offlineRepository.observePendingSummary(it) } ?: kotlinx.coroutines.flow.flowOf(ru.urbelyx.staff.offline.PendingSummary.Empty)
+    }.collectAsState(ru.urbelyx.staff.offline.PendingSummary.Empty)
+    // Подсказки ИИ-инженера (модуль `ai` в /me): список по подразделениям и подсказки открытой заявки.
+    var aiSuggestions by remember { mutableStateOf<List<ru.urbelyx.staff.network.AiSuggestion>>(emptyList()) }
+    var cardAiSuggestions by remember { mutableStateOf<List<ru.urbelyx.staff.network.AiSuggestion>>(emptyList()) }
+    val pendingAiDecisions by remember(staffProfileKey) {
+        staffProfileKey?.let { offlineRepository.observePendingAiDecisions(it) } ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }.collectAsState(emptyList())
+    // «Исполнители» (модуль `workers` в /me): список, карточка, справочник специальностей и команды в офлайн-очереди.
+    var workersOpen by remember { mutableStateOf(false) }
+    // Разделы, которые описал сервер (`screen: "view"`): «Должники» и будущие простые разделы, без новой версии приложения.
+    val sectionState = remember { ServerSectionState() }
+    var workersList by remember { mutableStateOf<List<ru.urbelyx.staff.network.StaffWorker>>(emptyList()) }
+    var workersDepartmentId by remember { mutableStateOf<Long?>(null) }
+    var workerCard by remember { mutableStateOf<ru.urbelyx.staff.network.StaffWorkerCard?>(null) }
+    // Код входа, который мастер показывает исполнителю: (id исполнителя, код). Не сохраняется — живёт, пока открыт экран.
+    var workerLoginCode by remember { mutableStateOf<Pair<Long, ru.urbelyx.staff.network.StaffWorkerLoginCode>?>(null) }
+    var workerSpecialties by remember { mutableStateOf<List<ru.urbelyx.staff.network.StaffSpecialty>>(emptyList()) }
+    val pendingStaffCommands by remember(staffProfileKey) {
+        staffProfileKey?.let { offlineRepository.observePendingStaffCommands(it) } ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }.collectAsState(emptyList())
+    var showReadiness by remember { mutableStateOf(false) }
+    var pendingAssignmentId by remember { mutableStateOf<String?>(null) }
+    var pendingAssignmentApplicationId by remember { mutableStateOf<Long?>(null) }
+    var pendingAssigneeId by remember { mutableStateOf<Long?>(null) }
+    var selectedAssignmentState by remember { mutableStateOf("ACTIVE") }
+    var area by remember { mutableStateOf(StaffArea.HOME) }
+    var syncSheetOpen by remember { mutableStateOf(false) }
+    // Какая очередь сейчас на экране (подразделение:фильтр): сохранённую подставляем только при смене.
+    var foremanListScope by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var loginTotpRequired by remember { mutableStateOf(false) }
+    var loginTotpChallenge by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var noticeOperationId by remember { mutableStateOf<String?>(null) }
+    var profileKey by remember { mutableStateOf(vault.readProfileKey()) }
+    var offlineMode by remember { mutableStateOf(false) }
+    // Everything not yet confirmed by Core for this worker profile: the network chip and per-card «не отправлено».
+    val pendingSummary by remember(profileKey) {
+        profileKey?.let { offlineRepository.observePendingSummary(it) } ?: kotlinx.coroutines.flow.flowOf(ru.urbelyx.staff.offline.PendingSummary.Empty)
+    }.collectAsState(ru.urbelyx.staff.offline.PendingSummary.Empty)
+    var cachedDraft by remember { mutableStateOf<WorkerDraftEntity?>(null) }
+    var queuedOperations by remember { mutableStateOf<List<WorkerOutboxEntity>>(emptyList()) }
+    var attachmentCount by remember { mutableStateOf(0) }
+    var storingPhotos by remember { mutableStateOf(false) }
+    suspend fun restoreCachedAssignments(key: String) {
+        val cached = withContext(Dispatchers.IO) { offlineRepository.cachedApplications(key) }
+        val freshCutoff = System.currentTimeMillis() - WorkerOfflineRepository.CACHE_ACTIVE_TTL_MILLIS
+        val active = cached.filter { it.assignmentState == "ACTIVE" && it.cachedAt >= freshCutoff }
+        val stale = cached - active.toSet()
+        applications = active.map { it.toApplication() }
+        staleApplications = stale.map { it.toApplication() }
+    }
+    suspend fun refreshList() {
+        val activeApi = api ?: throw IllegalArgumentException(appContext.getString(R.string.staff_no_server_profile))
+        val activeToken = token ?: throw IllegalStateException(appContext.getString(R.string.staff_error_session))
+        val fresh = withContext(Dispatchers.IO) { activeApi.applications(activeToken) }
+        applications = fresh
+        profileKey?.let { key ->
+            withContext(Dispatchers.IO) { offlineRepository.saveApplications(key, fresh) }
+            restoreCachedAssignments(key)
+        }
+        offlineMode = false
+        val key = profileKey
+        val login = session?.login
+        if (key != null && login != null && withContext(Dispatchers.IO) { offlineRepository.syncableCount(key) } > 0) {
+            // Список только что пришёл с сервера — связь есть. Очередь, ждущая паузу после прошлых неудач
+            // (подвал, завершённая сессия до повторного входа), уходит сразу, а не через минуты.
+            withContext(Dispatchers.IO) { runCatching { WorkerOutboxSyncWorker.sendNow(appContext, key, login) } }
+        }
+    }
+    suspend fun refreshForemanList() {
+        val activeApi = staffApi ?: throw IllegalArgumentException(appContext.getString(R.string.staff_no_server_profile))
+        val activeToken = token ?: throw IllegalStateException(appContext.getString(R.string.staff_error_session))
+        val cacheKey = staffProfileKey
+        // Сначала — сохранённое на телефоне: экран сразу с данными, свежие подтягиваются следом (тонкая полоска под шапкой).
+        if (cacheKey != null) {
+            val cachedDepartments = if (foremanDepartments.isEmpty()) withContext(Dispatchers.IO) { offlineRepository.staffLists.departments(cacheKey) }.orEmpty() else foremanDepartments
+            if (foremanDepartments.isEmpty() && cachedDepartments.isNotEmpty()) foremanDepartments = cachedDepartments
+            val cachedDepartmentId = foremanDepartmentId ?: cachedDepartments.firstOrNull()?.id
+            // Только когда на экране пусто или открыта другая очередь: свежий список сохранённым не перебиваем.
+            val wantedScope = "$cachedDepartmentId:$queueFilter"
+            if (cachedDepartmentId != null && (foremanApplications.isEmpty() || foremanListScope != wantedScope)) {
+                withContext(Dispatchers.IO) { offlineRepository.staffLists.queue(cacheKey, cachedDepartmentId, queueFilter) }?.let { cached ->
+                    if (foremanDepartmentId == null) foremanDepartmentId = cachedDepartmentId
+                    foremanApplications = cached; foremanListScope = wantedScope
+                }
+            }
+        }
+        staffSession = withContext(Dispatchers.IO) { activeApi.me(activeToken) }
+        val fetched = withContext(Dispatchers.IO) { activeApi.departments(activeToken) }
+        foremanDepartments = fetched
+        val departmentId = foremanDepartmentId?.takeIf { selected -> fetched.any { it.id == selected } } ?: fetched.firstOrNull()?.id
+            ?: throw IllegalStateException(appContext.getString(R.string.staff_no_department_access))
+        foremanDepartmentId = departmentId
+        val filter = queueFilter
+        foremanApplications = withContext(Dispatchers.IO) { activeApi.queue(activeToken, departmentId, filter) }
+        foremanListScope = "$departmentId:$filter"
+        cacheKey?.let { key -> runCatching { withContext(Dispatchers.IO) {
+            offlineRepository.staffLists.saveDepartments(key, fetched)
+            offlineRepository.staffLists.saveQueue(key, departmentId, filter, foremanApplications)
+        } } }
+        staffProfileKey?.let { key -> pendingReviewOperations = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReviews(key) } }
+        // Подсказки — дополнение к очереди: их сбой очередь не ломает.
+        aiSuggestions = if (staffSession?.hasModule("ai") == true) runCatching { withContext(Dispatchers.IO) { activeApi.aiSuggestions(activeToken) } }.getOrDefault(aiSuggestions) else emptyList()
+        error = null
+        offlineMode = false
+    }
+    fun applyUnauthorized(failure: Exception) {
+        if (failure is WorkerApiException && failure.status == 401) {
+            vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList();
+            foremanSelected = null; selected = null; area = StaffArea.HOME; sectionState.close()
+            error = appContext.getString(R.string.staff_error_session)
+        } else error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure)
+    }
+    suspend fun openStaffApplication(applicationId: Long) {
+        val activeApi = staffApi ?: throw IllegalStateException(appContext.getString(R.string.staff_no_server_profile))
+        val activeToken = token ?: throw IllegalStateException(appContext.getString(R.string.staff_error_session))
+        val profile = withContext(Dispatchers.IO) { activeApi.me(activeToken) }
+        staffSession = profile
+        foremanSelected = withContext(Dispatchers.IO) { activeApi.application(activeToken, applicationId) }
+        cardAiSuggestions = if (profile.hasModule("ai")) runCatching { withContext(Dispatchers.IO) { activeApi.aiApplicationSuggestions(activeToken, applicationId) } }.getOrDefault(emptyList()) else emptyList()
+        reviewHistory = emptyList(); reviewReports = emptyList(); reviewPhotos = emptyMap()
+        if (profile.capabilities.contains("application.history.read")) {
+            reviewHistory = withContext(Dispatchers.IO) { activeApi.history(activeToken, applicationId) }
+            reviewReports = withContext(Dispatchers.IO) { activeApi.completionReports(activeToken, applicationId) }
+        }
+        val profileKey = staffProfileKey ?: offlineRepository.staffProfileKey(baseUrl, profile.id).also { staffProfileKey = it }
+        pendingReview = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReview(profileKey, applicationId) }
+        val pendingAssignment = withContext(Dispatchers.IO) { offlineRepository.pendingStaffAssignment(profileKey, applicationId) }
+        pendingAssignmentId = pendingAssignment?.operationId
+        pendingAssignmentApplicationId = pendingAssignment?.applicationId
+        pendingAssigneeId = pendingAssignment?.assigneeUserId
+    }
+    /** Offline by default: staff commands left on the phone are sent in the background when the network is back. */
+    fun scheduleStaffSync() {
+        val profile = staffSession ?: return
+        val key = staffProfileKey ?: return
+        ru.urbelyx.staff.offline.StaffCommandSyncWorker.enqueue(appContext, key, profile.id, appVersionName)
+    }
+    suspend fun executeReview(operation: PendingCompletionReviewEntity) {
+        val activeApi = staffApi ?: throw IllegalStateException(appContext.getString(R.string.staff_no_server_profile))
+        val activeToken = token ?: throw IllegalStateException(appContext.getString(R.string.staff_error_session))
+        busy = true; error = null; notice = null
+        pendingReview = operation
+        try {
+            val updated = withContext(Dispatchers.IO) {
+                activeApi.reviewCompletion(activeToken, operation.applicationId, operation.reportId, operation.decision, operation.note, operation.operationId)
+            }
+            foremanSelected = updated
+            withContext(Dispatchers.IO) { offlineRepository.confirmCompletionReview(operation) }
+            pendingReview = null; pendingReviewOperations = pendingReviewOperations.filterNot { it.operationId == operation.operationId }
+            refreshForemanList()
+            openStaffApplication(updated.id)
+            notice = appContext.getString(if (operation.decision == "accept") R.string.staff_report_accepted_notice else R.string.staff_report_returned_notice)
+        } catch (failure: Exception) {
+            if (failure is WorkerApiException && failure.status == 401) applyUnauthorized(failure)
+            else if (failure is IOException) {
+                withContext(Dispatchers.IO) { offlineRepository.resetCompletionReviewError(operation) }
+                scheduleStaffSync()
+                notice = appContext.getString(R.string.staff_saved_offline_will_send)
+            }
+            else if (failure is WorkerApiException && failure.status == 409) {
+                try {
+                    val current = withContext(Dispatchers.IO) { activeApi.application(activeToken, operation.applicationId) }
+                    foremanSelected = current
+                    if (current.status != "awaiting_review") {
+                        withContext(Dispatchers.IO) { offlineRepository.confirmCompletionReview(operation) }
+                        pendingReview = null
+                        pendingReviewOperations = pendingReviewOperations.filterNot { it.operationId == operation.operationId }
+                        notice = appContext.getString(R.string.staff_application_changed)
+                    } else error = appContext.getString(R.string.staff_report_changed)
+                } catch (refreshFailure: Exception) { error = StaffLanguage.error(appContext, (refreshFailure as? WorkerApiException)?.status, refreshFailure) }
+            } else {
+                withContext(Dispatchers.IO) { offlineRepository.failCompletionReview(operation, "review-failed") }
+                pendingReviewOperations = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReviews(operation.profileKey) }
+                error = if (failure is WorkerApiException && failure.status == 403) appContext.getString(R.string.staff_sync_access_ended)
+                    else StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure, resultMayBeUnknown = true)
+            }
+        } finally { busy = false }
+    }
+    /**
+     * «Да / Нет» по подсказке ИИ. Ответ сначала сохраняется на телефоне (работа без сети), потом отправляется сразу;
+     * без связи его отправит фоновая очередь команд. «Устарела» и «уже решено» — нормальные исходы.
+     */
+    suspend fun decideAiSuggestion(suggestion: ru.urbelyx.staff.network.AiSuggestion, accept: Boolean) {
+        if (busy) return
+        val profile = staffSession ?: return
+        val activeApi = staffApi ?: return
+        val activeToken = token ?: return
+        busy = true; error = null; notice = null
+        try {
+            val key = staffProfileKey ?: offlineRepository.staffProfileKey(baseUrl, profile.id).also { staffProfileKey = it }
+            val queued = withContext(Dispatchers.IO) { offlineRepository.queueAiDecision(key, suggestion.id, suggestion.applicationId, accept) }
+            try {
+                val status = withContext(Dispatchers.IO) { activeApi.decideAiSuggestion(activeToken, suggestion.id, queued.accept) }
+                withContext(Dispatchers.IO) { offlineRepository.clearAiDecision(queued) }
+                notice = aiDecisionNotice(status, queued.accept)
+            } catch (failure: WorkerApiException) {
+                if (failure.status == 401) throw failure
+                if (failure.status == 426 || failure.status >= 500) { scheduleStaffSync(); notice = appContext.getString(R.string.staff_saved_offline_will_send); return }
+                withContext(Dispatchers.IO) { offlineRepository.clearAiDecision(queued) }
+                notice = if (failure.status == 409) "Подсказку уже решил другой сотрудник." else StaffLanguage.error(appContext, failure.status, failure)
+            } catch (_: IOException) {
+                scheduleStaffSync(); notice = appContext.getString(R.string.staff_saved_offline_will_send); return
+            }
+            aiSuggestions = aiSuggestions.filterNot { it.id == suggestion.id }
+            cardAiSuggestions = cardAiSuggestions.filterNot { it.id == suggestion.id }
+            // «Да» могло поменять тему заявки: показать её такой, какой её теперь видит Core.
+            foremanSelected?.takeIf { it.id == suggestion.applicationId }?.let { opened ->
+                foremanSelected = runCatching { withContext(Dispatchers.IO) { activeApi.application(activeToken, opened.id) } }.getOrDefault(opened)
+            }
+        } catch (failure: Exception) { applyUnauthorized(failure) } finally { busy = false }
+    }
+    // Ключи операций «закрыть без отчёта» / «ответить жителю»: при повторе после обрыва связи уходит тот же ключ,
+    // и сервер не выполнит действие второй раз. Ключ живёт в памяти, пока не пришёл точный ответ сервера.
+    val cardActionKeys = remember { mutableMapOf<String, String>() }
+    fun runCardAction(kind: String, payload: String, call: suspend (StaffMobileApi, String, Long, String) -> String) {
+        val activeApi = staffApi ?: return
+        val activeToken = token ?: return
+        val application = foremanSelected ?: return
+        if (busy) return
+        val slot = "$kind:${application.id}:$payload"
+        val key = cardActionKeys.getOrPut(slot) { java.util.UUID.randomUUID().toString() }
+        scope.launch {
+            busy = true; error = null; notice = null
+            try {
+                notice = call(activeApi, activeToken, application.id, key)
+                cardActionKeys.remove(slot)
+                foremanSelected = runCatching { withContext(Dispatchers.IO) { activeApi.application(activeToken, application.id) } }.getOrDefault(foremanSelected)
+                runCatching { refreshForemanList() }
+            } catch (failure: WorkerApiException) {
+                if (failure.status in 400..499 && failure.status != 401 && failure.status != 429) cardActionKeys.remove(slot)
+                if (failure.status == 401) applyUnauthorized(failure) else error = failure.message
+            } catch (_: IOException) {
+                error = "Нет связи. Повторите, когда появится интернет: действие не выполнится дважды."
+            } catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                applyUnauthorized(failure)
+            } finally { busy = false }
+        }
+    }
+    val cardExtraActions: (@Composable () -> Unit)? = foremanSelected?.takeIf { opened ->
+        staffSession?.let { extraActionsFor(opened, it.capabilities).let { (close, reply) -> close || reply } } == true
+    }?.let { opened -> @Composable {
+        val profile = staffSession
+        if (profile != null) ApplicationExtraActions(
+            application = opened, capabilities = profile.capabilities, busy = busy || loading,
+            onExceptionClose = { reason -> runCardAction("close", reason) { activeApi, activeToken, id, key ->
+                withContext(Dispatchers.IO) { activeApi.closeWithoutReport(activeToken, id, reason, key) }
+                "Заявка закрыта без отчёта. Жителю придёт уведомление о закрытии."
+            } },
+            onResidentReply = { text -> runCardAction("reply", text) { activeApi, activeToken, id, key ->
+                withContext(Dispatchers.IO) { activeApi.replyToResident(activeToken, id, text, key) }
+                "Ответ поставлен в очередь отправки жителю."
+            } },
+        )
+    } }
+    val sectionFailure: (Exception) -> String = { failure -> StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure) }
+    /** Действие универсального раздела; отозванный вход ведёт на экран входа, как везде. */
+    fun runSection(block: suspend (StaffMobileApi, String) -> Unit) {
+        val activeApi = staffApi ?: return
+        val activeToken = token ?: return
+        scope.launch { try { block(activeApi, activeToken) } catch (failure: Exception) { if (failure is kotlinx.coroutines.CancellationException) throw failure; applyUnauthorized(failure) } }
+    }
+    suspend fun refreshWorkers() {
+        val activeApi = staffApi ?: return
+        val activeToken = token ?: return
+        workersList = withContext(Dispatchers.IO) { activeApi.workers(activeToken, workersDepartmentId) }
+        if (workerSpecialties.isEmpty()) workerSpecialties = runCatching { withContext(Dispatchers.IO) { activeApi.workerSpecialties(activeToken) } }.getOrDefault(emptyList())
+        error = null
+    }
+    suspend fun openWorker(id: Long) {
+        val activeApi = staffApi ?: return
+        val activeToken = token ?: return
+        workerCard = withContext(Dispatchers.IO) { activeApi.worker(activeToken, id) }
+    }
+    /**
+     * Команда раздела «Исполнители»: сначала сохраняется на телефоне с ключом повтора, потом отправляется сразу;
+     * без связи её отправит фоновая очередь команд, сервер по ключу не выполнит её дважды.
+     */
+    suspend fun runWorkerCommand(label: String, method: String, path: String, body: org.json.JSONObject?, onDone: (org.json.JSONObject) -> String) {
+        if (busy) return
+        val profile = staffSession ?: return
+        val activeApi = staffApi ?: return
+        val activeToken = token ?: return
+        busy = true; error = null; notice = null
+        try {
+            val key = staffProfileKey ?: offlineRepository.staffProfileKey(baseUrl, profile.id).also { staffProfileKey = it }
+            val queued = withContext(Dispatchers.IO) { offlineRepository.queueStaffCommand(key, method, path, body?.toString().orEmpty(), label) }
+            try {
+                val result = withContext(Dispatchers.IO) { activeApi.command(activeToken, method, path, body, queued.operationId) }
+                withContext(Dispatchers.IO) { offlineRepository.dropStaffCommand(queued) }
+                notice = onDone(result)
+            } catch (failure: WorkerApiException) {
+                if (failure.status == 401) throw failure
+                if (failure.status == 426 || failure.status == 429 || failure.status >= 500) { scheduleStaffSync(); notice = appContext.getString(R.string.staff_saved_offline_will_send); return }
+                withContext(Dispatchers.IO) { offlineRepository.dropStaffCommand(queued) }
+                error = failure.message
+            } catch (_: IOException) {
+                scheduleStaffSync(); notice = appContext.getString(R.string.staff_saved_offline_will_send); return
+            }
+            workerCard?.let { opened -> workerCard = runCatching { withContext(Dispatchers.IO) { activeApi.worker(activeToken, opened.worker.id) } }.getOrDefault(opened) }
+            runCatching { refreshWorkers() }
+        } catch (failure: Exception) { applyUnauthorized(failure) } finally { busy = false }
+    }
+    suspend fun executeAssignment(assigneeId: Long) {
+        if (busy) return // a second tap while the first assignment is in flight must not start another operation
+        val selectedApplication = foremanSelected ?: return
+        val profile = staffSession ?: return
+        val activeApi = staffApi ?: throw IllegalStateException(appContext.getString(R.string.staff_no_server_profile))
+        val activeToken = token ?: throw IllegalStateException(appContext.getString(R.string.staff_error_session))
+        if (pendingAssignmentId != null && pendingAssignmentApplicationId != selectedApplication.id) {
+            error = appContext.getString(R.string.staff_no_other_assignment); return
+        }
+        if (pendingAssignmentId != null && pendingAssigneeId != assigneeId) {
+            error = appContext.getString(R.string.staff_assignment_check_same_worker); return
+        }
+        if (pendingAssignmentId == null && selectedApplication.assigneeUserId == assigneeId) {
+            // Core already shows this worker as the assignee (for example, the background sync delivered the stored
+            // assignment). Sending again would record a second, empty assignment in the history.
+            foremanAssigneePickerOpen = false; error = null; notice = appContext.getString(R.string.staff_assignment_confirmed)
+            return
+        }
+        busy = true; error = null; notice = null
+        var durable: ru.urbelyx.staff.offline.PendingStaffAssignmentEntity? = null
+        try {
+            val key = staffProfileKey ?: offlineRepository.staffProfileKey(baseUrl, profile.id).also { staffProfileKey = it }
+            val knownOperationId = pendingAssignmentId
+            durable = withContext(Dispatchers.IO) { offlineRepository.resumeStaffAssignment(key, selectedApplication.id, assigneeId, knownOperationId) }
+            pendingAssignmentId = durable!!.operationId; pendingAssignmentApplicationId = selectedApplication.id; pendingAssigneeId = assigneeId
+            val updated = withContext(Dispatchers.IO) { activeApi.assign(activeToken, selectedApplication.id, assigneeId, durable!!.operationId) }
+            withContext(Dispatchers.IO) { offlineRepository.confirmStaffAssignment(durable!!) }
+            pendingAssignmentId = null; pendingAssignmentApplicationId = null; pendingAssigneeId = null
+            foremanSelected = updated; notice = appContext.getString(R.string.staff_assignment_confirmed)
+            refreshForemanList(); openStaffApplication(updated.id)
+        } catch (failure: Exception) {
+            if (failure is WorkerApiException && failure.status == 401) applyUnauthorized(failure)
+            else if (failure is IOException && durable != null) {
+                scheduleStaffSync()
+                notice = appContext.getString(R.string.staff_saved_offline_will_send)
+            }
+            else {
+                if (failure is WorkerApiException && failure.status in 400..499 && failure.status != 401 && failure.status != 426) {
+                    durable?.let { withContext(Dispatchers.IO) { offlineRepository.confirmStaffAssignment(it) } }
+                    pendingAssignmentId = null; pendingAssignmentApplicationId = null; pendingAssigneeId = null
+                }
+                error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure, resultMayBeUnknown = durable != null)
+            }
+        } finally { busy = false }
+    }
+    // While someone is signed in, check for new work in the background and notify (NewWorkNotifications.kt).
+    LaunchedEffect(session?.login, staffSession?.id) {
+        if (session != null) {
+            ru.urbelyx.staff.offline.NewWorkCheckWorker.schedule(appContext, appVersionName)
+            onSessionStarted()
+            // Мгновенные уведомления: токен устройства — к этой сессии в Core. Сбой не мешает работе: остаётся опрос.
+            val activeToken = token
+            if (activeToken != null) withContext(Dispatchers.IO) {
+                ru.urbelyx.staff.push.StaffPush.register(appContext, baseUrl, activeToken, if (staffSession != null) "staff" else "worker", appVersionName)
+            }
+        } else ru.urbelyx.staff.offline.NewWorkCheckWorker.cancel(appContext)
+    }
+    // Вход завершили из панели («Завершить сессию»): push уже очистил сохранённый вход, здесь — сразу экран входа.
+    LaunchedEffect(Unit) {
+        ru.urbelyx.staff.push.StaffPush.events.collect { event ->
+            if (event is ru.urbelyx.staff.push.StaffPushEvent.SessionRevoked) withContext(Dispatchers.Main.immediate) {
+                token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList()
+                foremanSelected = null; selected = null; area = StaffArea.HOME
+                error = appContext.getString(R.string.staff_push_session_revoked)
+            }
+        }
+    }
+    LaunchedEffect(api, baseUrl) {
+        val existingToken = vault.read()
+        if (existingToken != null && api != null && vault.readBaseUrl() == baseUrl.trim().trimEnd('/')) {
+            loading = true
+            error = null
+            try {
+                if (vault.readAccountType() == "staff") {
+                    val activeStaffApi = staffApi ?: throw IllegalArgumentException(appContext.getString(R.string.staff_no_server_profile))
+                    val profile = withContext(Dispatchers.IO) { activeStaffApi.me(existingToken) }
+                    token = existingToken
+                    staffSession = profile
+                    staffProfileKey = offlineRepository.staffProfileKey(baseUrl, profile.id)
+                    scheduleStaffSync()
+                    session = WorkerSession(existingToken, profile.login, profile.displayName)
+                    area = if (profile.capabilities.contains("application.completion_review")) StaffArea.WORK else StaffArea.HOME
+                    // Подразделения и очередь грузит refreshForemanList: сначала показывает сохранённое, потом свежее.
+                    refreshForemanList()
+                    return@LaunchedEffect
+                }
+                val profile = withContext(Dispatchers.IO) { api.me(existingToken) }
+                token = existingToken
+                session = profile
+                val key = withContext(Dispatchers.IO) { offlineRepository.saveProfile(baseUrl, profile.login, profile.displayName) }
+                profileKey = key
+                vault.writeSession(existingToken, baseUrl, key)
+                try {
+                    refreshList()
+                } catch (failure: Exception) {
+                    if (failure is IOException) {
+                        offlineMode = true
+                        restoreCachedAssignments(key)
+                    } else applyUnauthorized(failure)
+                }
+            } catch (failure: Exception) {
+                val key = vault.readProfileKey()
+                if (failure is IOException && key != null) {
+                    val cached = withContext(Dispatchers.IO) { offlineRepository.profile(key) }
+                    if (cached != null && cached.baseUrl.equals(baseUrl.trim().trimEnd('/'), ignoreCase = true)) {
+                        token = existingToken
+                        profileKey = key
+                        session = WorkerSession(existingToken, cached.login, cached.displayName)
+                        offlineMode = true
+                        restoreCachedAssignments(key)
+                    } else applyUnauthorized(failure)
+                } else applyUnauthorized(failure)
+            } finally { loading = false }
+        } else if (existingToken != null && vault.readBaseUrl() != baseUrl.trim().trimEnd('/')) {
+            // A session saved for another server (an older build) cannot be used: sign in again.
+            vault.clear()
+        } else if (existingToken != null && api == null) {
+            error = appContext.getString(R.string.staff_session_saved)
+        }
+    }
+    // Права сотрудника меняют в настройках ролей Core: при каждом возвращении в приложение перечитываем GET /me,
+    // чтобы новые разделы меню появились (а снятые пропали) без ручного обновления списка и без новой версии APK.
+    LaunchedEffect(readinessRefreshKey) {
+        val activeApi = staffApi ?: return@LaunchedEffect
+        val activeToken = token ?: return@LaunchedEffect
+        if (staffSession == null || loading) return@LaunchedEffect
+        try {
+            val fresh = withContext(Dispatchers.IO) { activeApi.me(activeToken) }
+            staffSession = fresh
+            if (workersOpen && !fresh.hasModule("workers")) { workersOpen = false; workerCard = null }
+            sectionState.keepOnly(fresh.modules)
+            if (queueFilter == "awaiting_review" && !fresh.capabilities.contains("application.completion_review")) {
+                queueFilter = "active"
+                runCatching { refreshForemanList() }
+            }
+        } catch (failure: Exception) {
+            // Нет сети — работаем с прежними правами; сервер всё равно проверяет каждое действие. Отозванный вход — на экран входа.
+            if (failure is WorkerApiException && failure.status == 401) applyUnauthorized(failure)
+        }
+    }
+
+    LaunchedEffect(profileKey) {
+        val key = profileKey ?: return@LaunchedEffect
+        offlineRepository.observeOutbox(key).collect {
+            withContext(Dispatchers.Main.immediate) {
+                traceRoomUiCollector(appContext, "outbox")
+                queuedOperations = it
+            }
+        }
+    }
+    LaunchedEffect(noticeOperationId, queuedOperations) {
+        val operationId = noticeOperationId ?: return@LaunchedEffect
+        val operation = queuedOperations.firstOrNull { it.operationId == operationId } ?: return@LaunchedEffect
+        if (operation.state == "ACKED") {
+            notice = appContext.getString(R.string.staff_action_sent)
+            noticeOperationId = null
+        }
+    }
+    LaunchedEffect(profileKey, selected?.application?.id) {
+        val key = profileKey ?: return@LaunchedEffect
+        val id = selected?.application?.id ?: return@LaunchedEffect
+        cachedDraft = withContext(Dispatchers.IO) { offlineRepository.draft(key, id) }
+        offlineRepository.observeApplication(key, id).collect { cached ->
+            withContext(Dispatchers.Main.immediate) {
+                traceRoomUiCollector(appContext, "application")
+                if (cached != null && selected?.application?.id == id) {
+                    selected = selected?.copy(application = cached.toApplication())
+                    selectedAssignmentState = cached.assignmentState
+                }
+            }
+        }
+    }
+    LaunchedEffect(profileKey, selected?.application?.id) {
+        val key = profileKey ?: return@LaunchedEffect
+        val id = selected?.application?.id ?: return@LaunchedEffect
+        offlineRepository.observeAttachments(key, id).collect {
+            withContext(Dispatchers.Main.immediate) {
+                traceRoomUiCollector(appContext, "attachments")
+                attachmentCount = it.size
+            }
+        }
+    }
+
+    val openWorkerTask: (WorkerApplication) -> Unit = { task ->
+                                scope.launch {
+                                    loading = true; error = null
+                                    try {
+                                        val detail = withContext(Dispatchers.IO) { api!!.application(token!!, task.id) }
+                                        selected = detail
+                                        selectedAssignmentState = "ACTIVE"
+                                        profileKey?.let {
+                                            withContext(Dispatchers.IO) { offlineRepository.saveApplication(it, detail.application) }
+                                            staleApplications = staleApplications.filterNot { stale -> stale.id == task.id }
+                                        }
+                                    } catch (failure: IOException) {
+                                        val entry = profileKey?.let { withContext(Dispatchers.IO) { offlineRepository.cachedApplicationEntry(it, task.id) } }
+                                        if (entry != null) {
+                                            selected = ApplicationDetails(entry.toApplication(), emptyList())
+                                            selectedAssignmentState = entry.assignmentState
+                                            offlineMode = true
+                                        }
+                                        else applyUnauthorized(failure)
+                                    } catch (failure: WorkerApiException) {
+                                        if (failure.status == 404 || failure.status == 403) {
+                                            val key = profileKey
+                                            if (key != null) {
+                                                withContext(Dispatchers.IO) { offlineRepository.markApplicationRevoked(key, task.id) }
+                                                restoreCachedAssignments(key)
+                                                offlineRepository.cachedApplication(key, task.id)?.let {
+                                                    selected = ApplicationDetails(it, emptyList())
+                                                    selectedAssignmentState = "REVOKED"
+                                                    offlineMode = true
+                                                    error = appContext.getString(R.string.staff_revoke_draft_preserved)
+                                                }
+                                            }
+                                        } else applyUnauthorized(failure)
+                                    } catch (failure: Exception) { applyUnauthorized(failure) }
+                                    finally { loading = false }
+                                }
+}
+    // Нажали на уведомление: открыть заявку (или главный экран). До входа запрос ждёт, после — выполняется один раз.
+    LaunchedEffect(pushOpen, session?.login, staffSession?.id) {
+        val open = pushOpen ?: return@LaunchedEffect
+        if (session == null || token == null) return@LaunchedEffect
+        onPushOpenHandled()
+        val applicationId = open.applicationId
+        when {
+            open.screen == "resident_chat" -> { area = StaffArea.HOME; notice = appContext.getString(R.string.staff_push_resident_chat_hint) }
+            open.screen == "application" && applicationId != null && staffSession != null -> {
+                loading = true
+                try { openStaffApplication(applicationId) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
+            }
+            open.screen == "application" && applicationId != null -> {
+                val known = applications.firstOrNull { it.id == applicationId }
+                    ?: runCatching { refreshList(); applications.firstOrNull { it.id == applicationId } }.getOrNull()
+                if (known != null) openWorkerTask(known) else area = StaffArea.WORK
+            }
+            else -> area = StaffArea.HOME
+        }
+    }
+    // Открытая заявка исполнителя переживает пересоздание экрана: поворот, смену темы и шрифта, выгрузку приложения
+    // системой (на недорогих телефонах — пока открыта камера). Раньше после этого открывался список: сотрудник терял
+    // место, а снятое фото не прикреплялось — экран заявки, которому камера возвращает снимок, не был открыт.
+    var savedTaskId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
+    var restoringTask by remember { mutableStateOf(savedTaskId != null) }
+    LaunchedEffect(applications, restoringTask, session?.login) {
+        if (!restoringTask || session == null || selected != null) return@LaunchedEffect
+        if (applications.isEmpty()) return@LaunchedEffect
+        restoringTask = false
+        taskToRestore(savedTaskId, applications)?.let(openWorkerTask)
+    }
+    LaunchedEffect(selected?.application?.id, restoringTask) {
+        if (!restoringTask) savedTaskId = selected?.application?.id
+    }
+    ru.urbelyx.staff.design.ui.StaffUiTheme(dark = androidx.compose.foundation.isSystemInDarkTheme()) {
+    // Новое состояние меню на каждый вход: до входа меню пустое, и Material 3 иначе оставляет его выдвинутым,
+    // когда после входа появляется содержимое (ширина меняется с 0 на 300 dp).
+    val drawerState = androidx.compose.runtime.key(session?.login, staffSession?.id) { androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed) }
+    val (openMenu, closeMenu) = rememberMenuActions(drawerState)
+    // Системная «Назад»: шаг вверх по экранам, как стрелка в шапке; с главного списка — свернуть приложение (BackNavigation.kt).
+    val backStep = backStep(
+        signedIn = session != null, syncSheetOpen = syncSheetOpen, menuOpen = drawerState.isOpen, showReadiness = showReadiness, area = area,
+        staffApplicationOpen = foremanSelected != null, workersOpen = staffSession != null && workersOpen, workerCardOpen = workerCard != null,
+        workerTaskOpen = selected != null,
+        sectionOpen = staffSession != null && sectionState.isOpen, sectionCardOpen = sectionState.card != null,
+    )
+    androidx.activity.compose.BackHandler(enabled = backStep != null) {
+        when (backStep) {
+            BackStep.CLOSE_SYNC_SHEET -> syncSheetOpen = false
+            BackStep.CLOSE_MENU -> closeMenu()
+            BackStep.CLOSE_READINESS -> showReadiness = false
+            BackStep.CLOSE_STAFF_APPLICATION -> {
+                foremanSelected = null; foremanAssigneePickerOpen = false; error = null; notice = null
+                reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap()
+            }
+            BackStep.CLOSE_SECTION_CARD -> sectionState.closeCard()
+            BackStep.CLOSE_SECTION -> { sectionState.close(); area = StaffArea.WORK; error = null; notice = null }
+            BackStep.CLOSE_WORKER_CARD -> { workerCard = null; error = null; notice = null }
+            BackStep.CLOSE_WORKERS -> { workersOpen = false; area = StaffArea.WORK; error = null; notice = null }
+            BackStep.CLOSE_WORKER_TASK -> { selected = null; error = null; notice = null }
+            BackStep.TO_MAIN_LIST -> { area = StaffArea.WORK; error = null; notice = null }
+            null -> Unit
+        }
+    }
+    androidx.compose.material3.ModalNavigationDrawer(
+        drawerState = drawerState,
+        // Меню открывается только кнопкой в шапке; свайпом его можно лишь закрыть. Иначе любое горизонтальное
+        // движение по списку случайно выдвигало меню, и следующее нажатие уходило в затемнение.
+        gesturesEnabled = drawerState.isOpen,
+        drawerContent = {
+            if (session != null && staffSession == null) {
+                // Пункты меню — из модулей роли, доступных этой сессии (FeatureRegistry).
+                ru.urbelyx.staff.design.ui.RoleDrawerSheet(
+                    ru.urbelyx.staff.model.StaffSession.worker(session!!.login, session!!.displayName),
+                    selected = if (area == StaffArea.MORE) ru.urbelyx.staff.model.Destination.MORE else ru.urbelyx.staff.model.Destination.MY_TASKS,
+                    name = session!!.displayName.ifBlank { session!!.login },
+                    roleLine = "Исполнитель",
+                    onSelect = { closeMenu(); area = if (it == ru.urbelyx.staff.model.Destination.MORE) StaffArea.MORE else StaffArea.WORK },
+                    pending = pendingSummary.waiting,
+                    onPending = { closeMenu(); syncSheetOpen = true },
+                    version = "Urbelyx Про $appVersionName",
+                )
+            } else if (session != null && staffSession != null) {
+                val staff = staffSession!!
+                val roleSession = ru.urbelyx.staff.model.StaffSession.staff(staff.login, staff.displayName, staff.capabilities, staff.id, staff.departmentIds, staff.modules.map { it.id })
+                val reviewing = queueFilter == "awaiting_review" && roleSession.has(ru.urbelyx.staff.model.Capability.COMPLETION_REVIEW)
+                val reload: () -> Unit = { scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } }
+                ru.urbelyx.staff.design.ui.RoleDrawerSheet(
+                    roleSession,
+                    sections = staff.modules.filter { it.isServerView }.sortedBy { it.order }
+                        .map { ru.urbelyx.staff.design.ui.DrawerSection(it.id, it.title.orEmpty(), it.icon) },
+                    selectedSection = sectionState.sectionId,
+                    onSection = { id ->
+                        closeMenu()
+                        workersOpen = false; workerCard = null; foremanSelected = null; area = StaffArea.WORK; error = null; notice = null
+                        sectionState.open(id)
+                        runSection { activeApi, activeToken -> sectionState.reload(activeApi, activeToken, sectionFailure) }
+                    },
+                    selected = when {
+                        workersOpen -> ru.urbelyx.staff.model.Destination.WORKERS
+                        area == StaffArea.MORE -> ru.urbelyx.staff.model.Destination.MORE
+                        reviewing -> ru.urbelyx.staff.model.Destination.REVIEW
+                        else -> ru.urbelyx.staff.model.Destination.QUEUE
+                    },
+                    name = staff.displayName.ifBlank { staff.login },
+                    roleLine = foremanDepartments.filter { it.id in staff.departmentIds }.joinToString(", ") { it.name }.ifBlank { null },
+                    onSelect = { destination ->
+                        closeMenu()
+                        sectionState.close()
+                        workersOpen = destination == ru.urbelyx.staff.model.Destination.WORKERS
+                        if (workersOpen) { workerCard = null; scope.launch { loading = true; try { refreshWorkers() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } }
+                        else when (destination) {
+                            ru.urbelyx.staff.model.Destination.MORE -> area = StaffArea.MORE
+                            ru.urbelyx.staff.model.Destination.REVIEW -> { area = StaffArea.WORK; if (queueFilter != "awaiting_review") { queueFilter = "awaiting_review"; reload() } }
+                            else -> { area = StaffArea.WORK; if (queueFilter == "awaiting_review") { queueFilter = "active"; reload() } }
+                        }
+                    },
+                    pending = staffPendingSummary.waiting,
+                    onPending = { closeMenu(); syncSheetOpen = true },
+                    version = "Urbelyx Про $appVersionName",
+                )
+            }
+            // До входа — пустое меню той же ширины: размер меню не меняется после входа.
+            if (session == null) androidx.compose.material3.ModalDrawerSheet(Modifier.width(300.dp)) { }
+        },
+    ) {
+        Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = ru.urbelyx.staff.design.ui.staffPalette.canvas,
+            topBar = {
+                val workerView = session != null && staffSession == null && area != StaffArea.MORE
+                if (workerView && selected != null) {
+                    ru.urbelyx.staff.design.ui.TopBar(selected!!.application.publicNumber, selected!!.application.topic, onBack = { selected = null; error = null; notice = null }) {
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = pendingSummary.waiting, failed = pendingSummary.problems, onClick = { syncSheetOpen = true })
+                    }
+                } else if (workerView) {
+                    ru.urbelyx.staff.design.ui.TopBar(stringResource(R.string.staff_my_applications), session!!.displayName.ifBlank { session!!.login }, onMenu = openMenu) {
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = pendingSummary.waiting, failed = pendingSummary.problems, onClick = { syncSheetOpen = true })
+                        IconButton(onClick = {
+                            scope.launch {
+                                loading = true; error = null
+                                try { refreshList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
+                            }
+                        }, enabled = !loading, modifier = Modifier.testTag("refresh_work")) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.staff_refresh)) }
+                    }
+                } else if (session != null && staffSession != null && area != StaffArea.MORE && foremanSelected != null) {
+                    ru.urbelyx.staff.design.ui.TopBar(foremanSelected!!.publicNumber, foremanSelected!!.topic, onBack = {
+                        foremanSelected = null; foremanAssigneePickerOpen = false; error = null; notice = null
+                        reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap()
+                    }) { ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true }) }
+                } else if (session != null && staffSession != null && sectionState.isOpen) {
+                    val sectionTitle = staffSession!!.modules.firstOrNull { it.id == sectionState.sectionId }?.title ?: sectionState.page?.title.orEmpty()
+                    if (sectionState.card != null) ru.urbelyx.staff.design.ui.TopBar(sectionTitle, null, onBack = { sectionState.closeCard() }, backTag = "section_card_back") {
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                    } else ru.urbelyx.staff.design.ui.TopBar(sectionTitle, session!!.displayName.takeIf { it.isNotBlank() }, onMenu = openMenu) {
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                        IconButton(onClick = { runSection { activeApi, activeToken -> sectionState.reload(activeApi, activeToken, sectionFailure) } },
+                            enabled = !sectionState.loading, modifier = Modifier.testTag("refresh_section")) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.staff_refresh)) }
+                    }
+                } else if (session != null && staffSession != null && workersOpen && staffSession!!.hasModule("workers")) {
+                    val card = workerCard
+                    if (card != null) ru.urbelyx.staff.design.ui.TopBar("Исполнитель", card.worker.departments.joinToString(", ") { it.name }.ifBlank { null },
+                        onBack = { workerCard = null; error = null; notice = null }, backTag = "worker_card_back") {
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                    } else ru.urbelyx.staff.design.ui.TopBar("Исполнители",
+                        listOf(foremanDepartments.firstOrNull { it.id == workersDepartmentId }?.name ?: "Все ЖЭУ", session!!.displayName).filter { it.isNotBlank() }.joinToString(" · "), onMenu = openMenu) {
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                        IconButton(onClick = {
+                            scope.launch {
+                                loading = true; error = null
+                                try { refreshWorkers() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
+                            }
+                        }, enabled = !loading, modifier = Modifier.testTag("refresh_workers")) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.staff_refresh)) }
+                    }
+                } else if (session != null && staffSession != null && area != StaffArea.MORE) {
+                    val departmentName = foremanDepartments.firstOrNull { it.id == foremanDepartmentId }?.name.orEmpty()
+                    ru.urbelyx.staff.design.ui.TopBar(
+                        if (queueFilter == "awaiting_review") "На проверке" else "Очередь",
+                        listOf(departmentName, session!!.displayName).filter { it.isNotBlank() }.joinToString(" · "),
+                        onMenu = openMenu,
+                    ) {
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                        IconButton(onClick = {
+                            scope.launch {
+                                loading = true; error = null
+                                try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
+                            }
+                        }, enabled = !loading, modifier = Modifier.testTag("refresh_work")) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.staff_refresh)) }
+                    }
+                } else if (session != null) {
+                    // Shared look: the same TopBar as the work screens, with the network chip; tags kept for E2E.
+                    val detailOpen = selected != null || foremanSelected != null
+                    ru.urbelyx.staff.design.ui.TopBar(
+                        foremanSelected?.publicNumber ?: selected?.application?.publicNumber ?: stringResource(area.labelRes),
+                        session?.displayName?.takeIf { !detailOpen && it.isNotBlank() },
+                        onBack = if (detailOpen) ({ selected = null; foremanSelected = null; error = null; notice = null }) else null,
+                        onMenu = if (detailOpen) null else openMenu,
+                    ) {
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = if (staffSession != null) staffPendingSummary.waiting else pendingSummary.waiting, failed = if (staffSession != null) staffPendingSummary.problems else pendingSummary.problems, onClick = { syncSheetOpen = true })
+                        if (!detailOpen && area == StaffArea.WORK) IconButton(onClick = {
+                            scope.launch {
+                                loading = true; error = null
+                                try { if (staffSession != null) refreshForemanList() else refreshList() } catch (failure: Exception) { applyUnauthorized(failure) }
+                                finally { loading = false }
+                            }
+                        }, enabled = !loading, modifier = Modifier.testTag("refresh_work")) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.staff_refresh)) }
+                        if (!detailOpen && area == StaffArea.MORE) TextButton(onClick = {
+                            scope.launch {
+                                busy = true
+                                try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, token!!, if (staffSession != null) "staff" else "worker", appVersionName); if (staffSession != null) staffApi?.logout(token!!) else api?.logout(token!!) } } catch (_: Exception) { }
+                                staffProfileKey?.let { key -> runCatching { withContext(Dispatchers.IO) { offlineRepository.staffLists.clear(key) } } }
+                                vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); selected = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
+                            }
+                        }, enabled = !busy, modifier = Modifier.testTag("logout")) { Text(stringResource(R.string.staff_sign_out), color = ru.urbelyx.staff.design.ui.staffPalette.danger, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+            },
+        ) { insets ->
+            // Плавная смена экранов: новый экран проявляется за 160 мс (одна копия экрана, без двойной отрисовки).
+            val screenKey = listOf(staffSession != null, area, selected?.application?.id, foremanSelected?.id, workersOpen, workerCard?.worker?.id, showReadiness,
+                sectionState.sectionId, sectionState.card != null)
+            Box(Modifier.fillMaxSize().padding(insets)) {
+                androidx.compose.runtime.key(screenKey) { ru.urbelyx.staff.design.ui.FadeIn {
+                if (pendingAppUpdate != null) {
+                    val update = pendingAppUpdate!!
+                    AlertDialog(
+                        onDismissRequest = { if (!update.mandatory) { dismissedAppUpdateVersion = update.version; pendingAppUpdate = null } },
+                        title = { Text(if (update.mandatory) "Требуется обновление" else "Доступно обновление") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Urbelyx Staff ${update.version}")
+                                LazyColumn(Modifier.heightIn(max = 240.dp)) {
+                                    items(update.changelog.size) { index -> Text("• ${update.changelog[index]}") }
+                                }
+                            }
+                        },
+                        confirmButton = { Button(onClick = { onInstallUpdate(update) }) { Text("Скачать и установить") } },
+                        dismissButton = { if (!update.mandatory) TextButton(onClick = { dismissedAppUpdateVersion = update.version; pendingAppUpdate = null }) { Text("Позже") } },
+                    )
+                }
+                // Один путь входа для логина с паролем и для кода от мастера: одинаковая сессия, офлайн-профиль и ошибки.
+                val runSignIn: (Boolean, suspend (StaffAppLoginApi, String?) -> StaffAppLoginResult) -> Job = { byCode, call ->
+                            scope.launch {
+                                error = null
+                                loading = true
+                                try {
+                                    val activeLoginApi = appLoginApi ?: throw IllegalArgumentException(appContext.getString(R.string.staff_no_server_profile))
+                                    val challenge = loginTotpChallenge
+                                    val signedIn = withContext(Dispatchers.IO) { call(activeLoginApi, challenge) }
+                                    loginTotpRequired = false
+                                    loginTotpChallenge = null
+                                    if (signedIn.staffSession != null) {
+                                        val staff = requireNotNull(signedIn.staffSession)
+                                        val activeApi = staffApi ?: throw IllegalArgumentException(appContext.getString(R.string.staff_no_server_profile))
+                                        vault.writeMobileSession(staff.token, baseUrl, "staff")
+                                        profileKey = null
+                                        token = staff.token
+                                        staffSession = staff
+                                        staffProfileKey = withContext(Dispatchers.IO) { offlineRepository.staffProfileKey(baseUrl, staff.id) }
+                                        scheduleStaffSync()
+                                        session = WorkerSession(staff.token, staff.login, staff.displayName)
+                                        foremanDepartments = withContext(Dispatchers.IO) { activeApi.departments(staff.token) }
+                                        foremanDepartmentId = foremanDepartments.firstOrNull()?.id
+                                        foremanApplications = emptyList()
+                                        area = if (staff.capabilities.contains("application.completion_review")) StaffArea.WORK else StaffArea.HOME
+                                        refreshForemanList()
+                                    } else if (signedIn.workerSession != null) {
+                                        val worker = requireNotNull(signedIn.workerSession)
+                                        val activeApi = apiFactory(baseUrl)
+                                        val key = withContext(Dispatchers.IO) { offlineRepository.saveProfile(baseUrl, worker.login, worker.displayName) }
+                                        withContext(Dispatchers.IO) { offlineRepository.releaseProfileAfterLogin(key) }
+                                        vault.writeSession(worker.token, baseUrl, key)
+                                        profileKey = key
+                                        token = worker.token
+                                        staffSession = null
+                                        session = worker
+                                        offlineMode = false
+                                        area = StaffArea.HOME
+                                        try {
+                                            val fresh = withContext(Dispatchers.IO) { activeApi.applications(worker.token) }
+                                            applications = fresh
+                                            withContext(Dispatchers.IO) { offlineRepository.saveApplications(key, fresh) }
+                                            restoreCachedAssignments(key)
+                                            // Действия, остановленные завершённой сессией, выше вернулись в очередь (releaseProfileAfterLogin),
+                                            // но отправку никто не запускал: они ждали следующего обновления списка или паузы очереди.
+                                            if (withContext(Dispatchers.IO) { offlineRepository.syncableCount(key) } > 0) {
+                                                withContext(Dispatchers.IO) { runCatching { WorkerOutboxSyncWorker.sendNow(appContext, key, worker.login) } }
+                                            }
+                                        } catch (failure: IOException) {
+                                            offlineMode = true
+                                            restoreCachedAssignments(key)
+                                        }
+                                    } else throw IllegalStateException("Не удалось определить учётную запись")
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (failure: Exception) {
+                                    android.util.Log.w("UrbelyxSignIn", "Sign-in failed: ${failure.javaClass.simpleName}: ${failure.message}")
+                                    if (failure is StaffAppLoginException && failure.code == "totp_required") {
+                                        loginTotpRequired = true
+                                        loginTotpChallenge = failure.challengeToken
+                                    } else if (failure is StaffAppLoginException && failure.code == "invalid_totp") {
+                                        loginTotpRequired = true
+                                        loginTotpChallenge = failure.challengeToken
+                                    } else if (failure is StaffAppLoginException && failure.code == "totp_challenge_expired") {
+                                        loginTotpRequired = false
+                                        loginTotpChallenge = null
+                                    } else if (failure is StaffAppLoginException && failure.code in setOf("login_locked", "totp_challenge_reused")) {
+                                        loginTotpRequired = false
+                                        loginTotpChallenge = null
+                                    }
+                                    error = if (failure is StaffAppLoginException && failure.code == "totp_required") null
+                                        else if (failure is StaffAppLoginException && failure.code == "invalid_totp") appContext.getString(R.string.staff_error_totp)
+                                        else if (failure is StaffAppLoginException && failure.status == 410) failure.message
+                                        // Вход закрыт после неверных паролей: сервер сам говорит, сколько ждать.
+                                        else if (failure is StaffAppLoginException && failure.status == 429 && failure.code in setOf("login_locked", "too_many_requests")) failure.message
+                                        else if (byCode && failure is StaffAppLoginException && failure.status in setOf(400, 401)) appContext.getString(R.string.staff_error_code)
+                                        else if ((failure is WorkerApiException && failure.status == 401) || (failure is StaffAppLoginException && failure.status == 401)) appContext.getString(R.string.staff_error_credentials)
+                                        else StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status ?: (failure as? StaffAppLoginException)?.status, failure)
+                                } finally { loading = false; messengerWait = null }
+                                                        }
+                }
+                when {
+                    session == null -> LoginScreen(
+                        loading = loading,
+                        error = error,
+                        totpRequired = loginTotpRequired,
+                        prototypeEnabled = prototypeEnabled,
+                        onOpenPrototype = onOpenPrototype,
+                        onLogin = { login, password, totp ->
+                            runSignIn(false) { api, challenge -> if (challenge == null) api.login(login.trim(), password) else api.completeTotp(challenge, totp) }
+                        },
+                        onCodeLogin = { code -> loginTotpRequired = false; loginTotpChallenge = null; runSignIn(true) { api, _ -> api.loginWithCode(code) } },
+                        messengerChannels = messengerChannels,
+                        messengerWait = messengerWait,
+                        onCancelMessenger = { messengerJob?.cancel(); messengerJob = null; messengerWait = null },
+                        onMessengerLogin = { channel ->
+                            loginTotpRequired = false; loginTotpChallenge = null
+                            val label = messengerChannels.firstOrNull { it.channel == channel }?.label ?: channel
+                            messengerJob = runSignIn(false) { api, _ ->
+                                val started = api.startMessengerLogin(channel)
+                                withContext(Dispatchers.Main) {
+                                    messengerWait = MessengerWait(started.matchCode, label)
+                                    try { appContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(started.link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                                    catch (_: android.content.ActivityNotFoundException) { error = appContext.getString(R.string.staff_messenger_no_app) }
+                                }
+                                // Ждём ответа в боте: опрос раз в 2 секунды, запрос на сервере живёт 5 минут.
+                                val deadline = System.currentTimeMillis() + 5 * 60_000
+                                var signedIn: StaffAppLoginResult? = null
+                                while (signedIn == null) {
+                                    if (System.currentTimeMillis() > deadline) throw StaffAppLoginException(410, "login_expired", "Время на подтверждение вышло. Начните вход заново.")
+                                    delay(2_000)
+                                    signedIn = api.pollMessengerLogin(started.requestToken)
+                                }
+                                signedIn
+                            }
+                        },
+                    )
+                    foremanSelected != null -> if (staffSession?.capabilities?.contains("application.history.read") == true) {
+                        AdsReviewScreen(
+                            aiSuggestions = cardAiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(),
+                            onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
+                            application = foremanSelected!!, reports = reviewReports, history = reviewHistory, photos = reviewPhotos,
+                            pending = pendingReview, canReview = staffSession?.capabilities?.contains("application.completion_review") == true,
+                            loading = busy || loading, error = error, notice = notice,
+                            onOpenPhoto = { attachmentId -> scope.launch {
+                                busy = true; error = null
+                                try { val bytes = withContext(Dispatchers.IO) { staffApi!!.attachment(token!!, foremanSelected!!.id, attachmentId) }; reviewPhotos = reviewPhotos + (attachmentId to bytes) }
+                                catch (failure: Exception) { applyUnauthorized(failure) } finally { busy = false }
+                            } },
+                            onAccept = { report -> scope.launch { try {
+                                val profile = staffSession ?: throw IllegalStateException("Сессия недоступна")
+                                val key = staffProfileKey ?: offlineRepository.staffProfileKey(baseUrl, profile.id).also { staffProfileKey = it }
+                                val operation = withContext(Dispatchers.IO) { offlineRepository.beginCompletionReview(key, foremanSelected!!.id, report.id, "accept", "") }
+                                pendingReviewOperations = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReviews(key) }
+                                executeReview(operation)
+                            } catch (failure: Exception) { error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure) } } },
+                            onReturn = { report, reason -> scope.launch { try {
+                                val profile = staffSession ?: throw IllegalStateException("Сессия недоступна")
+                                val key = staffProfileKey ?: offlineRepository.staffProfileKey(baseUrl, profile.id).also { staffProfileKey = it }
+                                val operation = withContext(Dispatchers.IO) { offlineRepository.beginCompletionReview(key, foremanSelected!!.id, report.id, "return", reason) }
+                                pendingReviewOperations = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReviews(key) }
+                                executeReview(operation)
+                            } catch (failure: Exception) { error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure) } } },
+                            onRetry = { operation -> scope.launch { executeReview(operation) } },
+                            extraActions = cardExtraActions,
+                            onBack = { foremanSelected = null; foremanAssigneePickerOpen = false; error = null; notice = null; reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap() },
+                            canAssign = staffSession?.capabilities?.contains("application.update") == true,
+                            onAssigneePickerOpen = { foremanAssigneePickerOpen = true },
+                            onLoadAssignees = { scope.launch {
+                                val departmentId = foremanDepartmentId ?: return@launch
+                                loading = true; error = null
+                                try { foremanAssignees = withContext(Dispatchers.IO) { staffApi!!.assignees(token!!, departmentId) } }
+                                catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
+                            } },
+                        )
+                    } else ForemanApplicationScreen(
+                        application = foremanSelected!!,
+                        extraActions = cardExtraActions,
+                        aiSuggestions = cardAiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(),
+                        onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
+                        canAssign = staffSession?.capabilities?.contains("application.update") == true,
+                        loading = busy || loading, error = error, notice = notice,
+                        onAssigneePickerOpen = { foremanAssigneePickerOpen = true },
+                        onLoadAssignees = {
+                            val departmentId = foremanDepartmentId ?: return@ForemanApplicationScreen
+                            scope.launch {
+                                loading = true; error = null
+                                try { foremanAssignees = withContext(Dispatchers.IO) { staffApi!!.assignees(token!!, departmentId) } }
+                                catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
+                            }
+                        },
+                        onBack = { foremanSelected = null; error = null; notice = null },
+                    )
+                    staffSession != null && session != null && sectionState.isOpen -> {
+                        val card = sectionState.card
+                        if (card != null) ServerSectionCardScreen(card, sectionState.error)
+                        else ServerSectionListScreen(
+                            state = sectionState, offline = offlineMode,
+                            onSearch = { runSection { activeApi, activeToken -> sectionState.reload(activeApi, activeToken, sectionFailure) } },
+                            onFilter = { id -> sectionState.filter = id; runSection { activeApi, activeToken -> sectionState.reload(activeApi, activeToken, sectionFailure) } },
+                            onOpen = { row -> runSection { activeApi, activeToken -> sectionState.openItem(activeApi, activeToken, row.id, sectionFailure) } },
+                            onMore = { runSection { activeApi, activeToken -> sectionState.loadMore(activeApi, activeToken, sectionFailure) } },
+                        )
+                    }
+                    staffSession != null && session != null && workersOpen && staffSession!!.hasModule("workers") -> {
+                        val canManage = staffSession!!.modules.firstOrNull { it.id == "workers" }?.capabilities?.contains("workers.manage") == true
+                        val card = workerCard
+                        val workerPending = pendingStaffCommands.filter { it.path.startsWith("/workers") }
+                        if (card == null) WorkersListScreen(
+                            workers = workersList, departments = foremanDepartments, selectedDepartmentId = workersDepartmentId, loading = loading, error = error,
+                            pending = workerPending,
+                            onDepartmentSelected = { id -> workersDepartmentId = id; scope.launch { loading = true; try { refreshWorkers() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
+                            onSelect = { item -> scope.launch { loading = true; error = null; notice = null; try { openWorker(item.id) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
+                            onDropPending = { command -> scope.launch { withContext(Dispatchers.IO) { offlineRepository.dropStaffCommand(command) } } },
+                        ) else WorkerCardScreen(
+                            card = card, canManage = canManage, peers = workersList, specialtiesCatalog = workerSpecialties,
+                            pending = workerPending.filter { it.path.startsWith("/workers/${card.worker.id}/") }, busy = busy || loading, error = error, notice = notice,
+                            onBack = { workerCard = null; error = null; notice = null },
+                            onAvailability = { value -> scope.launch { runWorkerCommand("Доступность: ${card.worker.name}", "POST", "/workers/${card.worker.id}/availability",
+                                org.json.JSONObject().put("availability", value)) { "Доступность сохранена." } } },
+                            onAbsence = { kind, from, to, note -> scope.launch { runWorkerCommand("${if (kind == "sick") "Больничный" else "Отпуск"}: ${card.worker.name}", "POST", "/workers/${card.worker.id}/absence",
+                                org.json.JSONObject().put("kind", kind).put("from", from).put("to", to).apply { if (note.isNotBlank()) put("note", note) }) { "Отсутствие записано в календарь." } } },
+                            onSpecialties = { codes -> scope.launch { runWorkerCommand("Специальности: ${card.worker.name}", "PUT", "/workers/${card.worker.id}/specialties",
+                                org.json.JSONObject().put("specialties", org.json.JSONArray(codes))) { "Специальности сохранены." } } },
+                            onTransfer = { targetId, ids -> scope.launch { runWorkerCommand("Передача заявок: ${card.worker.name}", "POST", "/workers/${card.worker.id}/transfer",
+                                org.json.JSONObject().put("targetWorkerId", targetId).apply { ids?.let { put("applicationIds", org.json.JSONArray(it)) } }) { result ->
+                                    ru.urbelyx.staff.network.StaffTransferResult.from(result).summary() } } },
+                            onTestChannel = { kind -> scope.launch {
+                                busy = true; error = null; notice = null
+                                try { withContext(Dispatchers.IO) { staffApi!!.testWorkerChannel(token!!, card.worker.id, kind) }; notice = "Проверочное сообщение отправлено." }
+                                catch (failure: WorkerApiException) { if (failure.status == 401) applyUnauthorized(failure) else error = failure.message }
+                                catch (_: IOException) { error = "Нет связи: проверить канал можно только онлайн." }
+                                finally { busy = false }
+                            } },
+                            onUnlinkChannel = { kind -> scope.launch { runWorkerCommand("Отвязка канала: ${card.worker.name}", "DELETE", "/workers/${card.worker.id}/channels/$kind", null) { "Канал отвязан." } } },
+                            onDropPending = { command -> scope.launch { withContext(Dispatchers.IO) { offlineRepository.dropStaffCommand(command) } } },
+                            loginCode = workerLoginCode?.takeIf { it.first == card.worker.id }?.second,
+                            onCloseLoginCode = { workerLoginCode = null },
+                            onLoginCode = { scope.launch {
+                                busy = true; error = null; notice = null
+                                try { workerLoginCode = card.worker.id to withContext(Dispatchers.IO) { staffApi!!.workerLoginCode(token!!, card.worker.id) } }
+                                catch (failure: WorkerApiException) { if (failure.status == 401) applyUnauthorized(failure) else error = failure.message }
+                                catch (_: IOException) { error = "Нет связи: код входа выдаётся только онлайн." }
+                                finally { busy = false }
+                            } },
+                        )
+                    }
+                    staffSession != null && session != null -> when (area) {
+                        StaffArea.HOME, StaffArea.WORK -> ForemanQueueScreen(
+                            applications = foremanApplications,
+                            departments = foremanDepartments,
+                            selectedDepartmentId = foremanDepartmentId,
+                            loading = loading, error = error,
+                            onDepartmentSelected = { selectedId -> foremanDepartmentId = selectedId; scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
+                            filter = queueFilter,
+                            showDispatchFilters = staffSession?.capabilities?.contains("queue.read") == true,
+                            pendingReviews = pendingReviewOperations,
+                            aiSuggestions = aiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(), aiEnabled = !busy,
+                            onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
+                            onAiOpen = { suggestion -> scope.launch { loading = true; error = null; try { openStaffApplication(suggestion.applicationId) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
+                            onOpenPendingReview = { operation -> scope.launch { loading = true; error = null; try { openStaffApplication(operation.applicationId) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
+                            onFilter = { value -> queueFilter = value; scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
+                            onRefresh = { scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
+                            canAssign = staffSession?.capabilities?.contains("application.update") == true,
+                            canReview = staffSession?.capabilities?.contains("application.completion_review") == true,
+                            // «Назначить» из списка: открываем заявку и сразу окно выбора исполнителя.
+                            onAssign = { item ->
+                                scope.launch {
+                                    loading = true; error = null
+                                    try {
+                                        openStaffApplication(item.id)
+                                        foremanDepartmentId?.let { departmentId -> foremanAssignees = withContext(Dispatchers.IO) { staffApi!!.assignees(token!!, departmentId) } }
+                                        foremanAssigneePickerOpen = true
+                                    } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
+                                }
+                            },
+                            onSelect = { item ->
+                                scope.launch {
+                                    loading = true; error = null
+                                    try {
+                                        openStaffApplication(item.id)
+                                    }
+                                    catch (failure: Exception) { applyUnauthorized(failure) }
+                                    finally { loading = false }
+                                }
+                            },
+                        )
+                        StaffArea.OBJECTS -> UnavailableCoreSection(appContext.getString(R.string.staff_nav_houses), appContext.getString(R.string.staff_houses_detail_unavailable))
+                        StaffArea.MESSAGES -> UnavailableCoreSection(appContext.getString(R.string.staff_nav_messages), appContext.getString(R.string.staff_messages_detail_unavailable))
+                        StaffArea.MORE -> if (showReadiness) AppReadinessScreen(readinessRefreshKey, onBack = { showReadiness = false }, onOpenSetting = onOpenReadinessSetting)
+                        else WorkerProfileScreen(session!!, localLockEnabled, appVersionName, onChangeLocalLock, onReadiness = { showReadiness = true }, onLogout = {
+                            scope.launch {
+                                busy = true
+                                try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, token!!, "staff", appVersionName); staffApi?.logout(token!!) } } catch (_: Exception) { }
+                                staffProfileKey?.let { key -> runCatching { withContext(Dispatchers.IO) { offlineRepository.staffLists.clear(key) } } }
+                                vault.clear(); token = null; session = null; staffSession = null; foremanApplications = emptyList(); foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
+                            }
+                        })
+                    }
+                    selected != null -> DetailScreen(
+                        details = selected!!,
+                        busy = busy || storingPhotos,
+                        error = error,
+                        notice = notice,
+                        draft = cachedDraft,
+                        queued = queuedOperations,
+                        attachmentCount = attachmentCount,
+                        offline = offlineMode,
+                        accessRevoked = selectedAssignmentState == "REVOKED",
+                        onBack = { selected = null; error = null; notice = null },
+                        onStart = { id ->
+                            scope.launch {
+                                busy = true; error = null; notice = null
+                                try {
+                                    val key = profileKey ?: error("Профиль не подтверждён")
+                                    val op = withContext(Dispatchers.IO) { offlineRepository.enqueueStart(key, selected!!.application) }
+                                    WorkerOutboxSyncWorker.enqueue(appContext, key, session!!.login)
+                                    noticeOperationId = op.operationId
+                                    notice = appContext.getString(R.string.staff_saved_on_phone)
+                                } catch (failure: Exception) { applyUnauthorized(failure) }
+                                finally { busy = false }
+                            }
+                        },
+                        onProgress = { id, report ->
+                            scope.launch {
+                                busy = true; error = null; notice = null
+                                try {
+                                    val key = profileKey ?: error("Профиль не подтверждён")
+                                    val op = withContext(Dispatchers.IO) { offlineRepository.enqueueProgress(key, selected!!.application, report) }
+                                    WorkerOutboxSyncWorker.enqueue(appContext, key, session!!.login)
+                                    noticeOperationId = op.operationId
+                                    notice = appContext.getString(R.string.staff_saved_on_phone)
+                                } catch (failure: Exception) { applyUnauthorized(failure) }
+                                finally { busy = false }
+                            }
+                        },
+                        onComplete = { id, report, photoUris, fieldResult ->
+                            scope.launch {
+                                busy = true; error = null; notice = null
+                                try {
+                                    val key = profileKey ?: error("Профиль не подтверждён")
+                                    val op = withContext(Dispatchers.IO) { offlineRepository.enqueueCompletion(key, selected!!.application, report, fieldResult) }
+                                    WorkerOutboxSyncWorker.enqueue(appContext, key, session!!.login)
+                                    noticeOperationId = op.operationId
+                                    notice = appContext.getString(R.string.staff_saved_on_phone)
+                                } catch (failure: Exception) { applyUnauthorized(failure) }
+                                finally { busy = false }
+                            }
+                        },
+                        onDraftChanged = { progress, completion ->
+                            val key = profileKey
+                            val id = selected?.application?.id
+                            if (key != null && id != null) scope.launch(draftWriter) { offlineRepository.saveDraftText(key, id, progress, completion) }
+                        },
+                        onPhotosSelected = { id, uris ->
+                            val key = profileKey
+                            if (key != null && uris.isNotEmpty()) scope.launch {
+                                storingPhotos = true
+                                try {
+                                    uris.take(8).forEach { uri ->
+                                        val bytes = withContext(Dispatchers.IO) { readUri(uri) } ?: error(appContext.getString(R.string.staff_error_photo_read))
+                                        val mime = mimeType(uri) ?: error(appContext.getString(R.string.staff_error_photo_type))
+                                        withContext(Dispatchers.IO) { offlineRepository.addDraftAttachment(key, id, mime, bytes) }
+                                        cleanupCameraCapture(uri)
+                                    }
+                                    notice = appContext.getString(R.string.staff_saved_photos_on_phone)
+                                } catch (failure: Exception) {
+                                    error = StaffLanguage.error(appContext, cause = failure)
+                                } finally {
+                                    storingPhotos = false
+                                }
+                            }
+                        },
+                        createCameraCaptureUri = createCameraCaptureUri,
+                        cleanupCameraCapture = cleanupCameraCapture,
+                    )
+                    else -> when (area) {
+                        StaffArea.HOME, StaffArea.WORK -> WorkerTasksScreen(
+                            tasks = applications,
+                            staleTasks = staleApplications,
+                            unsentApplicationIds = pendingSummary.items.mapTo(mutableSetOf()) { it.applicationId },
+                            busy = loading,
+                            error = error,
+                            onSelect = openWorkerTask,
+                        )
+                        StaffArea.OBJECTS -> UnavailableCoreSection(appContext.getString(R.string.staff_nav_houses), appContext.getString(R.string.staff_houses_detail_unavailable))
+                        StaffArea.MESSAGES -> UnavailableCoreSection(appContext.getString(R.string.staff_nav_messages), appContext.getString(R.string.staff_messages_detail_unavailable))
+                        StaffArea.MORE -> if (showReadiness) AppReadinessScreen(readinessRefreshKey, onBack = { showReadiness = false }, onOpenSetting = onOpenReadinessSetting)
+                        else WorkerProfileScreen(session!!, localLockEnabled, appVersionName, onChangeLocalLock, onReadiness = { showReadiness = true }, onLogout = {
+                            scope.launch {
+                                busy = true
+                                try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, token!!, "worker", appVersionName); api?.logout(token!!) } } catch (_: Exception) { }
+                                vault.clear(); token = null; session = null; applications = emptyList(); selected = null; area = StaffArea.HOME; busy = false
+                            }
+                        })
+                    }
+                }
+                } }
+                // Затемнение — только пока идёт действие, которое нельзя прерывать (вход, отправка). Обычная загрузка — полоска под шапкой.
+                if (busy) {
+                    Box(Modifier.fillMaxSize().background(ru.urbelyx.staff.design.ui.staffPalette.scrim), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = ru.urbelyx.staff.design.ui.staffPalette.onBar)
+                    }
+                } else if (loading && session != null) {
+                    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp).align(Alignment.TopCenter).testTag("loading_bar"),
+                        color = ru.urbelyx.staff.design.ui.staffPalette.accent, trackColor = Color.Transparent)
+                }
+            }
+        }
+        if (syncSheetOpen && session != null) {
+            val summary = if (staffSession != null) staffPendingSummary else pendingSummary
+            val numbers = (applications.map { it.id to it.publicNumber } + foremanApplications.map { it.id to it.publicNumber }).toMap()
+            ru.urbelyx.staff.design.ui.SyncSheet(
+                offline = offlineMode,
+                rows = summary.items.map { item -> syncRow(item, numbers[item.applicationId]) },
+                onDismiss = { syncSheetOpen = false },
+                onSend = {
+                    // Сразу, а не после паузы, которую очередь выжидает после неудачных попыток (ManualSync.kt).
+                    val staffKey = staffProfileKey; val staffId = staffSession?.id; val workerKey = profileKey; val login = session?.login
+                    scope.launch(Dispatchers.IO) {
+                        runCatching {
+                            if (staffId != null) staffKey?.let { ru.urbelyx.staff.offline.StaffCommandSyncWorker.sendNow(appContext, it, staffId, appVersionName) }
+                            else if (workerKey != null && login != null) WorkerOutboxSyncWorker.sendNow(appContext, workerKey, login)
+                        }
+                    }
+                    syncSheetOpen = false
+                },
+            )
+        }
+        }
+        }
+        if (foremanAssigneePickerOpen) ForemanAssigneePickerDialog(
+            assignees = foremanAssignees,
+            selectedAssigneeId = foremanSelected?.assigneeUserId,
+            loading = loading,
+            error = error,
+            onDismiss = { foremanAssigneePickerOpen = false },
+            onAssign = { assigneeId -> scope.launch { executeAssignment(assigneeId) } },
+        )
+    }
+}
+
+@Composable
+private fun WorkerHomeScreen(
+    tasks: List<WorkerApplication>,
+    error: String?,
+    onOpenWork: () -> Unit,
+    onSelect: (ApplicationDetails) -> Unit,
+) {
+    val active = tasks.count { it.status == "in_progress" }
+    val overdue = tasks.count { task -> StaffLanguage.isOverdue(task.dueAt) }
+    val latest = tasks.maxByOrNull { it.updatedAt.ifBlank { it.createdAt } }
+    LazyColumn(Modifier.fillMaxSize().testTag("worker_home"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            StaffSectionHeader(stringResource(R.string.staff_home_heading), stringResource(R.string.staff_assigned_work_hint))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
+                RowMetrics(stringResource(R.string.staff_assigned) to tasks.size, stringResource(R.string.staff_status_in_progress) to active)
+                RowMetrics(stringResource(R.string.staff_attention) to overdue, stringResource(R.string.staff_awaiting_review_short) to tasks.count { it.completionReportState == "pending" || it.completionReportState == "awaiting_review" })
+            }
+        }
+        if (error != null) item { StaffMessage(error, StatusTone.DANGER) }
+        item { StaffSectionHeader(stringResource(R.string.staff_last_update), latest?.let { "${it.publicNumber} · ${it.address}" } ?: stringResource(R.string.staff_no_assigned_work)) }
+        if (latest == null) item { StaffMessage(stringResource(R.string.staff_assigned_work_hint), StatusTone.INFO) }
+        else item { TaskCard(latest, onClick = onOpenWork) }
+        item {
+            androidx.compose.material3.Button(onClick = onOpenWork, modifier = Modifier.fillMaxWidth().height(48.dp).testTag("home_open_work"), shape = RoundedCornerShape(12.dp)) {
+                Text(stringResource(R.string.staff_open_my_work))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowMetrics(first: Pair<String, Int>, second: Pair<String, Int>) {
+    val p = ru.urbelyx.staff.design.ui.staffPalette
+    androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(first, second).forEach { (label, value) ->
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Text(value.toString(), color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(label, color = p.muted, fontSize = 11.sp, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun UnavailableCoreSection(title: String, detail: String) {
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ru.urbelyx.staff.design.ui.EmptyState(title, stringResource(R.string.staff_section_unavailable))
+        StaffMessage(detail, StatusTone.INFO)
+    }
+}
+
+/** «Ещё»: who is signed in, about the app first (version stays on the first screen), then session settings. */
+@Composable
+internal fun WorkerProfileScreen(user: WorkerSession, localLockEnabled: Boolean, appVersionName: String, onChangeLocalLock: (Boolean) -> Unit, onReadiness: () -> Unit, onLogout: () -> Unit) {
+    val p = ru.urbelyx.staff.design.ui.staffPalette
+    val name = user.displayName.ifBlank { user.login }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(16.dp)).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ru.urbelyx.staff.design.ui.InitialsAvatar(name, 52.dp)
+            androidx.compose.foundation.layout.Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(name, color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("${stringResource(R.string.staff_profile_login)}: ${user.login}", color = p.muted, fontSize = 13.sp)
+                Text(stringResource(R.string.staff_profile_verified), color = p.muted, fontSize = 13.sp)
+            }
+        }
+        ru.urbelyx.staff.design.ui.SectionTitle(stringResource(R.string.staff_about_title))
+        ru.urbelyx.staff.design.ui.Panel {
+            ru.urbelyx.staff.design.ui.InfoField(stringResource(R.string.staff_about_version), appVersionName)
+            ru.urbelyx.staff.design.ui.SecondaryButton("Готовность приложения", onClick = onReadiness, height = 48.dp)
+            androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
+        }
+        StaffMessage(stringResource(R.string.staff_about_support_note), StatusTone.INFO)
+        ru.urbelyx.staff.design.ui.SectionTitle(stringResource(R.string.staff_profile_title))
+        StaffMessage(stringResource(R.string.staff_profile_session_note), StatusTone.INFO)
+        ru.urbelyx.staff.design.ui.Panel {
+            Text(stringResource(R.string.staff_local_lock_enabled), Modifier.padding(top = 10.dp, bottom = 8.dp), color = p.ink, fontSize = 14.sp, lineHeight = 20.sp)
+            ru.urbelyx.staff.design.ui.SecondaryButton(stringResource(if (localLockEnabled) R.string.staff_local_lock_disable else R.string.staff_local_lock_enable),
+                onClick = { onChangeLocalLock(!localLockEnabled) }, height = 48.dp)
+            androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
+        }
+        androidx.compose.material3.OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, p.danger.copy(alpha = .4f))) {
+            Text(stringResource(R.string.staff_sign_out_app), color = p.danger, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+internal fun AppReadinessScreen(refreshKey: Int, onBack: () -> Unit, onOpenSetting: (String) -> Unit) {
+    val context = LocalContext.current
+    val device = listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL).filter(String::isNotBlank).distinct().joinToString(" ")
+    key(refreshKey) {
+        val canInstall = android.os.Build.VERSION.SDK_INT < 26 || context.packageManager.canRequestPackageInstalls()
+        val canNotify = android.os.Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val hasCamera = context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)
+        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            StaffSectionHeader("Готовность приложения", "Проверьте разрешения на этом устройстве")
+            Text("Устройство: ${device.ifBlank { "Android" }}", color = ru.urbelyx.staff.design.ui.staffPalette.muted, fontSize = 13.sp)
+            ReadinessRow("Установка обновлений", canInstall, "Установщик Android попросит подтвердить обновление.") { onOpenSetting("install") }
+            ReadinessRow("Камера", hasCamera, if (hasCamera) "Приложение использует системную камеру; фото хранятся в закрытой папке приложения." else "На устройстве не обнаружена камера.") { onOpenSetting("camera") }
+            ReadinessRow("Уведомления", canNotify, "Разрешите уведомления, чтобы видеть новые рабочие события.") { onOpenSetting("notifications") }
+            val (pushReady, pushText) = pushReadiness(ru.urbelyx.staff.push.StaffPush.status(context))
+            // Кнопка настроек — только когда дело в разрешении Android; остальное (сборка, сервер, RuStore) в настройках не исправить.
+            ReadinessRow(stringResource(R.string.staff_push_ready_title), pushReady && canNotify, stringResource(pushText), actionable = pushReady && !canNotify,
+                notReadyLabel = if (pushReady) null else stringResource(R.string.staff_push_ready_off)) { onOpenSetting("notifications") }
+            ru.urbelyx.staff.design.ui.SecondaryButton("Назад", onClick = onBack, height = 48.dp)
+        }
+    }
+}
+
+@Composable
+private fun ReadinessRow(title: String, ready: Boolean, description: String, actionable: Boolean = !ready, notReadyLabel: String? = null, onOpenSettings: () -> Unit) {
+    val p = ru.urbelyx.staff.design.ui.staffPalette
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(16.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, Modifier.weight(1f), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            ru.urbelyx.staff.design.ui.StatusPill(if (ready) "Готово" else notReadyLabel ?: "Нужна настройка", if (ready) ru.urbelyx.staff.design.ui.Tone.DONE else ru.urbelyx.staff.design.ui.Tone.RETURNED)
+        }
+        Text(description, color = p.muted, fontSize = 14.sp, lineHeight = 20.sp)
+        if (actionable) TextButton(onClick = onOpenSettings, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("Открыть настройки", color = p.accent, fontWeight = FontWeight.SemiBold) }
+    }
+}
+
+
+/** Строка шторки синхронизации по элементу общей очереди; номер заявки — из загруженных списков. */
+internal fun syncRow(item: ru.urbelyx.staff.offline.PendingItem, publicNumber: String?): ru.urbelyx.staff.design.ui.SyncRow {
+    val number = publicNumber?.let { "№${it.removePrefix("№")}" } ?: "заявке ${item.applicationId}"
+    val (icon, title) = when (item.kind) {
+        ru.urbelyx.staff.offline.PendingItem.Kind.WORKER_START -> Icons.Default.PlayArrow to "Начало работы по $number"
+        ru.urbelyx.staff.offline.PendingItem.Kind.WORKER_PROGRESS -> Icons.Default.Edit to "Сообщение по $number"
+        ru.urbelyx.staff.offline.PendingItem.Kind.WORKER_PHOTO -> Icons.Default.Add to "Фото к $number"
+        ru.urbelyx.staff.offline.PendingItem.Kind.WORKER_COMPLETION -> Icons.Default.Done to "Отчёт по $number"
+        ru.urbelyx.staff.offline.PendingItem.Kind.WORKER_OTHER -> Icons.Default.Refresh to "Действие по $number"
+        ru.urbelyx.staff.offline.PendingItem.Kind.ASSIGNMENT -> Icons.Default.Person to "Назначение по $number"
+        ru.urbelyx.staff.offline.PendingItem.Kind.REVIEW_ACCEPT -> Icons.Default.Done to "Отчёт по $number принят"
+        ru.urbelyx.staff.offline.PendingItem.Kind.REVIEW_RETURN -> Icons.Default.Refresh to "Возврат $number на доработку"
+    }
+    return ru.urbelyx.staff.design.ui.SyncRow(icon, title, item.problem)
+}
+
+/** Какую заявку открыть снова после пересоздания экрана: только ту, что ещё есть в списке исполнителя. */
+internal fun taskToRestore(savedId: Long?, applications: List<WorkerApplication>): WorkerApplication? =
+    savedId?.let { id -> applications.firstOrNull { it.id == id } }
+
+/**
+ * «Открыть меню» и «закрыть меню». Состояние меню заводится заново при каждом входе (см. выше), а кнопка «Меню» в шапке
+ * держала первый обработчик: после восстановления входа при запуске он открывал прежнее, уже не показанное меню, и нажатие
+ * ничего не делало. Обработчики берут текущее состояние меню в момент нажатия.
+ */
+@Composable
+internal fun rememberMenuActions(drawerState: androidx.compose.material3.DrawerState): Pair<() -> Unit, () -> Unit> {
+    val scope = rememberCoroutineScope()
+    val current by androidx.compose.runtime.rememberUpdatedState(drawerState)
+    return remember { Pair({ scope.launch { current.open() }; Unit }, { scope.launch { current.close() }; Unit }) }
+}

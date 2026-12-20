@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:networkSecurityConfig="@xml/debug_network_security_config">
+        <activity android:name=".DebugDemoActivity" android:exported="false">
+            <intent-filter>
+                <action android:name="ru.urbelyx.staff.OPEN_DEBUG_DEMO" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

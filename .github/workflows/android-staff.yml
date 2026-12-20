@@ -1,0 +1,314 @@
+name: Android Staff
+
+on:
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+    inputs:
+      core_ref:
+        description: "Urbelyx Core branch or tag for the E2E backend"
+        required: false
+        default: "codex/staff-mobile-integrated-candidate"
+
+concurrency:
+  group: android-staff-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug:
+    name: Build debug APK and unit tests
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install Android build targets
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Run unit tests and build installable debug APK
+        working-directory: android
+        run: ./gradlew --no-daemon clean :app:testDebugUnitTest :core:model:testDebugUnitTest :core:network:testDebugUnitTest :core:offline:testDebugUnitTest :feature:work:testDebugUnitTest :feature:work:verifyRoborazziDebug :feature:demo:testDebugUnitTest :app:assembleDebug
+
+      - name: Upload screenshot differences
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: urbelyx-staff-screenshot-diff
+          path: android/feature/work/build/outputs/roborazzi/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: urbelyx-staff-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  android-e2e:
+    name: Required Android and Core E2E
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: qa_only_password
+          POSTGRES_DB: urbelyx_android_qa
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d urbelyx_android_qa"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      # The E2E backend is Urbelyx Core (separate private repository). A read-only token for it
+      # is stored as the URBELYX_CORE_READ_TOKEN secret of this repository.
+      - name: Check out Urbelyx Core for the QA backend
+        uses: actions/checkout@v4
+        with:
+          repository: LoliCatis/irkc-dispatch-bot
+          ref: ${{ inputs.core_ref || 'codex/staff-mobile-integrated-candidate' }}
+          path: core
+          token: ${{ secrets.URBELYX_CORE_READ_TOKEN }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: core/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: core
+        run: npm ci
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install emulator targets
+        run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "emulator" "system-images;android-35;google_apis;x86_64"
+
+      - name: Create disposable QA TLS identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/urbelyx-qa-tls"
+          openssl req -x509 -newkey rsa:2048 -nodes \
+            -keyout "$RUNNER_TEMP/urbelyx-qa-tls/ca.key" \
+            -out "$RUNNER_TEMP/urbelyx-qa-tls/ca.pem" -days 2 \
+            -subj "/CN=Urbelyx Android QA CA" \
+            -addext "basicConstraints=critical,CA:TRUE" \
+            -addext "keyUsage=critical,keyCertSign,cRLSign"
+          openssl req -newkey rsa:2048 -nodes \
+            -keyout "$RUNNER_TEMP/urbelyx-qa-tls/server.key" \
+            -out "$RUNNER_TEMP/urbelyx-qa-tls/server.csr" -subj "/CN=localhost"
+          cat > "$RUNNER_TEMP/urbelyx-qa-tls/server.ext" <<'EOF'
+          subjectAltName=DNS:localhost,IP:127.0.0.1
+          extendedKeyUsage=serverAuth
+          EOF
+          openssl x509 -req -in "$RUNNER_TEMP/urbelyx-qa-tls/server.csr" \
+            -CA "$RUNNER_TEMP/urbelyx-qa-tls/ca.pem" -CAkey "$RUNNER_TEMP/urbelyx-qa-tls/ca.key" \
+            -CAcreateserial -out "$RUNNER_TEMP/urbelyx-qa-tls/server.pem" -days 2 \
+            -extfile "$RUNNER_TEMP/urbelyx-qa-tls/server.ext"
+          install -D -m 0644 "$RUNNER_TEMP/urbelyx-qa-tls/ca.pem" \
+            android/app/src/debug/res/raw/worker_android_qa_ca.pem
+
+      - name: Start disposable Core API fixture
+        shell: bash
+        env:
+          DATABASE_URL: postgresql://postgres:qa_only_password@127.0.0.1:5432/urbelyx_android_qa
+          NODE_ENV: test
+          IRKC_WORKER_ANDROID_QA: "1"
+          QA_FIXTURE_FILE: ${{ runner.temp }}/urbelyx-android-fixtures.json
+          QA_TLS_CERT: ${{ runner.temp }}/urbelyx-qa-tls/server.pem
+          QA_TLS_KEY: ${{ runner.temp }}/urbelyx-qa-tls/server.key
+        run: |
+          set -euo pipefail
+          (cd core && node scripts/qa-fixtures/worker-android-backend.mjs) > "$RUNNER_TEMP/urbelyx-core-qa.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/urbelyx-core-qa.pid"
+          ready=0
+          for _ in $(seq 1 180); do
+            if curl --silent --insecure --fail https://127.0.0.1:3443/health > /dev/null; then ready=1; break; fi
+            if ! kill -0 "$(cat "$RUNNER_TEMP/urbelyx-core-qa.pid")" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          if [[ "$ready" != 1 ]]; then cat "$RUNNER_TEMP/urbelyx-core-qa.log"; exit 1; fi
+
+      - name: Verify KVM and start Android 35 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Runner: $(uname -a)"
+          echo "Runner user: $(id)"
+          if [[ -e /dev/kvm ]]; then ls -l /dev/kvm; else echo "/dev/kvm is missing"; fi
+          if ! "$ANDROID_HOME/emulator/emulator" -accel-check; then
+            if [[ -e /dev/kvm ]] && command -v sudo >/dev/null && sudo -n true 2>/dev/null; then
+              echo "KVM exists but the hosted runner user lacks device access; granting access for this ephemeral runner only."
+              sudo chmod 0666 /dev/kvm
+            fi
+            if ! "$ANDROID_HOME/emulator/emulator" -accel-check; then
+              echo "Hardware virtualization/KVM is unavailable on this runner."
+              ls -la /dev/kvm || true
+              exit 1
+            fi
+          fi
+          avd_name=urbelyx-staff-api35
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/android-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "no" | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd \
+            --force --name "$avd_name" --device pixel_2 --abi x86_64 \
+            --path "$ANDROID_AVD_HOME/$avd_name.avd" \
+            --package "system-images;android-35;google_apis;x86_64" \
+            2>&1 | tee "$RUNNER_TEMP/urbelyx-avd-create.log"
+          if [[ ! -f "$ANDROID_AVD_HOME/$avd_name.ini" ]]; then
+            echo "avdmanager did not create the expected AVD metadata."
+            ls -la "$ANDROID_AVD_HOME" "$ANDROID_AVD_HOME/$avd_name.avd" || true
+            "$ANDROID_HOME/emulator/emulator" -list-avds || true
+            exit 1
+          fi
+          "$ANDROID_HOME/emulator/emulator" -avd "$avd_name" -no-window -no-audio \
+            -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data -accel on \
+            > "$RUNNER_TEMP/urbelyx-staff-emulator.log" 2>&1 &
+          emulator_pid=$!
+          dump_diagnostics() {
+            status=$?
+            if [[ "$status" != 0 ]]; then
+              echo "Android emulator startup failed (pid=$emulator_pid, status=$status)."
+              adb devices -l || true
+              ps -ef | grep -E '[e]mulator|[q]emu' || true
+              tail -n 240 "$RUNNER_TEMP/urbelyx-staff-emulator.log" || true
+            fi
+            kill "$emulator_pid" 2>/dev/null || true
+          }
+          trap dump_diagnostics EXIT
+          device_ready=0
+          for _ in $(seq 1 90); do
+            if adb devices | grep -Eq 'emulator-[0-9]+[[:space:]]+device$'; then device_ready=1; break; fi
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then break; fi
+            sleep 2
+          done
+          if [[ "$device_ready" != 1 ]]; then echo "No ADB device appeared within 180 seconds."; exit 1; fi
+          boot_ready=0
+          for _ in $(seq 1 120); do
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]]; then boot_ready=1; break; fi
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then break; fi
+            sleep 2
+          done
+          if [[ "$boot_ready" != 1 ]]; then echo "Android boot did not complete within 240 seconds."; exit 1; fi
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb reverse tcp:3443 tcp:3443
+          adb reverse tcp:3444 tcp:3444
+          trap - EXIT
+
+      - name: Run standard Android instrumentation tests
+        working-directory: android
+        # These tests need no Core. Without the reverse ports the built-in debug address really is unreachable,
+        # which WorkerUnavailableSessionTest relies on; run-android-staff-e2e.sh restores the ports for the E2E suites.
+        run: |
+          adb reverse --remove-all
+          ./gradlew --no-daemon --no-configuration-cache :feature:demo:connectedDebugAndroidTest :app:connectedDebugAndroidTest
+
+      - name: Run required Worker online and offline Core E2E
+        env:
+          QA_FIXTURE_FILE: ${{ runner.temp }}/urbelyx-android-fixtures.json
+        run: bash scripts/run-android-staff-e2e.sh worker
+
+      - name: Run required worker sign-in by one-time code Core E2E
+        env:
+          QA_FIXTURE_FILE: ${{ runner.temp }}/urbelyx-android-fixtures.json
+        run: bash scripts/run-android-staff-e2e.sh code
+
+      - name: Run required ADS review Core E2E
+        env:
+          QA_FIXTURE_FILE: ${{ runner.temp }}/urbelyx-android-fixtures.json
+        run: bash scripts/run-android-staff-e2e.sh ads
+
+      - name: Run required electrician power job Core E2E
+        env:
+          QA_FIXTURE_FILE: ${{ runner.temp }}/urbelyx-android-fixtures.json
+        run: bash scripts/run-android-staff-e2e.sh power
+
+      - name: Run required AI suggestion (yes/no) Core E2E
+        env:
+          QA_FIXTURE_FILE: ${{ runner.temp }}/urbelyx-android-fixtures.json
+        run: bash scripts/run-android-staff-e2e.sh ai
+
+      - name: Run required Foreman assignment and recovery Core E2E
+        env:
+          QA_FIXTURE_FILE: ${{ runner.temp }}/urbelyx-android-fixtures.json
+        run: bash scripts/run-android-staff-e2e.sh foreman
+
+      - name: Collect Android E2E screenshots and picker diagnostics
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          diagnostics="$RUNNER_TEMP/urbelyx-staff-e2e-diagnostics"
+          mkdir -p "$diagnostics"
+          adb exec-out screencap -p > "$diagnostics/final-screen.png" 2>/dev/null
+          adb pull /sdcard/Download/UrbelyxStaffE2E "$diagnostics/device-screenshots" >/dev/null 2>&1
+          adb pull /sdcard/Android/data/ru.urbelyx.staff/cache/worker-e2e "$diagnostics/worker-online" >/dev/null 2>&1
+          adb pull /sdcard/Android/data/ru.urbelyx.staff/cache/worker-offline-e2e "$diagnostics/worker-offline" >/dev/null 2>&1
+          adb pull /sdcard/Android/data/ru.urbelyx.staff/cache/ads-operator-e2e "$diagnostics/ads" >/dev/null 2>&1
+          adb pull /sdcard/Android/data/ru.urbelyx.staff/cache/foreman-e2e "$diagnostics/foreman" >/dev/null 2>&1
+          adb logcat -d -s FOREMAN_PICKER_DIALOG_MISSING > "$diagnostics/foreman-picker-semantics.log" 2>/dev/null
+          adb logcat -d -s ADS_E2E_STAGE > "$diagnostics/ads-e2e-stages.log" 2>/dev/null
+          if [[ -d android/app/build/outputs/androidTest-results/connected/debug ]]; then
+            cp -R android/app/build/outputs/androidTest-results/connected/debug "$diagnostics/instrumentation-results"
+          fi
+          if [[ -d android/app/build/reports/androidTests/connected/debug ]]; then
+            cp -R android/app/build/reports/androidTests/connected/debug "$diagnostics/instrumentation-report"
+          fi
+          find "$diagnostics" -maxdepth 4 -type f -print
+
+      - name: Upload Android E2E screenshots and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: urbelyx-staff-android-e2e-diagnostics
+          path: ${{ runner.temp }}/urbelyx-staff-e2e-diagnostics/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Stop disposable Core API fixture
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/urbelyx-core-qa.pid" ]]; then kill "$(cat "$RUNNER_TEMP/urbelyx-core-qa.pid")" 2>/dev/null || true; fi

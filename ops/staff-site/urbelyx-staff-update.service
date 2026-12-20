@@ -1,0 +1,22 @@
+[Unit]
+Description=Fetch and safely deploy the Urbelyx Staff site branch
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Runs as root (no User=) because it drives Docker; access to the Docker socket is already root-equivalent,
+# so filesystem/kernel sandboxing (ProtectSystem, ProtectHome, ProtectKernel*, ProtectControlGroups) added
+# no real protection here and broke the tooling on Bayram: runuser could not drop to urbelyx-staff and
+# `docker compose build` exited with no output. The update is guarded by what matters: only commits signed
+# by a pinned key are deployed, and the Compose file must pass the policy in update.py.
+EnvironmentFile=/etc/urbelyx-staff/staff-site.env
+ExecStart=/usr/local/libexec/urbelyx-staff/update.py
+TimeoutStartSec=20min
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
