@@ -37,7 +37,7 @@ import ru.urbelyx.app.tasks.Stage
  * поэтому после ввода ПИН открыт тот же раздел, отбор и карточка.
  */
 @Composable
-fun AppRoot(controller: AppController, version: String, dark: Boolean) {
+fun AppRoot(controller: AppController, version: String, dark: Boolean, notifications: Boolean = false) {
     StaffUiTheme(dark) {
         val session = controller.session
         val stage = controller.stage
@@ -45,6 +45,7 @@ fun AppRoot(controller: AppController, version: String, dark: Boolean) {
         StatusBarIcons(darkIcons = !dark && stage != Stage.Main)
         Box(Modifier.fillMaxSize().navigationBarsPadding()) {
             if (working && session != null) MainShell(controller, session, version)
+            if (notifications && stage == Stage.Main) AskNotificationsOnce()
             if (stage != Stage.Main) Cover(covered = working) { StageScreen(controller, stage) }
         }
     }

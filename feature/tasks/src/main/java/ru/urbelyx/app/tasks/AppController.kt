@@ -38,12 +38,21 @@ class AppController(
     private val scope: CoroutineScope,
     /** Номер этой сборки (versionCode) — для проверки обязательного обновления. */
     private val appBuild: Int = 0,
+    /** Ключ устройства для уведомлений (FCM); null — уведомлений в этой сборке нет. */
+    private val deviceToken: (suspend () -> String?)? = null,
 ) {
     var stage by mutableStateOf<Stage>(Stage.Loading); private set
     var session by mutableStateOf<SignedIn?>(null); private set
     var busy by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
     private var backgroundAt: Long? = null
+
+    /** Задача из нажатого уведомления: откроется, как только будут рабочие экраны (после ПИН). */
+    var taskToOpen by mutableStateOf<String?>(null); private set
+
+    fun openTask(id: String) { taskToOpen = id }
+
+    fun taskOpened() { taskToOpen = null }
 
     val pinIsSet: Boolean get() = pin.isSet
 
@@ -94,7 +103,8 @@ class AppController(
 
     fun logout() {
         val current = session
-        scope.launch { current?.logout() }
+        // Сначала отвязать телефон от уведомлений, потом закрыть вход (ядро и само не шлёт на закрытый вход).
+        scope.launch { current?.let { io { runCatching { api.unregisterDevice(it.token) } }; it.logout() } }
         signOut()
     }
 
@@ -115,6 +125,13 @@ class AppController(
         runCatching { signedIn.loadReference() }
         session = signedIn
         stage = if (pin.isSet) Stage.Main else Stage.PinSetup
+        registerDevice(token)
+    }
+
+    /** Привязать телефон к уведомлениям этого входа. Ошибка не мешает работе: приложение работает и без них. */
+    private fun registerDevice(token: String) {
+        val source = deviceToken ?: return
+        scope.launch { runCatching { source()?.let { device -> io { api.registerDevice(token, device) } } } }
     }
 
     private fun signOut() {

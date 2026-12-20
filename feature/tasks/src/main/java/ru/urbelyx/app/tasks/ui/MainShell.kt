@@ -19,6 +19,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +55,11 @@ fun MainShell(controller: AppController, session: SignedIn, version: String) {
     val saved = rememberSaveableStateHolder()
     val scope = rememberCoroutineScope()
     val section = sections.getOrNull(sectionIndex)
+    // Нажали на уведомление — открыть его задачу поверх текущего раздела.
+    val fromNotification = controller.taskToOpen
+    LaunchedEffect(fromNotification) {
+        if (fromNotification != null) { creating = false; profile = false; openTaskId = fromNotification; controller.taskOpened() }
+    }
 
     if (creating) {
         BackHandler { creating = false }
