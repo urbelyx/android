@@ -30,6 +30,8 @@ class SignedIn(private val api: PlatformApi, val token: String, val me: Me) {
         if (me.can(Permission.PEOPLE_VIEW)) people = api.people(token).associateBy { it.id }
     }
 
+    companion object { const val MAX_TASKS = 2000 }
+
     /** Все страницы списка (до 10 × 200). Ядро уже отдаёт только то, что видно по правам. */
     suspend fun tasks(filter: TaskFilter): List<Task> = io {
         val all = mutableListOf<Task>()

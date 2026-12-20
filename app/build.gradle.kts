@@ -49,7 +49,9 @@ android {
         }
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
-            buildConfigField("String", "SERVER_URL", urlField(serverUrl ?: "https://server-url-not-set.invalid", httpsOnly = true))
+            // Выпуск — только https: иначе в сборку попадёт заглушка и приложение честно не соединится.
+            val releaseUrl = serverUrl?.takeIf { it.trim().startsWith("https://") } ?: "https://server-url-not-set.invalid"
+            buildConfigField("String", "SERVER_URL", urlField(releaseUrl, httpsOnly = true))
         }
     }
 

@@ -121,14 +121,14 @@ fun RequestCard(r: Req, modifier: Modifier = Modifier, assigneeTag: String? = nu
         Box(Modifier.width(4.dp).fillMaxHeight().background(stripe))
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.Top) {
-                Text(r.topic, Modifier.weight(1f), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(r.topic, Modifier.weight(1f), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.height(22.dp), contentAlignment = Alignment.Center) { CardStatus(r.status, r.tone, r.overdue) }
             }
             if (r.urgent || r.unsent) {
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (r.urgent) CardTag(Icons.Filled.Bolt, "Срочно", p.danger)
+                    if (r.urgent) CardTag(Icons.Filled.Bolt, "Возможная авария", p.danger)
                     if (r.unsent) CardTag(Icons.Outlined.CloudOff, "Не отправлено", p.warning)
                 }
             }

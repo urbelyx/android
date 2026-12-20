@@ -40,6 +40,8 @@ class AppController(
     var error by mutableStateOf<String?>(null); private set
     private var backgroundAt: Long? = null
 
+    val pinIsSet: Boolean get() = pin.isSet
+
     fun start() {
         stage = when {
             vault.read() == null -> Stage.SignedOut
@@ -68,7 +70,7 @@ class AppController(
 
     fun askPinChange() { stage = Stage.PinSetup }
 
-    fun cancelPinChange() { if (session != null) stage = Stage.Main }
+    fun cancelPinChange() { if (session != null && pin.isSet) stage = Stage.Main }
 
     fun unlock(value: String) {
         when (val result = pin.check(value)) {

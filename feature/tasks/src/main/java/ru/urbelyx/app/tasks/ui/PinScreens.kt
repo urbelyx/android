@@ -57,10 +57,10 @@ fun PinSetupScreen(onDone: (String) -> Unit, onLater: (() -> Unit)? = null) {
 
 /** Ввод ПИН при открытии. После 5 ошибок ПИН стирается и нужно войти по паролю. */
 @Composable
-fun PinUnlockScreen(name: String?, wrongLeft: Int?, onPin: (String) -> Unit, onForgot: () -> Unit) {
+fun PinUnlockScreen(wrongLeft: Int?, onPin: (String) -> Unit, onForgot: () -> Unit) {
     PinPad(
-        title = name?.let { "Здравствуйте, ${it.substringBefore(' ')}" } ?: "Введите ПИН-код",
-        hint = wrongLeft?.let { "Неверный ПИН. Осталось попыток: $it" } ?: "Введите ПИН-код",
+        title = "Введите ПИН-код",
+        hint = wrongLeft?.let { "Неверный ПИН. Осталось попыток: $it" } ?: "Приложение заблокировано от посторонних",
         error = wrongLeft != null,
         onComplete = onPin,
         footer = { TextButton(onClick = onForgot, modifier = Modifier.testTag("pin_forgot")) { Text("Забыли ПИН? Войти по паролю", color = staffPalette.accent) } },
