@@ -1,0 +1,114 @@
+package ru.urbelyx.staff.network
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import ru.urbelyx.staff.network.CoreStub.Companion.PERSON
+import ru.urbelyx.staff.network.CoreStub.Companion.ROOT
+import ru.urbelyx.staff.network.CoreStub.Companion.SERVICE
+import ru.urbelyx.staff.network.CoreStub.Companion.TASK
+
+class CoreStaffTest {
+    private val chief = CoreStub.me(
+        "self.view" to "own", "tasks.view" to "service", "tasks.assign" to "service", "tasks.confirm" to "service",
+        "tasks.resolve" to "service", "people.view" to "service", "people.manage" to "service",
+    )
+
+    private fun stub(extra: Map<String, Pair<Int, String>> = emptyMap()) = CoreStub(mapOf(
+        "POST /auth/login" to (200 to """{"token":"c-1","expiresAt":"x","mustChangePassword":false,"mustSetUpSecondFactor":false}"""),
+        "GET /me" to (200 to chief),
+        "GET /tasks" to (200 to """{"items":[${CoreStub.task("done")}]}"""),
+    ) + extra)
+
+    @Test
+    fun chiefGetsQueueAndReviewRightsFromGrants() {
+        val core = stub()
+        val session = StaffAppLoginApi(ROOT) { core.open(it) }.login("chief", "pass").staffSession!!
+        assertTrue("queue.read" in session.capabilities)
+        assertTrue("application.update" in session.capabilities)
+        assertTrue("application.completion_review" in session.capabilities)
+        assertTrue(session.hasModule("workers"))
+        assertEquals(listOf(CoreIds.number(SERVICE)), session.departmentIds)
+
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        assertEquals("ЖЭУ-1", api.departments(session.token).single().name)
+        val queue = api.queue(session.token, CoreIds.number(SERVICE), "awaiting_review")
+        assertEquals("awaiting_review", queue.single().status)
+        assertTrue(core.paths().contains("GET /tasks?serviceId=$SERVICE&sort=due&limit=100&status=done"))
+    }
+
+    @Test
+    fun workerIsNotStaff() {
+        val core = CoreStub(mapOf(
+            "POST /auth/login" to (200 to """{"token":"c-2","expiresAt":"x","mustChangePassword":false,"mustSetUpSecondFactor":false}"""),
+            "GET /me" to (200 to CoreStub.me("tasks.view" to "own", "tasks.complete" to "own")),
+        ))
+        assertEquals("worker", StaffAppLoginApi(ROOT) { core.open(it) }.login("w", "p").accountType)
+    }
+
+    @Test
+    fun reviewConfirmsOrReturnsWithReason() {
+        val core = stub(mapOf(
+            "POST /tasks/$TASK/confirm" to (200 to CoreStub.task("closed")),
+            "POST /tasks/$TASK/return" to (200 to CoreStub.task("assigned", ""","returnReason":"Нет фото"""")),
+        ))
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        assertEquals("closed", api.reviewCompletion("c-3", 41, 1, "accept", "", "k1").status)
+        assertEquals("needs_clarification", api.reviewCompletion("c-3", 41, 1, "return", "Нет фото", "k2").status)
+        val returned = core.calls.single { it.url.path.endsWith("/return") }
+        assertEquals("Нет фото", JSONObject(returned.text()).getString("reason"))
+        assertEquals("k2", returned.getRequestProperty("Idempotency-Key"))
+    }
+
+    @Test
+    fun assigneesComeFromWorkloadAndAssignUsesPersonId() {
+        val core = stub(mapOf(
+            "GET /tasks/workload" to (200 to """{"items":[{"personId":"$PERSON","name":"Пётр","position":"worker","onDuty":true,"absent":false,"open":2,"inProgress":1}]}"""),
+            "POST /tasks/$TASK/assign" to (200 to CoreStub.task("assigned", ""","assigneeId":"$PERSON","assigneeName":"Пётр"""")),
+        ))
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        api.me("c-4")
+        val people = api.assignees("c-4", CoreIds.number(SERVICE))
+        assertEquals("Пётр", people.single().name)
+        assertEquals("Занят: 2 в работе, на смене", people.single().statusLabel)
+        val assigned = api.assign("c-4", 41, people.single().id, "k")
+        assertEquals("Пётр", assigned.assigneeName)
+        assertEquals(PERSON, JSONObject(core.calls.last().text()).getString("assigneeId"))
+    }
+
+    @Test
+    fun workerCommandsBecomeCoreRequests() {
+        val core = stub(mapOf(
+            "GET /people" to (200 to """{"items":[{"id":"$PERSON","name":"Пётр","memberships":[{"serviceId":"$SERVICE"}],"active":true,"hasLogin":true,"roles":["worker"]}]}"""),
+            "PUT /people/$PERSON/availability" to (200 to "{}"),
+            "POST /absences" to (201 to "{}"),
+        ))
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        val id = CoreIds.number(PERSON)
+        api.command("c-5", "POST", "/workers/$id/availability", JSONObject().put("availability", "offline"), "k1")
+        api.command("c-5", "POST", "/workers/$id/absence", JSONObject().put("kind", "sick").put("from", "2030-01-02").put("to", "2030-01-03"), "k2")
+        assertEquals("offline", JSONObject(core.calls.first { it.url.path.endsWith("/availability") }.text()).getString("availability"))
+        val absence = JSONObject(core.calls.first { it.url.path == "/absences" }.text())
+        assertEquals(PERSON, absence.getString("personId"))
+        assertEquals("sick", absence.getString("kind"))
+        assertTrue(absence.getString("startsAt").startsWith("2030-01-02T00:00"))
+        assertTrue(absence.getString("endsAt").startsWith("2030-01-04T00:00"))
+    }
+
+    @Test
+    fun reportsAreBuiltFromNotes() {
+        val core = stub(mapOf(
+            "GET /tasks/$TASK" to (200 to CoreStub.task("done")),
+            "GET /tasks/$TASK/notes" to (200 to """{"items":[
+                {"id":"66666666-6666-4666-8666-666666666661","kind":"complete","text":"Первый","authorName":"Пётр","createdAt":"2030-01-01T01:00:00Z"},
+                {"id":"66666666-6666-4666-8666-666666666662","kind":"return","text":"Нет фото","authorName":"Мастер","createdAt":"2030-01-01T02:00:00Z"},
+                {"id":"66666666-6666-4666-8666-666666666663","kind":"complete","text":"Второй","authorName":"Пётр","createdAt":"2030-01-01T03:00:00Z"}]}"""),
+            "GET /tasks/$TASK/photos" to (200 to """{"items":[{"id":"77777777-7777-4777-8777-777777777777","sizeBytes":10,"createdAt":"2030-01-01T03:00:00Z"}]}"""),
+        ))
+        val reports = StaffMobileApi(ROOT) { core.open(it) }.completionReports("c-6", 41)
+        assertEquals(listOf("Второй" to "pending", "Первый" to "returned"), reports.map { it.result to it.state })
+        assertEquals("Нет фото", reports[1].reviewNote)
+        assertEquals(1, reports[0].attachments.size)
+    }
+}

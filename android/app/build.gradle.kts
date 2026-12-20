@@ -32,7 +32,7 @@ android {
     }
 
     // Employees never type a server address: it is built into the app.
-    // Release: the Urbelyx Staff subdomain; debug: the isolated QA Core reached over `adb reverse`.
+    // Ядро новой платформы (сейчас тестовый сервер). Порт 8443 обязателен.
     // Either can be overridden at build time with -PstaffServerUrl=https://...
     val staffServerUrlOverride = providers.gradleProperty("staffServerUrl").orNull
     fun serverUrlField(default: String): String {
@@ -76,10 +76,10 @@ android {
         buildConfigField("String", "PUSH_RUSTORE_PROJECT_ID", quoted(ruStoreProjectId))
     }
     buildTypes {
-        getByName("debug") { buildConfigField("String", "STAFF_SERVER_URL", serverUrlField("https://localhost:3443")) }
+        getByName("debug") { buildConfigField("String", "STAFF_SERVER_URL", serverUrlField("https://urbelyx.sky-guide.ru:8443")) }
         getByName("release") {
             signingConfig = signingConfigs.getByName("staffRelease")
-            buildConfigField("String", "STAFF_SERVER_URL", serverUrlField("https://edge.sky-guide.ru"))
+            buildConfigField("String", "STAFF_SERVER_URL", serverUrlField("https://urbelyx.sky-guide.ru:8443"))
         }
     }
 

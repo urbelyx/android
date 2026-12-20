@@ -1,0 +1,114 @@
+package ru.urbelyx.staff.network
+
+import org.json.JSONObject
+
+/**
+ * Задачи ядра в виде заявок, которые понимают экраны приложения. Только перевод полей и статусов,
+ * своих правил нет: что можно сделать, решает ядро.
+ *
+ * Статусы ядра → статусы экранов: new/assigned → new (assigned после возврата → needs_clarification),
+ * in_progress → in_progress, done → awaiting_review (отчёт pending), closed → closed, cancelled → cancelled.
+ */
+internal class CoreTasks(private val http: CoreHttp) {
+
+    fun list(token: String, query: String): List<JSONObject> =
+        http.json("GET", "/tasks$query", token).optJSONArray("items").objects().onEach { CoreIds.remember(it) }
+
+    fun get(token: String, number: Long): JSONObject {
+        val ref = ref(token, number)
+        return http.json("GET", "/tasks/${ref.id}", token).also { CoreIds.remember(it) }
+    }
+
+    /** UUID и версия задачи по номеру: из уже полученных списков, иначе поиском по номеру. */
+    fun ref(token: String, number: Long): CoreIds.TaskRef = CoreIds.task(number) ?: run {
+        list(token, CoreHttp.query("q" to number.toString(), "limit" to 20))
+        CoreIds.task(number) ?: throw WorkerApiException(404, "Заявка №$number не найдена.", "not_found")
+    }
+
+    /** Действие над задачей с версией, которую видел человек: если задачу уже изменили, ядро ответит 409. */
+    fun act(token: String, number: Long, action: String, body: JSONObject, operationId: String?): JSONObject {
+        val ref = ref(token, number)
+        body.put("expectedVersion", ref.version)
+        return http.json("POST", "/tasks/${ref.id}/$action", token, body, operationId).also { CoreIds.remember(it) }
+    }
+
+    companion object {
+        fun oldStatus(task: JSONObject): String = when (task.optString("status")) {
+            "new" -> "new"
+            "assigned" -> if (task.coreText("returnReason") != null) "needs_clarification" else "new"
+            "in_progress" -> "in_progress"
+            "done" -> "awaiting_review"
+            "closed" -> "closed"
+            "cancelled" -> "cancelled"
+            else -> task.optString("status")
+        }
+
+        fun reportState(task: JSONObject): String = when (task.optString("status")) {
+            "done" -> "pending"
+            "closed" -> if (task.coreText("resolution") == null) "accepted" else ""
+            "assigned", "in_progress" -> if (task.coreText("returnReason") != null) "returned" else ""
+            else -> ""
+        }
+
+        /** Срочность для экранов: «возможная авария» и поднятые выше — срочные. */
+        fun priority(task: JSONObject): String = when {
+            task.coreText("emergencyGroup") != null -> "emergency"
+            task.optInt("escalationLevel") > 0 -> "urgent"
+            else -> "normal"
+        }
+
+        fun topic(task: JSONObject): String = task.coreText("workTypeTitle") ?: task.optString("title").ifBlank { "Заявка" }
+
+        fun address(task: JSONObject): String {
+            val address = task.optJSONObject("address") ?: return ""
+            return listOfNotNull(address.coreText("text"), address.coreText("entrance")?.let { "подъезд $it" }, address.coreText("premise")?.let { "кв. $it" })
+                .joinToString(", ")
+        }
+
+        /** Заголовок ядра («вид работ: уточнение») и текст обращения — одним описанием, как в старой карточке. */
+        fun description(task: JSONObject): String =
+            listOfNotNull(task.coreText("title"), task.coreText("description")).distinct().joinToString("\n")
+
+        fun toWorker(task: JSONObject): WorkerApplication = WorkerApplication(
+            id = task.optLong("number"),
+            publicNumber = "№${task.optLong("number")}",
+            topic = topic(task),
+            priority = priority(task),
+            status = oldStatus(task),
+            address = address(task),
+            description = description(task),
+            dueAt = task.coreText("dueAt").orEmpty(),
+            departmentName = task.coreText("serviceName").orEmpty(),
+            departmentPhone = "",
+            completionReportState = reportState(task),
+            completionResult = task.coreText("resultNote").orEmpty(),
+            createdAt = task.coreText("receivedAt") ?: task.coreText("createdAt").orEmpty(),
+            updatedAt = task.coreText("startedAt") ?: task.coreText("createdAt").orEmpty(),
+            fieldWork = FieldWork.fromJson(task.optJSONObject("fieldWork")),
+            completionReviewNote = task.coreText("returnReason").orEmpty(),
+        )
+
+        fun toForeman(task: JSONObject): ForemanApplication = ForemanApplication(
+            id = task.optLong("number"),
+            publicNumber = "№${task.optLong("number")}",
+            status = oldStatus(task),
+            priority = priority(task),
+            topic = topic(task),
+            address = address(task),
+            description = description(task),
+            createdAt = task.coreText("receivedAt") ?: task.coreText("createdAt").orEmpty(),
+            updatedAt = task.coreText("startedAt") ?: task.coreText("createdAt").orEmpty(),
+            dueAt = task.coreText("dueAt").orEmpty(),
+            departmentId = task.coreText("serviceId")?.let(CoreIds::number),
+            departmentName = task.coreText("serviceName").orEmpty(),
+            assigneeUserId = task.coreText("assigneeId")?.let(CoreIds::number),
+            assigneeName = task.coreText("assigneeName").orEmpty(),
+            completionReportState = reportState(task),
+            closureType = if (task.coreText("resolution") != null) "manual_exception" else null,
+            residentReachable = task.optJSONObject("source")?.optString("kind") == "messenger",
+        )
+    }
+}
+
+internal fun JSONObject.coreText(name: String): String? =
+    if (!has(name) || isNull(name)) null else optString(name).takeIf { it.isNotBlank() && it != "null" }

@@ -1,7 +1,6 @@
 package ru.urbelyx.staff.network
 
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -89,289 +88,170 @@ data class StaffCompletionReport(
     val reviewedAt: String?, val reviewerName: String?, val reviewNote: String?, val attachments: List<StaffReportAttachment>,
 )
 
+/**
+ * Запросы сотрудника с очередью (мастер, начальник, диспетчер, директор) к ядру новой платформы.
+ * Методы и данные — прежние, чтобы экраны работали как раньше; внутри — договор `urbelyx/api`.
+ * Подразделение старого приложения = служба ядра, исполнитель = сотрудник, заявка = задача.
+ */
 class StaffMobileApi(
     private val baseUrl: String,
     private val appVersionName: String = "0.0.0",
     private val onAppUpdate: ((StaffAppUpdate) -> Unit)? = null,
     private val openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
 ) {
-    private val root = baseUrl.trim().trimEnd('/').also {
-        require(it.startsWith("https://", ignoreCase = true)) { "Адрес API должен начинаться с https://" }
-    }
+    private val http = CoreHttp(baseUrl, appVersionName, onAppUpdate, openConnection)
+    private val tasks = CoreTasks(http)
+    private val people = CorePeople(http, tasks)
 
     fun login(login: String, password: String, totp: String, deviceLabel: String = "Urbelyx Staff Android"): StaffMobileSession {
-        val json = request("POST", "/auth/login", body = JSONObject()
-            .put("login", login).put("password", password).put("totp", totp).put("deviceLabel", deviceLabel))
-        return json.toSession()
+        val api = StaffAppLoginApi(baseUrl, appVersionName, onAppUpdate, openConnection)
+        val result = try { api.login(login, password) } catch (error: StaffAppLoginException) {
+            val challenge = error.challengeToken
+            if (error.code == "totp_required" && challenge != null && totp.isNotBlank()) api.completeTotp(challenge, totp) else throw error
+        }
+        return result.staffSession ?: throw WorkerApiException(403, "Этот вход — для исполнителя.", "forbidden")
     }
 
-    fun me(token: String): StaffMobileSession = request("GET", "/me", token = token).toSession(token)
-
-    // --- Раздел «Исполнители» (модуль `workers`, Core docs/staff-mobile-workers.md). ---
-
-    fun workers(token: String, departmentId: Long? = null): List<StaffWorker> =
-        request("GET", "/workers" + (departmentId?.let { "?departmentId=$it" } ?: ""), token = token).optJSONArray("items").objects().map { it.toStaffWorker() }
-
-    fun worker(token: String, id: Long): StaffWorkerCard = request("GET", "/workers/$id", token = token).let { json ->
-        StaffWorkerCard(json.getJSONObject("worker").toStaffWorker(), json.optJSONArray("applications").objects().map { it.toStaffWorkerApplication() })
-    }
-
-    fun workerSpecialties(token: String): List<StaffSpecialty> =
-        request("GET", "/workers/specialties", token = token).optJSONArray("items").objects().map { StaffSpecialty(it.optString("code"), it.optString("label")) }
-
-    /** Новый код входа исполнителю своего ЖЭУ (workers.manage). Только онлайн: в офлайн-очередь не ставится, код должен быть свежим. */
-    fun workerLoginCode(token: String, id: Long): StaffWorkerLoginCode = request("POST", "/workers/$id/login-code", token = token, body = JSONObject()).let { json ->
-        val code = WorkerLoginCode.parse(json.optString("code")) ?: throw IllegalStateException("Сервер вернул неверный код входа")
-        StaffWorkerLoginCode(code, json.optString("codeDisplay").ifBlank { "${code.take(4)} ${code.drop(4)}" }, json.optString("expiresAt"))
-    }
-
-    /** Канал max | vk: проверочное сообщение (202) — 429 too_soon не чаще раза в минуту. */
-    fun testWorkerChannel(token: String, id: Long, kind: String) { request("POST", "/workers/$id/channels/$kind/test", token = token, body = JSONObject(), allowEmpty = true) }
-
-    /**
-     * Команда раздела модуля (отсутствие, передача, специальности, ручная доступность, отвязка канала) с ключом повтора.
-     * Через неё же их отправляет офлайн-очередь: метод, путь и тело хранятся на телефоне до ответа сервера.
-     */
-    fun command(token: String, method: String, path: String, body: JSONObject?, idempotencyKey: String): JSONObject {
-        require(method in setOf("POST", "PUT", "DELETE") && path.startsWith("/")) { "Unsupported staff command" }
-        return request(method, path, token = token, body = body, idempotencyKey = idempotencyKey)
-    }
-
-    /** Открытые подсказки ИИ по заявкам подразделений сотрудника (модуль `ai`). */
-    fun aiSuggestions(token: String): List<AiSuggestion> = request("GET", "/ai/suggestions", token = token).toSuggestions()
-
-    fun aiApplicationSuggestions(token: String, applicationId: Long): List<AiSuggestion> =
-        request("GET", "/ai/applications/$applicationId/suggestions", token = token).toSuggestions()
-
-    /** Ответ «Да» / «Нет». Возвращает accepted | rejected | outdated; 409 — уже решено кем-то другим. */
-    fun decideAiSuggestion(token: String, suggestionId: Long, accept: Boolean): String = request(
-        "POST", "/ai/suggestions/$suggestionId/decision", token = token, body = JSONObject().put("decision", if (accept) "accept" else "reject"),
-    ).optString("status")
-
-    private fun JSONObject.toSuggestions(): List<AiSuggestion> = optJSONArray("items")?.let { rows ->
-        (0 until rows.length()).mapNotNull { index -> rows.optJSONObject(index)?.let { row ->
-            val text = row.optString("text")
-            if (text.isBlank()) null else AiSuggestion(
-                id = row.optLong("id"), applicationId = row.optLong("applicationId"), applicationNumber = row.optString("applicationNumber"),
-                kind = row.optString("kind"), title = row.optString("title").ifBlank { "Подсказка ИИ-инженера" }, text = text,
-                acceptLabel = row.optString("acceptLabel").ifBlank { "Да" }, rejectLabel = row.optString("rejectLabel").ifBlank { "Нет" },
-            )
-        } }
-    }.orEmpty()
-    fun logout(token: String) { request("POST", "/auth/logout", token = token, allowEmpty = true) }
-
-    /** Привязать токен push (FCM / RuStore) к текущей сессии (Core docs/staff-push.md). true — сервер сейчас отправляет push. */
-    fun registerPushDevice(token: String, provider: String, deviceToken: String): Boolean {
-        require(provider == "fcm" || provider == "rustore") { "Неизвестный поставщик push" }
-        return request("PUT", "/push/device", token = token, body = JSONObject().put("provider", provider).put("token", deviceToken)).optBoolean("delivery", false)
-    }
-
-    /** Убрать токены push этой сессии (перед выходом). */
-    fun unregisterPushDevice(token: String) { request("DELETE", "/push/device", token = token, allowEmpty = true) }
-
-    fun departments(token: String): List<StaffDepartment> = request("GET", "/departments", token = token)
-        .getJSONArray("departments").let { rows -> (0 until rows.length()).map { rows.getJSONObject(it).let { row -> StaffDepartment(row.getLong("id"), row.optString("name")) } } }
-
-    fun queue(token: String, departmentId: Long, filter: String = "active"): List<ForemanApplication> = request("GET", "/queue?departmentId=$departmentId&filter=$filter", token = token)
-        .getJSONArray("items").let { rows -> (0 until rows.length()).map { rows.getJSONObject(it).toApplication() } }
-
-    fun application(token: String, id: Long): ForemanApplication = request("GET", "/applications/$id", token = token)
-        .getJSONObject("application").toApplication()
-
-    fun history(token: String, applicationId: Long): List<StaffHistoryEvent> = request("GET", "/applications/$applicationId/history", token = token)
-        .getJSONArray("items").let { rows -> (0 until rows.length()).map { rows.getJSONObject(it).let { row ->
-            StaffHistoryEvent(row.optString("eventType"), row.optString("label"), row.optString("createdAt"), row.optString("staffName").takeUnless { it.isBlank() || it == "null" }, row.optString("note").takeUnless { it.isBlank() || it == "null" })
-        } } }
-
-    fun completionReports(token: String, applicationId: Long): List<StaffCompletionReport> = request("GET", "/applications/$applicationId/completion-reports", token = token)
-        .getJSONArray("items").let { rows -> (0 until rows.length()).map { rows.getJSONObject(it).let { row ->
-            val files = row.optJSONArray("attachments")
-            StaffCompletionReport(row.getLong("id"), row.optString("result"), row.optString("state"), row.optString("reportedAt"), row.optString("workerName"),
-                row.optString("reviewedAt").takeUnless { it.isBlank() || it == "null" }, row.optString("reviewerName").takeUnless { it.isBlank() || it == "null" },
-                row.optString("reviewNote").takeUnless { it.isBlank() || it == "null" }, files?.let { items -> (0 until items.length()).map { index -> items.getJSONObject(index).let { file ->
-                    StaffReportAttachment(file.getLong("id"), file.optString("createdAt"), file.optInt("width"), file.optInt("height"), file.optLong("bytes"), file.optBoolean("hasThumbnail"))
-                } } } ?: emptyList())
-        } } }
-
-    fun attachment(token: String, applicationId: Long, attachmentId: Long, thumbnail: Boolean = true): ByteArray = requestBytes(
-        "GET", "/applications/$applicationId/attachments/$attachmentId/${if (thumbnail) "thumbnail" else "preview"}", token,
-    )
-
-    fun reviewCompletion(token: String, applicationId: Long, reportId: Long, decision: String, note: String, operationId: String): ForemanApplication =
-        request("POST", "/applications/$applicationId/completion-review", token = token,
-            body = JSONObject().put("reportId", reportId).put("decision", decision).put("note", note), idempotencyKey = operationId)
-            .getJSONObject("application").toApplication()
-
-    fun assignees(token: String, departmentId: Long): List<StaffAssignee> = request("GET", "/departments/$departmentId/assignees", token = token)
-        .getJSONArray("assignees").let { rows -> (0 until rows.length()).map { rows.getJSONObject(it).let { row ->
-            StaffAssignee(row.getLong("id"), row.optString("name"), row.getLong("departmentId"), row.optBoolean("available"), row.optString("availabilityLabel"),
-                state = row.text("state"), statusLabel = row.text("statusLabel"), statusUntil = row.text("statusUntil"),
-                assignable = if (row.has("assignable") && !row.isNull("assignable")) row.optBoolean("assignable") else null,
-                notAssignableReason = row.text("notAssignableReason"))
-        } } }
-
-    fun assign(token: String, applicationId: Long, assigneeUserId: Long, operationId: String): ForemanApplication = request(
-        "POST", "/applications/$applicationId/assignment", token = token,
-        body = JSONObject().put("assigneeUserId", assigneeUserId), idempotencyKey = operationId,
-    ).getJSONObject("application").toApplication()
-
-    /** «Закрыть без отчёта»: причина от 20 символов; тот же ключ операции при повторе не закрывает второй раз. */
-    fun closeWithoutReport(token: String, applicationId: Long, reason: String, operationId: String): ForemanApplication = request(
-        "POST", "/applications/$applicationId/close-exception", token = token, body = JSONObject().put("reason", reason), idempotencyKey = operationId,
-    ).getJSONObject("application").toApplication()
-
-    /** «Ответить жителю»: текст ставится в очередь доставки чата жителя. Ключ операции — UUID v4; повтор не создаёт второе сообщение. */
-    fun replyToResident(token: String, applicationId: Long, text: String, operationId: String): Boolean = request(
-        "POST", "/applications/$applicationId/resident-reply", token = token, body = JSONObject().put("text", text), idempotencyKey = operationId,
-    ).optBoolean("replayed", false)
-
-    /** Список универсального раздела. id раздела приходит с сервера и проверяется, прежде чем попасть в путь. */
-    fun sectionView(token: String, sectionId: String, query: String = "", filter: String = "", offset: Int = 0): SectionPage {
-        val params = buildList {
-            if (query.isNotBlank()) add("q=" + java.net.URLEncoder.encode(query.trim(), "UTF-8"))
-            if (filter.isNotBlank()) add("filter=" + java.net.URLEncoder.encode(filter, "UTF-8"))
-            if (offset > 0) add("offset=$offset")
-        }.joinToString("&")
-        return request("GET", "/${sectionPath(sectionId)}/view" + if (params.isEmpty()) "" else "?$params", token = token).toSectionPage()
-    }
-
-    fun sectionItem(token: String, sectionId: String, itemId: String): SectionDetail {
-        require(SECTION_ITEM_ID.matches(itemId)) { "Неверный номер записи" }
-        return request("GET", "/${sectionPath(sectionId)}/view/items/$itemId", token = token).toSectionDetail()
-    }
-
-    private fun sectionPath(sectionId: String): String = sectionId.also { require(SECTION_ID.matches(it)) { "Неверный раздел" } }
-
-    private fun JSONObject.toSectionPage(): SectionPage = SectionPage(
-        title = text("title") ?: "",
-        searchPlaceholder = optJSONObject("search")?.let { it.text("placeholder") ?: "Поиск" },
-        filters = optJSONArray("filters")?.let { array -> (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.let { item ->
-            val id = item.text("id"); val label = item.text("label")
-            if (id != null && label != null) SectionFilter(id, label) else null
-        } } } ?: emptyList(),
-        filter = text("filter").orEmpty(),
-        summary = text("summary"),
-        items = optJSONArray("items")?.let { array -> (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.let { item ->
-            val id = item.text("id") ?: return@let null
-            SectionItem(id, item.text("title") ?: "—", item.text("subtitle"),
-                item.optJSONArray("lines")?.let { lines -> (0 until lines.length()).mapNotNull { lines.optString(it).takeIf { line -> line.isNotBlank() && line != "null" } } } ?: emptyList(),
-                item.optJSONObject("badge")?.toSectionBadge())
-        } } } ?: emptyList(),
-        total = optInt("total", 0),
-        nextOffset = if (has("nextOffset") && !isNull("nextOffset")) optInt("nextOffset") else null,
-        emptyText = text("emptyText") ?: "Здесь пока пусто.",
-    )
-
-    private fun JSONObject.toSectionDetail(): SectionDetail = SectionDetail(
-        title = text("title") ?: "—", subtitle = text("subtitle"), badge = optJSONObject("badge")?.toSectionBadge(),
-        fields = optJSONArray("fields")?.let { array -> (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.let { field ->
-            val label = field.text("label"); val value = field.text("value")
-            if (label != null && value != null) SectionField(label, value) else null
-        } } } ?: emptyList(),
-    )
-
-    private fun JSONObject.toSectionBadge(): SectionBadge? = text("text")?.let { SectionBadge(it, text("tone") ?: "neutral") }
-
-    private fun request(
-        method: String,
-        path: String,
-        token: String? = null,
-        body: JSONObject? = null,
-        idempotencyKey: String? = null,
-        allowEmpty: Boolean = false,
-    ): JSONObject {
-        val connection = openConnection(URL("$root/api/staff-mobile/v1$path"))
-        try {
-            connection.requestMethod = method
-            connection.connectTimeout = 15_000
-            connection.readTimeout = 30_000
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("Cache-Control", "no-store")
-            connection.setRequestProperty("X-Staff-App-Version", appVersionName)
-            token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
-            idempotencyKey?.let { connection.setRequestProperty("Idempotency-Key", it) }
-            if (body != null) {
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            }
-            val status = connection.responseCode
-            if (allowEmpty && status in 200..299) return JSONObject()
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val content = stream?.use { input ->
-                val output = ByteArrayOutputStream()
-                input.copyTo(output)
-                output.toString(Charsets.UTF_8.name())
-            }.orEmpty()
-            val responseJson = runCatching { JSONObject(content) }.getOrNull()
-            StaffAppUpdate.from(responseJson ?: JSONObject(), mandatory = status == 426)?.let { onAppUpdate?.invoke(it) }
-            if (status !in 200..299) {
-                val message = runCatching { responseJson?.getJSONObject("error")?.getString("message") }.getOrNull()
-                throw WorkerApiException(status, message ?: "Ошибка сервера ($status)")
-            }
-            return responseJson ?: JSONObject()
-        } finally { connection.disconnect() }
-    }
-
-    private fun requestBytes(method: String, path: String, token: String): ByteArray {
-        val connection = openConnection(URL("$root/api/staff-mobile/v1$path"))
-        try {
-            connection.requestMethod = method
-            connection.connectTimeout = 15_000
-            connection.readTimeout = 30_000
-            connection.setRequestProperty("Accept", "image/*")
-            connection.setRequestProperty("Cache-Control", "no-store")
-            connection.setRequestProperty("X-Staff-App-Version", appVersionName)
-            connection.setRequestProperty("Authorization", "Bearer $token")
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
-            if (status !in 200..299) {
-                val responseJson = runCatching { JSONObject(bytes.toString(Charsets.UTF_8)) }.getOrNull()
-                StaffAppUpdate.from(responseJson ?: JSONObject(), mandatory = status == 426)?.let { onAppUpdate?.invoke(it) }
-                val message = runCatching { responseJson?.getJSONObject("error")?.getString("message") }.getOrNull()
-                throw WorkerApiException(status, message ?: "Ошибка сервера ($status)")
-            }
-            return bytes
-        } finally { connection.disconnect() }
-    }
-
-    private fun JSONObject.toSession(tokenOverride: String? = null): StaffMobileSession {
-        val user = optJSONObject("user") ?: JSONObject()
-        val ids = optJSONArray("departmentIds")
-        val caps = optJSONArray("capabilities")
+    fun me(token: String): StaffMobileSession {
+        val me = CoreSessions.me(http, token)
         return StaffMobileSession(
-            token = tokenOverride ?: getString("accessToken"),
-            id = user.optLong("id"), login = user.optString("login"), displayName = user.optString("displayName"),
-            capabilities = caps?.let { array -> (0 until array.length()).map { array.getString(it) }.toSet() } ?: emptySet(),
-            departmentIds = ids?.let { array -> (0 until array.length()).map { array.getLong(it) } } ?: emptyList(),
-            modules = optJSONArray("modules")?.let { array -> (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.let { module ->
-                val moduleCaps = module.optJSONArray("capabilities")
-                StaffModule(module.optString("id"), module.optInt("version", 1),
-                    moduleCaps?.let { list -> (0 until list.length()).map { list.getString(it) }.toSet() } ?: emptySet(),
-                    title = module.text("title"), icon = module.text("icon") ?: "list", order = module.optInt("order", 500), screen = module.text("screen") ?: "native")
-            } }.filter { it.id.isNotBlank() } } ?: emptyList(),
+            token = token,
+            id = CoreIds.number(me.getString("userId")),
+            login = me.getString("userId"),
+            displayName = me.optString("name"),
+            capabilities = CoreSessions.capabilities(me),
+            departmentIds = people.services(token, me).map { CoreIds.number(it.getString("id")) },
+            modules = CoreSessions.modules(me),
         )
     }
 
-    private fun JSONObject.toApplication() = ForemanApplication(
-        id = getLong("id"), publicNumber = optString("publicNumber"), status = optString("status"), priority = optString("priority"),
-        topic = optString("topic"), address = optString("address"), description = optString("description"),
-        createdAt = optString("createdAt").takeUnless { it == "null" }.orEmpty(),
-        updatedAt = optString("updatedAt").takeUnless { it == "null" }.orEmpty(),
-        dueAt = optString("dueAt").takeUnless { it == "null" }.orEmpty(),
-        departmentId = if (isNull("departmentId")) null else optLong("departmentId"), departmentName = optString("departmentName"),
-        assigneeUserId = if (isNull("assigneeUserId")) null else optLong("assigneeUserId"), assigneeName = optString("assigneeName"),
-        completionReportState = optString("completionReportState"),
-        closureType = text("closureType"),
-        residentReachable = optBoolean("residentReachable", false),
-        debtMark = optJSONObject("debtMark")?.let { mark ->
-            mark.optString("text").takeIf { it.isNotBlank() && it != "null" }?.let { StaffDebtMark(mark.optBoolean("debtor"), mark.optBoolean("powerOff"), it) }
-        },
+    // --- Раздел «Исполнители»: сотрудники ядра (`/people`). ---
+
+    fun workers(token: String, departmentId: Long? = null): List<StaffWorker> = people.workers(token, departmentId)
+
+    fun worker(token: String, id: Long): StaffWorkerCard = people.worker(token, id)
+
+    fun workerSpecialties(token: String): List<StaffSpecialty> =
+        http.json("GET", "/people/specialties", token).optJSONArray("items").objects().map { StaffSpecialty(it.optString("code"), it.optString("title")) }
+
+    /** Новый код входа исполнителю (people.manage). Только онлайн: код должен быть свежим. */
+    fun workerLoginCode(token: String, id: Long): StaffWorkerLoginCode {
+        val json = http.json("POST", "/people/${people.uuid(token, id)}/login-code", token)
+        val code = WorkerLoginCode.parse(json.optString("code")) ?: throw IllegalStateException("Сервер вернул неверный код входа")
+        return StaffWorkerLoginCode(code, "${code.take(4)} ${code.drop(4)}", json.optString("expiresAt"))
+    }
+
+    /** Проверочное уведомление сотруднику (в ядре — push на его телефон, мессенджер выбрать нельзя). */
+    fun testWorkerChannel(token: String, id: Long, kind: String) { http.json("POST", "/people/${people.uuid(token, id)}/push-test", token) }
+
+    /**
+     * Команда раздела «Исполнители» с ключом повтора. Пути старого приложения (их же хранит офлайн-очередь)
+     * переводятся в запросы ядра.
+     */
+    fun command(token: String, method: String, path: String, body: JSONObject?, idempotencyKey: String): JSONObject {
+        require(method in setOf("POST", "PUT", "DELETE") && path.startsWith("/")) { "Unsupported staff command" }
+        return people.command(token, method, path, body ?: JSONObject(), idempotencyKey)
+    }
+
+    /** Открытые подсказки помощника по задачам сотрудника. */
+    fun aiSuggestions(token: String): List<AiSuggestion> = http.json("GET", "/ai/suggestions", token).toSuggestions()
+
+    fun aiApplicationSuggestions(token: String, applicationId: Long): List<AiSuggestion> =
+        http.json("GET", "/tasks/${tasks.ref(token, applicationId).id}/ai-suggestions", token).toSuggestions()
+
+    /** Ответ «Да» / «Нет». Возвращает accepted | rejected | outdated; 409 — уже решено кем-то другим. */
+    fun decideAiSuggestion(token: String, suggestionId: Long, accept: Boolean): String {
+        val id = CoreIds.uuid(suggestionId) ?: throw WorkerApiException(404, "Подсказка устарела. Обновите список.", "not_found")
+        return http.json("POST", "/ai/suggestions/$id/decision", token, JSONObject().put("decision", if (accept) "accept" else "reject")).optString("status")
+    }
+
+    private fun JSONObject.toSuggestions(): List<AiSuggestion> = optJSONArray("items").objects().mapNotNull { row ->
+        val text = row.optString("text")
+        if (text.isBlank()) null else AiSuggestion(
+            id = CoreIds.number(row.getString("id")), applicationId = row.optLong("taskNumber"), applicationNumber = "№${row.optLong("taskNumber")}",
+            kind = row.optString("kind"), title = row.optString("title").ifBlank { "Подсказка ИИ-инженера" }, text = text,
+            acceptLabel = row.optString("acceptLabel").ifBlank { "Да" }, rejectLabel = row.optString("rejectLabel").ifBlank { "Нет" },
+        )
+    }
+
+    fun logout(token: String) { http.json("POST", "/auth/logout", token); CoreSessions.forget(token) }
+
+    /** Привязать токен push к входу. Ядро принимает только FCM; true — ядро будет присылать уведомления. */
+    fun registerPushDevice(token: String, provider: String, deviceToken: String): Boolean {
+        require(provider == "fcm" || provider == "rustore") { "Неизвестный поставщик push" }
+        if (provider != "fcm") return false
+        http.json("PUT", "/me/device", token, JSONObject().put("provider", "fcm").put("token", deviceToken))
+        return true
+    }
+
+    fun unregisterPushDevice(token: String) { http.json("DELETE", "/me/device", token) }
+
+    fun departments(token: String): List<StaffDepartment> =
+        people.services(token, CoreSessions.me(http, token)).map { StaffDepartment(CoreIds.number(it.getString("id")), it.optString("title")) }
+
+    /** Очередь службы: active — все открытые, new — без исполнителя, urgent — поднятые выше, awaiting_review — ждут проверки. */
+    fun queue(token: String, departmentId: Long, filter: String = "active"): List<ForemanApplication> {
+        val service = people.serviceUuid(token, departmentId)
+        val open = "&status=new&status=assigned&status=in_progress&status=done"
+        val query = "?serviceId=${CoreHttp.q(service)}&sort=due&limit=100" + when (filter) {
+            "new" -> "&status=new"
+            "urgent" -> "$open&escalated=true"
+            "awaiting_review" -> "&status=done"
+            else -> open
+        }
+        return tasks.list(token, query).map(CoreTasks::toForeman)
+    }
+
+    fun application(token: String, id: Long): ForemanApplication = CoreTasks.toForeman(tasks.get(token, id))
+
+    fun history(token: String, applicationId: Long): List<StaffHistoryEvent> =
+        http.json("GET", "/tasks/${tasks.ref(token, applicationId).id}/history", token).optJSONArray("items").objects().map { row ->
+            val action = row.optString("action")
+            StaffHistoryEvent(action, CoreReports.label(action, row), row.optString("at"), row.coreText("actorName"))
+        }
+
+    fun completionReports(token: String, applicationId: Long): List<StaffCompletionReport> {
+        val task = tasks.get(token, applicationId)
+        val id = task.getString("id")
+        val notes = http.json("GET", "/tasks/$id/notes", token).optJSONArray("items").objects()
+        val photos = http.json("GET", "/tasks/$id/photos", token).optJSONArray("items").objects()
+        return CoreReports.reports(task, notes, photos)
+    }
+
+    fun attachment(token: String, applicationId: Long, attachmentId: Long, thumbnail: Boolean = true): ByteArray {
+        val photo = CoreIds.uuid(attachmentId) ?: throw WorkerApiException(404, "Фото не найдено. Обновите карточку.", "not_found")
+        return http.bytes("/tasks/${tasks.ref(token, applicationId).id}/photos/$photo" + if (thumbnail) "?size=small" else "", token)
+    }
+
+    /** Проверка отчёта: accept — подтвердить выполнение, иначе вернуть на доработку с причиной. */
+    fun reviewCompletion(token: String, applicationId: Long, reportId: Long, decision: String, note: String, operationId: String): ForemanApplication {
+        val task = if (decision == "accept") tasks.act(token, applicationId, "confirm", JSONObject(), operationId)
+            else tasks.act(token, applicationId, "return", JSONObject().put("reason", note.ifBlank { "Нужно доделать" }), operationId)
+        return CoreTasks.toForeman(task)
+    }
+
+    fun assignees(token: String, departmentId: Long): List<StaffAssignee> = people.assignees(token, departmentId)
+
+    fun assign(token: String, applicationId: Long, assigneeUserId: Long, operationId: String): ForemanApplication {
+        val person = people.uuid(token, assigneeUserId)
+        return CoreTasks.toForeman(tasks.act(token, applicationId, "assign", JSONObject().put("assigneeId", person), operationId))
+    }
+
+    /** «Закрыть без отчёта»: в ядре — закрыть без выезда (консультация) с причиной; повтор с тем же ключом не закрывает дважды. */
+    fun closeWithoutReport(token: String, applicationId: Long, reason: String, operationId: String): ForemanApplication = CoreTasks.toForeman(
+        tasks.act(token, applicationId, "resolve", JSONObject().put("kind", "consultation").put("note", reason), operationId),
     )
+
+    /** «Ответить жителю»: текст уходит в чат жителя. Повтор с тем же ключом не создаёт второе сообщение. */
+    fun replyToResident(token: String, applicationId: Long, text: String, operationId: String): Boolean {
+        http.json("POST", "/tasks/${tasks.ref(token, applicationId).id}/resident-reply", token, JSONObject().put("text", text), operationId)
+        return false
+    }
+
+    /** Разделы «по описанию с сервера» ядро не присылает: в меню их нет, поэтому сюда не попадают. */
+    fun sectionView(token: String, sectionId: String, query: String = "", filter: String = "", offset: Int = 0): SectionPage =
+        throw WorkerApiException(404, "Раздел недоступен.", "not_found")
+
+    fun sectionItem(token: String, sectionId: String, itemId: String): SectionDetail =
+        throw WorkerApiException(404, "Раздел недоступен.", "not_found")
 }
-
-private val SECTION_ID = Regex("^[a-z][a-z0-9-]{1,31}$")
-private val SECTION_ITEM_ID = Regex("^[A-Za-z0-9_.:-]{1,64}$")
-
-private fun JSONObject.text(name: String): String? = if (!has(name) || isNull(name)) null else optString(name).takeIf { it.isNotBlank() && it != "null" }
