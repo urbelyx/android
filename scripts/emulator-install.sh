@@ -21,6 +21,12 @@ if [ -z "${JAVA_HOME:-}" ] && [ -x /usr/libexec/java_home ]; then
   JAVA_HOME="$(/usr/libexec/java_home -v 17 2>/dev/null || true)"
   [ -n "$JAVA_HOME" ] && export JAVA_HOME
 fi
+# Java 17 из Homebrew java_home не видит.
+if [ -z "${JAVA_HOME:-}" ]; then
+  for candidate in /opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home /usr/local/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home; do
+    [ -x "$candidate/bin/java" ] && { export JAVA_HOME="$candidate"; break; }
+  done
+fi
 command -v adb >/dev/null || { echo "Нет adb (нет Android SDK в $sdk)"; exit 1; }
 adb get-state >/dev/null 2>&1 || { echo "Эмулятор не запущен"; exit 1; }
 
@@ -47,8 +53,14 @@ path="$(adb shell pm path "$package" | tr -d '\r' | sed -n 's/^package://p' | he
 adb pull -q "$path" "$work/installed.apk" >/dev/null
 [ "$(shasum -a 256 < "$apk")" = "$(shasum -a 256 < "$work/installed.apk")" ] || { echo "СТОП: на эмуляторе не тот файл"; exit 1; }
 
-adb shell monkey -p "$package" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
-sleep 6
+# monkey на Android 15 без кнопок ничего не открывает — запускаем экран напрямую.
+adb shell am start -W -n "$package/.MainActivity" >/dev/null
+# Ждём экран входа (сначала открывается защищённое хранилище), не дольше 40 с.
+for _ in $(seq 1 20); do
+  adb shell uiautomator dump /sdcard/urbelyx-ui.xml >/dev/null 2>&1 || true
+  adb shell cat /sdcard/urbelyx-ui.xml 2>/dev/null | grep -q 'text="Вход"' && break
+  sleep 2
+done
 mkdir -p "$shots"
 shot="$shots/login-${develop:0:7}.png"
 adb exec-out screencap -p > "$shot"
