@@ -12,6 +12,9 @@ enum class Scope(val code: String) {
 /** Одно право роли (`GET /me` → `grants`). */
 data class Grant(val permission: String, val scope: Scope)
 
+/** Служба сотрудника и место в ней (worker, master, chief). */
+data class Membership(val serviceId: String, val serviceName: String, val position: String?)
+
 /** Кто вошёл и что ему можно. Решает ядро; приложение только прячет то, чего нельзя. */
 data class Me(
     val userId: String,
@@ -19,6 +22,8 @@ data class Me(
     val name: String,
     val roles: List<String>,
     val grants: List<Grant>,
+    /** Свои службы (`GET /me` → memberships). */
+    val memberships: List<Membership> = emptyList(),
 ) {
     fun can(permission: String): Boolean = grants.any { it.permission == permission }
 
@@ -33,6 +38,7 @@ object Permission {
     const val TASKS_ASSIGN = "tasks.assign"
     const val TASKS_COMPLETE = "tasks.complete"
     const val TASKS_CONFIRM = "tasks.confirm"
+    const val TASKS_RESOLVE = "tasks.resolve"
     const val TASKS_CANCEL = "tasks.cancel"
     const val PEOPLE_VIEW = "people.view"
     const val SERVICES_VIEW = "services.view"

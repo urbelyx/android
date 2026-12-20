@@ -31,6 +31,7 @@ import ru.urbelyx.app.design.ui.StatusPill
 import ru.urbelyx.app.design.ui.Tone
 import ru.urbelyx.app.design.ui.staffPalette
 import ru.urbelyx.app.model.Task
+import ru.urbelyx.app.model.TaskEvent
 import ru.urbelyx.app.network.ApiError
 import ru.urbelyx.app.tasks.Format
 import ru.urbelyx.app.tasks.SignedIn
@@ -44,17 +45,33 @@ fun TaskDetailScreen(session: SignedIn, taskId: String, onChanged: () -> Unit, o
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<TaskAction?>(null) }
+    var history by remember { mutableStateOf<List<TaskEvent>?>(null) }
     val scope = rememberCoroutineScope()
+    fun reload() = scope.launch {
+        runCatching { session.task(taskId) }.onSuccess { task = it }
+        history = runCatching { session.history(taskId) }.getOrNull() ?: history
+    }
     fun run(block: suspend () -> Task) {
         busy = true; error = null
         scope.launch {
             runCatching { block() }
-                .onSuccess { task = it; sheet = null; onChanged() }
-                .onFailure { e -> if (e is ApiError && e.signedOut) onSignedOut() else error = e.message }
+                .onSuccess { task = it; sheet = null; onChanged(); reload() }
+                .onFailure { e ->
+                    when {
+                        e is ApiError && e.signedOut -> onSignedOut()
+                        // Кто-то успел изменить задачу: показываем свежую, решать человеку заново.
+                        e is ApiError && e.staleVersion -> { sheet = null; error = "Задачу уже изменили. Ниже — как она выглядит сейчас."; reload(); onChanged() }
+                        else -> error = e.message
+                    }
+                }
             busy = false
         }
     }
-    LaunchedEffect(taskId) { run { session.task(taskId) } }
+    LaunchedEffect(taskId) {
+        runCatching { session.task(taskId) }.onSuccess { task = it }
+            .onFailure { e -> if (e is ApiError && e.signedOut) onSignedOut() else error = e.message }
+        history = runCatching { session.history(taskId) }.getOrNull()
+    }
     val current = task
     if (current == null) {
         Box(Modifier.fillMaxSize().padding(32.dp)) {
@@ -65,30 +82,37 @@ fun TaskDetailScreen(session: SignedIn, taskId: String, onChanged: () -> Unit, o
     val actions = TaskActions.of(session.me, current)
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TaskFacts(current, session)
             if (error != null) ErrorText(error!!)
+            TaskFacts(current)
+            history?.takeIf { it.isNotEmpty() }?.let { HistoryPanel(it) }
         }
         ActionButtons(actions, busy) { action ->
             when (action) {
-                TaskAction.START -> run { session.start(current.id) }
-                TaskAction.CONFIRM -> run { session.confirm(current.id) }
+                TaskAction.TAKE -> run { session.take(current) }
+                TaskAction.START -> run { session.start(current) }
+                TaskAction.CONFIRM -> run { session.confirm(current) }
                 else -> sheet = action
             }
         }
     }
+    val close = { sheet = null }
     when (sheet) {
         TaskAction.COMPLETE -> TextSheet("Что сделано", "Коротко: что сделали", "Выполнено", required = false, busy = busy,
-            onDismiss = { sheet = null }) { note -> run { session.complete(current.id, note) } }
-        TaskAction.CANCEL -> TextSheet("Отменить задачу", "Причина отмены", "Отменить задачу", required = true, busy = busy,
-            onDismiss = { sheet = null }) { reason -> run { session.cancel(current.id, reason) } }
-        TaskAction.ASSIGN -> AssignSheet(session, current, busy, onDismiss = { sheet = null }) { personId -> run { session.assign(current.id, personId) } }
-        TaskAction.CLASSIFY -> ClassifySheet(session, busy, onDismiss = { sheet = null }) { workTypeId -> run { session.classify(current.id, workTypeId) } }
+            onDismiss = close) { note -> run { session.complete(current, note) } }
+        TaskAction.RETURN -> TextSheet("Вернуть на доработку", "Что не так", "Вернуть исполнителю", required = true, busy = busy,
+            onDismiss = close) { reason -> run { session.giveBack(current, reason) } }
+        TaskAction.CANCEL -> TextSheet("Отменить задачу", "Причина: повтор, ошибка и т. п.", "Отменить задачу", required = true, busy = busy,
+            onDismiss = close) { reason -> run { session.cancel(current, reason) } }
+        TaskAction.ASSIGN -> AssignSheet(session, current, busy, onDismiss = close) { personId -> run { session.assign(current, personId) } }
+        TaskAction.CLASSIFY -> ClassifySheet(session, busy, onDismiss = close) { workTypeId -> run { session.classify(current, workTypeId) } }
+        TaskAction.RESOLVE -> ResolveSheet(busy, onDismiss = close) { kind, note -> run { session.resolve(current, kind, note) } }
+        TaskAction.TRANSFER -> TransferSheet(session, current, busy, onDismiss = close) { serviceId, reason -> run { session.transfer(current, serviceId, reason) } }
         else -> Unit
     }
 }
 
 @Composable
-private fun TaskFacts(task: Task, session: SignedIn) {
+private fun TaskFacts(task: Task) {
     val p = staffPalette
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         StatusPill(task.status.title, Format.tone(task.status))
@@ -96,12 +120,12 @@ private fun TaskFacts(task: Task, session: SignedIn) {
         if (task.emergencyGroup != null) StatusPill("Возможная авария", Tone.OVERDUE)
     }
     Panel {
-        InfoField("Задача", task.title)
+        InfoField("Задача №${task.number}", task.title)
         InfoField("Адрес", task.address.line())
         task.description?.let { InfoField("Подробности", it) }
-        InfoField("Вид работ", session.workTypeTitle(task.workTypeId))
-        InfoField("Служба", session.serviceTitle(task.serviceId))
-        InfoField("Исполнитель", session.personName(task.assigneeId) ?: "Не назначен")
+        InfoField("Вид работ", task.workTypeTitle ?: "Не указан")
+        InfoField("Служба", task.serviceName ?: "—")
+        InfoField("Исполнитель", task.assigneeName ?: "Не назначен")
         InfoField("Срок", Format.time(task.dueAt), if (Format.overdue(task)) p.danger else null)
     }
     if (task.needsAttention || task.escalationLevel > 0) Panel {
@@ -113,7 +137,11 @@ private fun TaskFacts(task: Task, session: SignedIn) {
         InfoField("Поступила", Format.time(task.receivedAt))
         task.startedAt?.let { InfoField("Взята в работу", Format.time(it)) }
         Format.externalState(task.externalState)?.let { InfoField("В учётной системе", it) }
+        Format.resolution(task.resolution)?.let { InfoField("Закрыта без выезда", it) }
         task.resultNote?.let { InfoField("Что сделано", it) }
+        task.returnReason?.let { InfoField("Возвращена на доработку", it, p.warning) }
+        task.transferReason?.let { InfoField("Почему передана", it) }
+        task.cancelReason?.let { InfoField("Причина отмены", it) }
     }
     task.applicantPhone?.let { phone -> CallButton(phone) }
 }

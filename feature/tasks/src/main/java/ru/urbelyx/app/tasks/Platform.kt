@@ -10,12 +10,32 @@ import ru.urbelyx.app.model.Person
 import ru.urbelyx.app.model.Service
 import ru.urbelyx.app.model.Task
 import ru.urbelyx.app.model.WorkType
+import ru.urbelyx.app.network.Act
 import ru.urbelyx.app.network.PlatformApi
 import ru.urbelyx.app.network.TaskFilter
+import ru.urbelyx.app.network.assign
+import ru.urbelyx.app.network.cancel
+import ru.urbelyx.app.network.classify
+import ru.urbelyx.app.network.complete
+import ru.urbelyx.app.network.confirm
+import ru.urbelyx.app.network.counts
+import ru.urbelyx.app.network.createTask
+import ru.urbelyx.app.network.giveBack
+import ru.urbelyx.app.network.history
+import ru.urbelyx.app.network.resolve
+import ru.urbelyx.app.network.start
+import ru.urbelyx.app.network.take
+import ru.urbelyx.app.network.task
+import ru.urbelyx.app.network.tasks
+import ru.urbelyx.app.network.transfer
+import ru.urbelyx.app.network.workload
+
+/** Список и сколько всего по отбору (ядро считает само). */
+data class TaskList(val items: List<Task>, val total: Int)
 
 /**
- * Вошедший сотрудник: ключ, «кто я» и справочники для подписей (службы, виды работ, сотрудники).
- * Справочники берутся только если на них есть право; нет права — вместо названия показывается «—».
+ * Вошедший сотрудник: ключ, «кто я» и справочники (службы, виды работ, сотрудники) — только при праве на них.
+ * Каждое действие несёт версию задачи, которую видел человек, и свой ключ операции.
  */
 class SignedIn(private val api: PlatformApi, val token: String, val me: Me) {
     var services: Map<String, Service> = emptyMap(); private set
@@ -30,41 +50,47 @@ class SignedIn(private val api: PlatformApi, val token: String, val me: Me) {
         if (me.can(Permission.PEOPLE_VIEW)) people = api.people(token).associateBy { it.id }
     }
 
-    companion object { const val MAX_TASKS = 2000 }
-
-    /** Все страницы списка (до 10 × 200). Ядро уже отдаёт только то, что видно по правам. */
-    suspend fun tasks(filter: TaskFilter): List<Task> = io {
+    /** Страницы списка до [MAX_TASKS]. Отбор, порядок и права — на стороне ядра. */
+    suspend fun tasks(filter: TaskFilter): TaskList = io {
         val all = mutableListOf<Task>()
         var cursor: String? = null
-        repeat(10) {
+        var total = 0
+        while (all.size < MAX_TASKS) {
             val page = api.tasks(token, filter, cursor, limit = 200)
             all += page.items
-            cursor = page.nextCursor ?: return@io all
+            total = page.total ?: all.size
+            cursor = page.nextCursor ?: break
         }
-        all
+        TaskList(all, maxOf(total, all.size))
     }
 
+    suspend fun counts() = io { api.counts(token) }
     suspend fun task(id: String) = io { api.task(token, id) }
-    suspend fun start(id: String) = io { api.start(token, id) }
-    suspend fun complete(id: String, note: String) = io { api.complete(token, id, note) }
-    suspend fun confirm(id: String) = io { api.confirm(token, id) }
-    suspend fun assign(id: String, personId: String) = io { api.assign(token, id, personId) }
-    suspend fun cancel(id: String, reason: String) = io { api.cancel(token, id, reason) }
-    suspend fun classify(id: String, workTypeId: String) = io { api.classify(token, id, workTypeId) }
+    suspend fun history(id: String) = io { api.history(token, id) }
+    suspend fun workload(serviceId: String) = io { api.workload(token, serviceId) }
+
+    suspend fun take(t: Task) = io { api.take(token, t.id, Act(t.version)) }
+    suspend fun start(t: Task) = io { api.start(token, t.id, Act(t.version)) }
+    suspend fun complete(t: Task, note: String) = io { api.complete(token, t.id, note, Act(t.version)) }
+    suspend fun confirm(t: Task) = io { api.confirm(token, t.id, Act(t.version)) }
+    suspend fun giveBack(t: Task, reason: String) = io { api.giveBack(token, t.id, reason, Act(t.version)) }
+    suspend fun assign(t: Task, personId: String) = io { api.assign(token, t.id, personId, Act(t.version)) }
+    suspend fun cancel(t: Task, reason: String) = io { api.cancel(token, t.id, reason, Act(t.version)) }
+    suspend fun classify(t: Task, workTypeId: String) = io { api.classify(token, t.id, workTypeId, Act(t.version)) }
+    suspend fun resolve(t: Task, kind: String, note: String) = io { api.resolve(token, t.id, kind, note, Act(t.version)) }
+    suspend fun transfer(t: Task, serviceId: String, reason: String) = io { api.transfer(token, t.id, serviceId, reason, Act(t.version)) }
+
     suspend fun dutyNow(serviceId: String) = io { api.dutyNow(token, serviceId) }
     suspend fun notices() = io { api.notices(token) }
     suspend fun houses(q: String): List<House> = io { api.houses(token, q) }
     suspend fun create(task: NewTask) = io { api.createTask(token, task) }
     suspend fun changePassword(current: String, next: String) = io { api.changePassword(token, current, next) }
-
-    /** Кого можно назначить на задачу: активные сотрудники её службы. */
-    suspend fun assignees(serviceId: String): List<Person> = io { api.people(token, serviceId) }
-
     suspend fun logout() = io { runCatching { api.logout(token) } }
 
     fun serviceTitle(id: String?): String = id?.let { services[it]?.title } ?: "—"
     fun workTypeTitle(id: String?): String = id?.let { workTypes[it]?.title } ?: "Не указан"
-    fun personName(id: String?): String? = id?.let { people[it]?.name ?: if (it == me.userId) me.name else "Назначен" }
 
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
+
+    companion object { const val MAX_TASKS = 2000 }
 }

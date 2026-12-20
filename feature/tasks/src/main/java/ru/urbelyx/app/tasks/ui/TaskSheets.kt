@@ -35,9 +35,9 @@ import ru.urbelyx.app.design.ui.SecondaryButton
 import ru.urbelyx.app.design.ui.SheetOverlay
 import ru.urbelyx.app.design.ui.StaffTextField
 import ru.urbelyx.app.design.ui.staffPalette
-import ru.urbelyx.app.model.Person
 import ru.urbelyx.app.model.Task
 import ru.urbelyx.app.model.WorkType
+import ru.urbelyx.app.model.Workload
 import ru.urbelyx.app.tasks.SignedIn
 import ru.urbelyx.app.tasks.TaskAction
 
@@ -74,29 +74,40 @@ internal fun TextSheet(title: String, label: String, submit: String, required: B
     }
 }
 
-/** Выбор исполнителя: активные сотрудники службы задачи (ядро проверит ещё раз). */
+/** Выбор исполнителя: сотрудники службы задачи с нагрузкой, на смене сверху, затем менее загруженные. */
 @Composable
 internal fun AssignSheet(session: SignedIn, task: Task, busy: Boolean, onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    var people by remember { mutableStateOf<List<Person>?>(null) }
+    var people by remember { mutableStateOf<List<Workload>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(task.serviceId) {
-        runCatching { session.assignees(task.serviceId) }.onSuccess { people = it.sortedBy { p -> p.name } }.onFailure { error = it.message }
+        runCatching { session.workload(task.serviceId) }
+            .onSuccess { list -> people = list.sortedWith(compareByDescending<Workload> { it.onDuty }.thenBy { it.open }.thenBy { it.name }) }
+            .onFailure { error = it.message }
     }
-    PickSheet("Кому назначить", people?.map { it.id to it.name }, error, busy, onDismiss, onPick, avatars = true)
+    PickSheet("Кому назначить", people?.map { Pick(it.personId, it.name, load(it)) }, error, busy, onDismiss, onPick, avatars = true)
 }
+
+private fun load(w: Workload): String = buildList {
+    if (w.onDuty) add("на смене")
+    add(if (w.open == 0) "свободен" else "открытых ${w.open}")
+    if (w.inProgress > 0) add("в работе ${w.inProgress}")
+}.joinToString(" · ")
+
+/** Строка выбора: что вернуть, что показать и подпись под ним. */
+internal data class Pick(val id: String, val title: String, val note: String? = null)
 
 /** Выбор вида работ для задачи с нераспознанной темой. Оповещения жителям — не задачи, их в списке нет. */
 @Composable
 internal fun ClassifySheet(session: SignedIn, busy: Boolean, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val types: List<WorkType> = session.workTypes.values.filter { !it.notification }.sortedBy { it.title }
     val error = if (types.isEmpty()) "Список видов работ недоступен" else null
-    PickSheet("Вид работ", types.map { it.id to it.title }, error, busy, onDismiss, onPick, avatars = false)
+    PickSheet("Вид работ", types.map { Pick(it.id, it.title) }, error, busy, onDismiss, onPick, avatars = false)
 }
 
 @Composable
-private fun PickSheet(
-    title: String, items: List<Pair<String, String>>?, error: String?, busy: Boolean,
-    onDismiss: () -> Unit, onPick: (String) -> Unit, avatars: Boolean,
+internal fun PickSheet(
+    title: String, items: List<Pick>?, error: String?, busy: Boolean,
+    onDismiss: () -> Unit, onPick: (String) -> Unit, avatars: Boolean, empty: String = "Некого назначить: в службе нет активных сотрудников",
 ) {
     val p = staffPalette
     BackHandler(onBack = onDismiss)
@@ -105,13 +116,16 @@ private fun PickSheet(
             when {
                 error != null -> ErrorText(error)
                 items == null -> CircularProgressIndicator(color = p.accent)
-                items.isEmpty() -> Text("Некого назначить: в службе нет активных сотрудников", color = p.muted, fontSize = 14.sp)
+                items.isEmpty() -> Text(empty, color = p.muted, fontSize = 14.sp)
                 else -> LazyColumn(Modifier.heightIn(max = 420.dp).testTag("pick_list")) {
-                    items(items, key = { it.first }) { (id, name) ->
+                    items(items, key = { it.id }) { (id, name, note) ->
                         Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { onPick(id) }.padding(vertical = 10.dp).testTag("pick_$id"),
                             verticalAlignment = Alignment.CenterVertically) {
                             if (avatars) { InitialsAvatar(name, 36.dp); Spacer(Modifier.width(12.dp)) }
-                            Text(name, color = p.ink, fontSize = 16.sp)
+                            Column {
+                                Text(name, color = p.ink, fontSize = 16.sp)
+                                note?.let { Text(it, color = p.muted, fontSize = 13.sp) }
+                            }
                         }
                         Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
                     }

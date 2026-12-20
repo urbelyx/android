@@ -22,7 +22,7 @@ class PlatformApiTest {
     }
 
     private val task = """
-        {"id":"t-1","orgId":"o-1","workTypeId":null,"title":"Течь в подвале","description":null,
+        {"id":"t-1","orgId":"o-1","number":1495,"version":4,"workTypeId":null,"workTypeTitle":null,"serviceName":"ЖЭУ-1","assigneeName":"Тест Работник","title":"Течь в подвале","description":null,
          "address":{"houseId":null,"text":"ул. Учебная, 1","premise":"5","entrance":null},
          "applicantPhone":null,"serviceId":"s-1","status":"assigned","source":{"kind":"call","externalId":"x"},
          "assigneeId":"u-1","needsAttention":true,"attentionReason":"unknown_topic","quiet":false,"escalationLevel":2,
@@ -60,22 +60,54 @@ class PlatformApiTest {
         assertEquals(2, t.escalationLevel)
     }
 
-    @Test fun actionWithoutBodyHasNoContentType() {
-        api(200, task).start("k", "t-1")
+    @Test fun taskHasNumberVersionAndNames() {
+        val t = api(200, task).task("k", "t-1")
+        assertEquals(1495, t.number)
+        assertEquals(4, t.version)
+        assertEquals("ЖЭУ-1", t.serviceName)
+        assertNull(t.workTypeTitle)
+    }
+
+    @Test fun actionSendsVersionAndOperationKey() {
+        api(200, task).start("k", "t-1", Act(4, "op-1"))
         val request = sent.single()
         assertEquals("https://core.example/tasks/t-1/start", request.url)
-        assertNull(request.body)
-        assertFalse(request.headers.containsKey("Content-Type"))
+        assertEquals(4, org.json.JSONObject(request.body!!).getInt("expectedVersion"))
+        assertEquals("op-1", request.headers["Idempotency-Key"])
+    }
+
+    @Test fun getHasNoContentType() {
+        api(200, task).task("k", "t-1")
+        assertNull(sent.single().body)
+        assertFalse(sent.single().headers.containsKey("Content-Type"))
+    }
+
+    @Test fun staleVersionIsRecognised() {
+        try {
+            api(409, """{"code":"stale_version","message":"Задачу уже изменили","requestId":"r2"}""").confirm("k", "t-1", Act(1))
+            fail()
+        } catch (e: ApiError) { assertTrue(e.staleVersion) }
     }
 
     @Test fun listUsesContractQuery() {
-        api(200, """{"items":[$task],"nextCursor":"c2"}""").tasks("k", TaskFilter(status = TaskStatus.NEW, emergency = true), cursor = "c 1", limit = 200)
-        assertEquals("https://core.example/tasks?status=new&emergency=true&cursor=c+1&limit=200", sent.single().url)
+        val page = api(200, """{"items":[$task],"nextCursor":"c2","total":7}""")
+            .tasks("k", TaskFilter(statuses = listOf(TaskStatus.NEW), emergency = true), cursor = "c 1", limit = 200)
+        assertEquals("https://core.example/tasks?status=new&emergency=true&sort=due&cursor=c+1&limit=200", sent.single().url)
+        assertEquals(7, page.total)
+    }
+
+    @Test fun historyAndWorkload() {
+        val events = api(200, """{"items":[{"at":"2026-12-20T07:00:00Z","action":"escalate","actorId":null,"actorName":null,"level":1}]}""").history("k", "t-1")
+        assertEquals(1, events.single().level)
+        assertNull(events.single().actorName)
+        val load = api(200, """{"items":[{"personId":"u-2","name":"Тест","position":"worker","onDuty":true,"open":2,"inProgress":1}]}""").workload("k", "s-1")
+        assertTrue(load.single().onDuty)
+        assertEquals("https://core.example/tasks/workload?serviceId=s-1", sent.last().url)
     }
 
     @Test fun errorKeepsServerMessage() {
         try {
-            api(409, """{"code":"conflict","message":"Из статуса done действие start невозможно","requestId":"r1"}""").start("k", "t-1")
+            api(409, """{"code":"conflict","message":"Из статуса done действие start невозможно","requestId":"r1"}""").start("k", "t-1", Act(1))
             fail()
         } catch (e: ApiError) {
             assertTrue(e.conflict)
