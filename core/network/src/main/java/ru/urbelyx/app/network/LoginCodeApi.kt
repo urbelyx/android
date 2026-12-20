@@ -8,7 +8,7 @@ import ru.urbelyx.app.model.Session
 
 /** Неверный, использованный и просроченный код — одинаково 401 `invalid_code`. Приставку из QR ядро принимает само. */
 fun PlatformApi.loginByCode(code: String): Session =
-    call("POST", "/auth/code", null, JSONObject().put("code", code).put("client", "android")).toSession()
+    call("POST", "/auth/code", null, withDevice(JSONObject().put("code", code).put("client", "android"))).toSession()
 
 /** Выдать работнику код входа (право people.manage). Новый код отменяет прежний неиспользованный. */
 fun PlatformApi.issueLoginCode(token: String, personId: String): LoginCode =

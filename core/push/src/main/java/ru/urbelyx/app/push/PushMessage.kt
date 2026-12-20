@@ -13,9 +13,11 @@ data class PushMessage(
     val lockText: String,
     val taskId: String?,
     val number: String,
+    /** Для login_request — какой вход в панель подтвердить. */
+    val requestId: String? = null,
 ) {
     /** Одна задача и один вид события — одна строка в шторке: повтор заменяет, а не копится. */
-    val notificationKey: String get() = "$type:${taskId ?: number}"
+    val notificationKey: String get() = "$type:${taskId ?: requestId ?: number}"
 
     companion object {
         private val TYPE = Regex("^[a-z_]{2,40}$")
@@ -37,6 +39,7 @@ data class PushMessage(
                 lockText = clean(data["lockText"], 80).ifBlank { "Новое рабочее событие" },
                 taskId = taskId,
                 number = number,
+                requestId = data["requestId"]?.trim()?.takeIf { UUID.matches(it) },
             )
         }
 

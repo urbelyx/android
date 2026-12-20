@@ -35,6 +35,8 @@ import ru.urbelyx.app.network.transfer
 import ru.urbelyx.app.network.workload
 import ru.urbelyx.app.network.resetSecondFactor
 import ru.urbelyx.app.network.issueLoginCode
+import ru.urbelyx.app.network.approveDevice
+import ru.urbelyx.app.network.pendingDevices
 import ru.urbelyx.app.network.secondFactor
 
 /** Список и сколько всего по отбору (ядро считает само). */
@@ -101,6 +103,11 @@ class SignedIn(private val api: PlatformApi, val token: String, val me: Me) {
 
     /** Второй шаг входа: подключён ли и обязателен ли. Старое ядро без него — null. */
     suspend fun secondFactorState() = io { runCatching { api.secondFactor(token) }.getOrNull() }
+
+    /** Телефоны сотрудников, ждущие подтверждения; старое ядро без этого — пусто. */
+    suspend fun pendingDevices() = io { runCatching { api.pendingDevices(token) }.getOrDefault(emptyList()) }
+
+    suspend fun approveDevice(personId: String, deviceId: String) = io { api.approveDevice(token, personId, deviceId) }
 
     /** Выдать работнику код входа от мастера (право people.manage). */
     suspend fun issueLoginCode(personId: String) = io { api.issueLoginCode(token, personId) }

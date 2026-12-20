@@ -30,6 +30,9 @@ object Push {
     @Volatile private var api: PlatformApi? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** Пришёл запрос «Вход в панель. Это вы?» — открытое приложение сразу показывает его. */
+    val loginRequests = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+
     /** Один раз из Application.onCreate. Без ключей в сборке ничего не запускает. */
     fun initialize(application: Application, config: PushConfig, api: PlatformApi) {
         this.api = api
@@ -67,6 +70,7 @@ object Push {
         val message = PushMessage.parse(data) ?: return
         if (SessionVault(context.applicationContext).read() == null) return
         PushNotifier.show(context.applicationContext, message)
+        if (message.type == "login_request") loginRequests.tryEmit(Unit)
     }
 
     /** Firebase выдал новый ключ устройства — перепривязать к текущему входу. */

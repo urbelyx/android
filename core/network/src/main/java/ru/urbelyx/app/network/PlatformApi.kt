@@ -26,13 +26,16 @@ class PlatformApi(
 ) {
     private val root = baseUrl.trim().trimEnd('/')
 
+    /** Номер установки и название телефона — уходят при входе, чтобы ядро знало доверенный телефон (0.16.0). */
+    @Volatile var device: Pair<String, String>? = null
+
     // ---------- вход ----------
 
     /** [code] — шесть цифр из приложения-аутентификатора, если ядро ответило `second_factor_required`. */
     fun login(login: String, password: String, code: String? = null): Session {
         val body = JSONObject().put("login", login).put("password", password).put("client", "android")
         if (code != null) body.put("code", code)
-        return call("POST", "/auth/login", null, body).toSession()
+        return call("POST", "/auth/login", null, withDevice(body)).toSession()
     }
 
     fun logout(token: String) { call("POST", "/auth/logout", token) }
@@ -79,6 +82,8 @@ class PlatformApi(
     /**
      * Один запрос. [operationKey] — ключ операции (`Idempotency-Key`): повтор с тем же ключом ядро не выполнит дважды.
      */
+    internal fun withDevice(body: JSONObject): JSONObject = body.apply { device?.let { (id, name) -> put("deviceId", id).put("deviceName", name) } }
+
     internal fun call(method: String, path: String, token: String?, body: JSONObject? = null, operationKey: String? = null): JSONObject {
         val headers = buildMap {
             put("Accept", "application/json")

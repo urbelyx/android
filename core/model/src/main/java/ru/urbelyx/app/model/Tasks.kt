@@ -75,7 +75,18 @@ data class Session(
     val token: String, val expiresAt: String, val mustChangePassword: Boolean,
     /** Для роли обязателен второй шаг входа, а он ещё не подключён (договор 0.14.0). */
     val mustSetUpSecondFactor: Boolean = false,
+    /** Подтверждён ли телефон: not_required, pending, approved или none (договор 0.16.0). */
+    val deviceApproval: String = "not_required",
 )
+
+/** Мой телефон: [state] not_required / pending / approved / none; [secret] приходит один раз после подтверждения. */
+data class TrustedDevice(val state: String, val waitingFor: String?, val message: String?, val secret: String?)
+
+/** Вход в панель ждёт ответа «Это вы?»: откуда и три числа — одно из них показано в панели. */
+data class LoginRequest(val id: String, val where: String, val choices: List<String>, val createdAt: String, val expiresAt: String)
+
+/** Телефон сотрудника, ждущий подтверждения начальника. */
+data class DeviceInfo(val id: String, val personId: String, val personName: String, val name: String, val state: String, val createdAt: String)
 
 /** Код входа работника от мастера: [qr] — текст для QR-кода, действует до [expiresAt] и один раз. */
 data class LoginCode(val code: String, val expiresAt: String, val qr: String)

@@ -10,6 +10,8 @@ import android.content.Context
  * id совпадает с полем `channel` уведомления ядра.
  */
 enum class PushChannel(val id: String, val title: String, val description: String, val urgent: Boolean) {
+    LOGIN_REQUEST("login_request", "Вход в панель", "Подтвердите, что это вы входите в панель", true),
+    DEVICE_PENDING("device_pending", "Новые телефоны сотрудников", "Сотрудник вошёл с нового телефона — нужно подтвердить", true),
     ASSIGNED("assigned", "Новые заявки", "Вам назначили заявку", true),
     RETURNED("returned", "Возвращённые заявки", "Заявку вернули на доработку", true),
     ESCALATED("escalated", "Заявки ждут", "Заявку никто не взял или она просрочена", true),

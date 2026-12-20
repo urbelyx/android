@@ -32,6 +32,7 @@ import ru.urbelyx.app.design.ui.Panel
 import ru.urbelyx.app.design.ui.PrimaryButton
 import ru.urbelyx.app.design.ui.SecondaryButton
 import ru.urbelyx.app.design.ui.staffPalette
+import ru.urbelyx.app.model.DeviceInfo
 import ru.urbelyx.app.model.Permission
 import ru.urbelyx.app.model.RoleTitles
 import ru.urbelyx.app.model.SecondFactorState
@@ -55,7 +56,10 @@ fun PeopleScreen(session: SignedIn) {
     var codeFor by remember { mutableStateOf<Pair<String, String>?>(null) }
     codeFor?.let { (id, name) -> LoginCodeDialog(session, id, name, onDismiss = { codeFor = null }) }
     if (people.isEmpty()) { Column(Modifier.padding(16.dp)) { EmptyState("Сотрудников нет") }; return }
+    var waiting by remember { mutableStateOf<List<DeviceInfo>>(emptyList()) }
+    LaunchedEffect(manage) { if (manage) waiting = session.pendingDevices() }
     LazyColumn(Modifier.fillMaxSize().testTag("people_list"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (waiting.isNotEmpty()) item { PendingDevices(session, waiting) { waiting = it } }
         items(people, key = { it.id }) { person ->
             Panel {
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -86,18 +90,17 @@ fun PeopleScreen(session: SignedIn) {
 /** Профиль: кто вошёл, смена пароля и ПИН, выход, версия. */
 @Composable
 fun ProfileScreen(session: SignedIn, version: String, onChangePassword: () -> Unit, onChangePin: () -> Unit,
-                  onSecondFactor: () -> Unit, onLogout: () -> Unit) {
-    var factor by remember { mutableStateOf<SecondFactorState?>(null) }
-    LaunchedEffect(session) { factor = session.secondFactorState() }
+                  panelSecret: String?, onLogout: () -> Unit) {
+    var showCode by remember { mutableStateOf(false) }
+    if (showCode && panelSecret != null) PanelCodeDialog(panelSecret) { showCode = false }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Panel {
             InfoField("Сотрудник", session.me.name)
             InfoField("Роль", RoleTitles.line(session.me.roles))
-            factor?.takeIf { it.enabled }?.let { InfoField("Вход с кодом из приложения", "Включён") }
             InfoField("Версия приложения", version)
         }
-        // Подключение кода из приложения-аутентификатора по желанию не предлагаем: людям это сложно (владелец 20.12).
-        // Вход защищает доверенный телефон с ПИН; экран кода остаётся только для тех, кому ядро его включило.
+        // Код для входа в панель — с доверенного телефона, без сторонних приложений (0.16.0).
+        if (panelSecret != null) PrimaryButton("Код для входа в панель", onClick = { showCode = true }, modifier = Modifier.testTag("profile_panel_code"))
         SecondaryButton("Сменить пароль", onClick = onChangePassword, modifier = Modifier.testTag("profile_password"))
         SecondaryButton("Сменить ПИН-код", onClick = onChangePin, modifier = Modifier.testTag("profile_pin"))
         PrimaryButton("Выйти", onClick = onLogout, modifier = Modifier.testTag("profile_logout"))

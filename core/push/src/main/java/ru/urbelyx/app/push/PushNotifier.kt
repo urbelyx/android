@@ -18,6 +18,7 @@ internal object PushNotifier {
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             message.taskId?.let { putExtra(PushOpen.EXTRA_TASK, it) }
+            putExtra(PushOpen.EXTRA_KIND, message.type)
         }
         val open = launch?.let { PendingIntent.getActivity(context, id, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
         val public = NotificationCompat.Builder(context, message.channel.id).setSmallIcon(R.drawable.ic_stat_urbelyx)
@@ -40,6 +41,14 @@ internal object PushNotifier {
 /** Какую задачу открыть по нажатию на уведомление. */
 object PushOpen {
     const val EXTRA_TASK = "ru.urbelyx.app.push.TASK_ID"
+    const val EXTRA_KIND = "ru.urbelyx.app.push.KIND"
+
+    /** Вид уведомления (login_request, device_pending, …) из намерения и очистка. */
+    fun takeKind(intent: Intent?): String? {
+        val kind = intent?.getStringExtra(EXTRA_KIND) ?: return null
+        intent.removeExtra(EXTRA_KIND)
+        return kind
+    }
 
     /** id задачи из намерения уведомления и очистка, чтобы поворот экрана не открывал её снова. */
     fun take(intent: Intent?): String? {
