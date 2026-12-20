@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import ru.urbelyx.app.design.ui.EmptyState
 import ru.urbelyx.app.design.ui.QuickFilters
 import ru.urbelyx.app.design.ui.Req
@@ -55,8 +58,12 @@ fun TaskListScreen(session: SignedIn, mine: Boolean, refreshKey: Int, onOpen: (T
     var selected by rememberSaveable(mine) { mutableIntStateOf(0) }
     var tasks by remember { mutableStateOf<List<Task>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    // Другой отбор — старый список убираем сразу, чтобы не показать чужие задачи под новым названием.
+    LaunchedEffect(mine, selected) { tasks = null }
     LaunchedEffect(mine, selected, refreshKey) {
         error = null
+        loading = true
         val current = filters[selected]
         runCatching { session.tasks(current.filter) }
             .onSuccess { list ->
@@ -65,18 +72,23 @@ fun TaskListScreen(session: SignedIn, mine: Boolean, refreshKey: Int, onOpen: (T
                     .sortedWith(compareByDescending<Task> { it.emergencyGroup != null }.thenBy { it.dueAt })
             }
             .onFailure { e -> if (e is ApiError && e.signedOut) onSignedOut() else error = e.message ?: "Не удалось загрузить задачи" }
+        loading = false
     }
     Column(Modifier.fillMaxSize()) {
         if (filters.size > 1) {
             Spacer(Modifier.height(12.dp))
             QuickFilters(filters.map { it.label to null }, selected, filters.map { "filter_${it.name.lowercase()}" }) { selected = it }
         }
+        if (loading && tasks != null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("list_loading"), color = staffPalette.accent)
         val list = tasks
         when {
             error != null -> Column(Modifier.padding(16.dp)) { EmptyState("Не удалось загрузить", error) }
             list == null -> Column(Modifier.fillMaxWidth().padding(32.dp)) { CircularProgressIndicator(color = staffPalette.accent) }
             list.isEmpty() -> Column(Modifier.padding(16.dp)) { EmptyState(if (mine) "Задач нет" else "Ничего не найдено", if (mine) "Новые задачи появятся здесь." else null) }
             else -> LazyColumn(Modifier.testTag("task_list"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (list.size >= SignedIn.MAX_TASKS) item {
+                    Text("Показаны первые ${SignedIn.MAX_TASKS}. Сузьте отбор.", color = staffPalette.warning, fontSize = 13.sp)
+                }
                 items(list, key = { it.id }) { task ->
                     RequestCard(card(task, session, showAssignee = !mine), Modifier.clickable { onOpen(task) }.testTag("task_${task.id}"))
                 }

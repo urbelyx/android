@@ -68,6 +68,7 @@ fun MainShell(controller: AppController, session: SignedIn, version: String) {
         }
         return
     }
+    BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     ModalNavigationDrawer(drawerState = drawer, drawerContent = {
         AppDrawerSheet(
             name = session.me.name, roleLine = RoleTitles.line(session.me.roles),
