@@ -61,6 +61,13 @@ object Format {
         else -> reason
     }
 
+    /** Уточнение темы: ядро пишет заголовок как «вид работ: уточнение» (словарь звонков). Нет уточнения — null. */
+    fun hint(task: Task): String? {
+        val type = task.workTypeTitle ?: return null
+        val prefix = "$type: "
+        return if (task.title.startsWith(prefix)) task.title.removePrefix(prefix).ifBlank { null } else null
+    }
+
     /** Как закрыли без выезда. */
     fun resolution(kind: String?): String? = when (kind) {
         null -> null

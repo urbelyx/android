@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -49,6 +50,8 @@ fun MainShell(controller: AppController, session: SignedIn, version: String) {
     var refreshKey by rememberSaveable { mutableIntStateOf(0) }
     var creating by rememberSaveable { mutableStateOf(false) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
+    // Хранит выбранную вкладку и поиск списка, пока открыта карточка: иначе после «назад» вкладка сбрасывалась.
+    val saved = rememberSaveableStateHolder()
     val scope = rememberCoroutineScope()
     val section = sections.getOrNull(sectionIndex)
 
@@ -95,8 +98,12 @@ fun MainShell(controller: AppController, session: SignedIn, version: String) {
             }
             when {
                 profile -> ProfileScreen(session, version, controller::askPasswordChange, controller::askPinChange, controller::logout)
-                section == Section.MY_TASKS -> TaskListScreen(session, mine = true, refreshKey, { openTaskId = it.id }, controller::signedOut)
-                section == Section.TASKS -> TaskListScreen(session, mine = false, refreshKey, { openTaskId = it.id }, controller::signedOut)
+                section == Section.MY_TASKS -> saved.SaveableStateProvider("my_tasks") {
+                    TaskListScreen(session, mine = true, refreshKey, { openTaskId = it.id }, controller::signedOut)
+                }
+                section == Section.TASKS -> saved.SaveableStateProvider("tasks") {
+                    TaskListScreen(session, mine = false, refreshKey, { openTaskId = it.id }, controller::signedOut)
+                }
                 section == Section.DUTY -> DutyScreen(session, refreshKey, controller::signedOut)
                 section == Section.NOTICES -> NoticesScreen(session, refreshKey, controller::signedOut)
                 section == Section.PEOPLE -> PeopleScreen(session)

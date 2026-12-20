@@ -45,7 +45,9 @@ object TaskActions {
         }
         val early = task.status == TaskStatus.NEW || task.status == TaskStatus.ASSIGNED
         if (early && allowed(me, Permission.TASKS_RESOLVE, mine)) add(TaskAction.RESOLVE)
-        if (task.status.open && allowed(me, Permission.TASKS_ASSIGN, mine)) add(TaskAction.TRANSFER)
+        // Передать в чужую службу ядро даёт только с правом назначения на всю организацию (диспетчер):
+        // у начальника участка право только на свою службу, и ядро ответит 403.
+        if (task.status.open && me.scopeOf(Permission.TASKS_ASSIGN) == Scope.ORG) add(TaskAction.TRANSFER)
         if (task.status.open && allowed(me, Permission.TASKS_CANCEL, mine)) add(TaskAction.CANCEL)
     }
 

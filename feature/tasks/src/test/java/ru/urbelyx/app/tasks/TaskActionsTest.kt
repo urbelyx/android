@@ -28,6 +28,8 @@ class TaskActionsTest {
         resultNote = null, resolution = null, cancelReason = null, returnReason = null, transferReason = null, createdAt = due, closedAt = null,
     )
 
+    internal fun sample() = task(TaskStatus.NEW)
+
     @Test fun workerStartsAndCompletesOnlyOwn() {
         assertEquals(listOf(TaskAction.START, TaskAction.COMPLETE), TaskActions.of(worker, task(TaskStatus.ASSIGNED)))
         assertEquals(listOf(TaskAction.COMPLETE), TaskActions.of(worker, task(TaskStatus.IN_PROGRESS)))
@@ -46,6 +48,11 @@ class TaskActionsTest {
         // В работе закрыть без выезда уже нельзя — так в ядре.
         assertEquals(listOf(TaskAction.ASSIGN, TaskAction.TRANSFER, TaskAction.CANCEL), TaskActions.of(dispatcher, task(TaskStatus.IN_PROGRESS, "u-2")))
         assertTrue(TaskActions.of(dispatcher, task(TaskStatus.CLOSED)).isEmpty())
+    }
+
+    @Test fun chiefCannotTransferToOtherService() {
+        val chief = me("tasks.view" to Scope.SERVICE, "tasks.assign" to Scope.SERVICE, "tasks.resolve" to Scope.SERVICE, "tasks.cancel" to Scope.SERVICE)
+        assertEquals(listOf(TaskAction.ASSIGN, TaskAction.RESOLVE, TaskAction.CANCEL), TaskActions.of(chief, task(TaskStatus.NEW, null)))
     }
 
     @Test fun directorConfirmsDoneButDoesNotCreateOrAssign() {
@@ -80,6 +87,13 @@ class FormatTest {
         assertEquals("Передана в службу Аварийная", Format.event(event("transfer", service = "Аварийная")))
         assertEquals("Возвращена на доработку", Format.event(event("return")))
         assertEquals("Решено по телефону", Format.resolution("solved_by_phone"))
+    }
+
+    @Test fun hintIsTitleAfterWorkType() {
+        val base = TaskActionsTest().sample()
+        assertEquals("течь трубы", Format.hint(base.copy(workTypeTitle = "Отопление", title = "Отопление: течь трубы")))
+        assertEquals(null, Format.hint(base.copy(workTypeTitle = "Отопление", title = "Отопление")))
+        assertEquals(null, Format.hint(base.copy(workTypeTitle = null, title = "Течь")))
     }
 }
 
