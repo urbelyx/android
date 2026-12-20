@@ -107,4 +107,14 @@ class PlatformApiTest {
         assertEquals(listOf("h-1"), list.map { it.id })
         assertEquals("https://core.example/houses?q=%D1%83%D1%87%D0%B5%D0%B1%D0%BD%D0%B0%D1%8F&limit=20", sent.single().url)
     }
+
+    @Test fun dutyNowAndNotices() {
+        val shifts = api(200, """{"items":[{"id":"d-1","serviceId":"s-1","personId":"u-2","startsAt":"2026-12-20T00:00:00Z","endsAt":"2026-12-21T00:00:00Z"}]}""").dutyNow("k", "s-1")
+        assertEquals("u-2", shifts.single().personId)
+        assertEquals("https://core.example/services/s-1/duty/now", sent.last().url)
+        val notices = api(200, """{"items":[{"id":"n-1","houseId":null,"addressText":"ул. Учебная, 1","title":"Отключение воды","text":null,
+            "status":"draft","source":{"kind":"call"},"receivedAt":"2026-12-20T07:00:00Z","untilAt":null,"createdAt":"2026-12-20T07:00:00Z"}]}""").notices("k")
+        assertNull(notices.single().text)
+        assertNull(notices.single().untilAt)
+    }
 }

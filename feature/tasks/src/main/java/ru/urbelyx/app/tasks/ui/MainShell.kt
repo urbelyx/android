@@ -9,7 +9,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.automirrored.outlined.Assignment
+import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -87,6 +89,8 @@ fun MainShell(controller: AppController, session: SignedIn, version: String) {
                 profile -> ProfileScreen(session, version, controller::askPasswordChange, controller::askPinChange, controller::logout)
                 section == Section.MY_TASKS -> TaskListScreen(session, mine = true, refreshKey, { openTaskId = it.id }, controller::signedOut)
                 section == Section.TASKS -> TaskListScreen(session, mine = false, refreshKey, { openTaskId = it.id }, controller::signedOut)
+                section == Section.DUTY -> DutyScreen(session, refreshKey, controller::signedOut)
+                section == Section.NOTICES -> NoticesScreen(session, refreshKey, controller::signedOut)
                 section == Section.PEOPLE -> PeopleScreen(session)
                 else -> EmptyState("Разделов нет", "Для вашей роли в приложении пока нет разделов. Обратитесь к администратору.")
             }
@@ -97,5 +101,7 @@ fun MainShell(controller: AppController, session: SignedIn, version: String) {
 private fun icon(section: Section) = when (section) {
     Section.MY_TASKS -> Icons.AutoMirrored.Outlined.Assignment
     Section.TASKS -> Icons.AutoMirrored.Filled.List
+    Section.DUTY -> Icons.Outlined.Schedule
+    Section.NOTICES -> Icons.Outlined.Campaign
     Section.PEOPLE -> Icons.Outlined.Groups
 }

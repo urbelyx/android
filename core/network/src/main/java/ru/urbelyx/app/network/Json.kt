@@ -2,7 +2,9 @@ package ru.urbelyx.app.network
 
 import org.json.JSONArray
 import org.json.JSONObject
+import ru.urbelyx.app.model.DutyShift
 import ru.urbelyx.app.model.Grant
+import ru.urbelyx.app.model.HouseNotice
 import ru.urbelyx.app.model.House
 import ru.urbelyx.app.model.Me
 import ru.urbelyx.app.model.Person
@@ -80,3 +82,7 @@ internal fun JSONObject.toWorkType() = WorkType(getString("id"), optString("titl
 internal class HouseRow(val house: House, val active: Boolean)
 
 internal fun JSONObject.toHouse() = HouseRow(House(getString("id"), optString("addressText"), text("serviceId")), optBoolean("active", true))
+
+internal fun JSONObject.toDutyShift() = DutyShift(getString("id"), optString("serviceId"), optString("personId"), optString("startsAt"), optString("endsAt"))
+
+internal fun JSONObject.toNotice() = HouseNotice(getString("id"), optString("addressText"), optString("title"), text("text"), optString("receivedAt"), text("untilAt"))

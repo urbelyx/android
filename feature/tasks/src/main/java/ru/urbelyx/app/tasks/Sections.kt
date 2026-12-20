@@ -8,6 +8,8 @@ import ru.urbelyx.app.model.Scope
 enum class Section(val title: String) {
     MY_TASKS("Мои задачи"),
     TASKS("Задачи"),
+    DUTY("Дежурные сейчас"),
+    NOTICES("Оповещения жителям"),
     PEOPLE("Сотрудники"),
 }
 
@@ -17,6 +19,8 @@ object Sections {
         // Общий список нужен, только если видно больше своих задач (служба или вся организация).
         val view = me.scopeOf(Permission.TASKS_VIEW)
         if (view != null && view != Scope.OWN) add(Section.TASKS)
+        if (me.can(Permission.SERVICES_VIEW)) add(Section.DUTY)
+        if (view != null && view != Scope.OWN) add(Section.NOTICES)
         if (me.can(Permission.PEOPLE_VIEW)) add(Section.PEOPLE)
     }
 }
