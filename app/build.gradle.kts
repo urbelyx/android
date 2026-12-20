@@ -15,6 +15,7 @@ android {
         targetSdk = 35
         versionCode = providers.gradleProperty("appVersionCode").map { it.toInt() }.getOrElse(1)
         versionName = providers.gradleProperty("appVersionName").getOrElse("2.0.0-dev")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // Адрес сервера в открытый репозиторий не кладём. Берётся при сборке:
@@ -74,4 +75,11 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
+
+    // Живая проверка входа на эмуляторе (LiveSignInTest), учётка — параметрами запуска.
+    androidTestImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
