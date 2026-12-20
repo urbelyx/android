@@ -31,7 +31,8 @@ internal fun JSONArray?.strings(): List<String> = if (this == null) emptyList() 
 
 internal fun JSONObject.text(name: String): String? = if (isNull(name)) null else optString(name).ifBlank { null }
 
-internal fun JSONObject.toSession() = Session(getString("token"), getString("expiresAt"), optBoolean("mustChangePassword", false))
+internal fun JSONObject.toSession() = Session(getString("token"), getString("expiresAt"), optBoolean("mustChangePassword", false),
+    optBoolean("mustSetUpSecondFactor", false))
 
 internal fun JSONObject.toMe() = Me(
     userId = getString("userId"),

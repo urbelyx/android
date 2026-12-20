@@ -71,7 +71,17 @@ data class Service(val id: String, val title: String)
 
 data class WorkType(val id: String, val title: String, val serviceId: String?, val notification: Boolean)
 
-data class Session(val token: String, val expiresAt: String, val mustChangePassword: Boolean)
+data class Session(
+    val token: String, val expiresAt: String, val mustChangePassword: Boolean,
+    /** Для роли обязателен второй шаг входа, а он ещё не подключён (договор 0.14.0). */
+    val mustSetUpSecondFactor: Boolean = false,
+)
+
+/** Второй шаг входа: подключён ли и обязателен ли для роли. */
+data class SecondFactorState(val enabled: Boolean, val required: Boolean)
+
+/** Секрет для приложения-аутентификатора: [secret] для ручного ввода, [uri] — otpauth:// для открытия. Показывается один раз. */
+data class SecondFactorSetup(val secret: String, val uri: String)
 
 /** Дом из справочника (копия учётной системы). [serviceId] — участок, которому идут задачи по дому. */
 data class House(val id: String, val addressText: String, val serviceId: String?)

@@ -26,6 +26,15 @@ class ApiError(
     /** Задачу уже изменили после того, как её открыли: нужно обновить карточку. */
     val staleVersion: Boolean get() = code == "stale_version"
 
+    /** Вход по паролю: нужен код из приложения-аутентификатора. */
+    val secondFactorRequired: Boolean get() = code == "second_factor_required"
+
+    /** Код из приложения-аутентификатора не подошёл. */
+    val invalidCode: Boolean get() = code == "invalid_code"
+
+    /** Для роли обязателен второй шаг входа, а он не подключён: до подключения работать нельзя. */
+    val secondFactorSetupRequired: Boolean get() = code == "second_factor_setup_required"
+
     companion object {
         fun from(status: Int, body: String): ApiError {
             val json = runCatching { JSONObject(body) }.getOrNull()
@@ -46,7 +55,7 @@ class ApiError(
             415 -> "Такой файл не подходит: нужен снимок JPEG или PNG."
             426 -> "Эта версия приложения устарела. Установите новую."
             409 -> "Задачу уже изменили. Обновите карточку."
-            429 -> "Слишком много попыток. Подождите 15 минут."
+            429 -> "Слишком много попыток. Подождите минуту и попробуйте снова."
             in 500..599 -> "Ошибка на сервере. Попробуйте позже."
             else -> "Ошибка сервера ($status)."
         }

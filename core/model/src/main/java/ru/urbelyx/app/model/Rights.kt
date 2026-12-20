@@ -41,6 +41,7 @@ object Permission {
     const val TASKS_RESOLVE = "tasks.resolve"
     const val TASKS_CANCEL = "tasks.cancel"
     const val PEOPLE_VIEW = "people.view"
+    const val PEOPLE_MANAGE = "people.manage"
     const val SERVICES_VIEW = "services.view"
 }
 
