@@ -3,7 +3,11 @@ package ru.urbelyx.app
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.test.core.app.ActivityScenario
+import ru.urbelyx.app.network.PinLock
+import ru.urbelyx.app.network.PreferencesPinStore
+import ru.urbelyx.app.network.SessionVault
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -17,11 +21,12 @@ import org.junit.Test
 
 /**
  * Живая проверка входа на тестовом сервере: вход, смена временного пароля, ПИН, главный экран, карточка задачи.
- * Только чтение задач. Учётка приходит параметрами запуска (`-e login … -e password … -e newPassword … -e pin …`),
- * в репозитории и в журнале её нет. Без параметров тест пропускается.
+ * Только чтение задач. Учётка приходит параметрами запуска: либо `login`, `password`, `newPassword`, `pin`,
+ * либо готовый ключ сессии `token` (его выдаёт ядро серверной командой для проверочных учёток) — тогда пароль не нужен.
+ * В репозитории и в журнале их нет. Без параметров тест пропускается.
  */
 class LiveSignInTest {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    @get:Rule val rule = createEmptyComposeRule()
 
     private val args = InstrumentationRegistry.getArguments()
     private fun arg(name: String): String? = args.getString(name)?.takeIf { it.isNotEmpty() }
@@ -39,21 +44,39 @@ class LiveSignInTest {
         tag.startsWith("task_") && tag != "task_list" && tag != "task_search"
     }
 
+    /** Вход готовым ключом сессии: кладём его в хранилище приложения и задаём ПИН — приложение откроется на ПИН. */
+    @Test fun openWithTokenAndReadTasks() {
+        val token = arg("token"); val pin = arg("pin") ?: "1357"
+        assumeTrue("Нет ключа живой проверки", token != null)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        SessionVault(context).write(token!!)
+        PinLock(PreferencesPinStore(context)).set(pin)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("ПИН") { has("pin_key_1") }
+            typePin(pin)
+            readTasks()
+        }
+    }
+
     @Test fun signInAndReadTasks() {
         val login = arg("login"); val password = arg("password"); val pin = arg("pin") ?: "1357"
         assumeTrue("Нет параметров живой проверки", login != null && password != null)
+        ActivityScenario.launch(MainActivity::class.java).use { signIn(login!!, password!!, pin) }
+    }
+
+    private fun signIn(login: String, password: String, pin: String) {
 
         waitFor("экран входа или ПИН") { has("login_field") || has("pin_key_1") }
         if (has("login_field")) {
-            rule.onNodeWithTag("login_field").performTextInput(login!!)
-            rule.onNodeWithTag("password_field").performTextInput(password!!)
+            rule.onNodeWithTag("login_field").performTextInput(login)
+            rule.onNodeWithTag("password_field").performTextInput(password)
             rule.onNodeWithTag("login_submit").performClick()
             waitFor("ответ на вход") { has("password_current") || has("pin_key_1") || has("error_text") }
             check(!has("error_text") || has("password_current")) { "Вход отклонён ядром" }
         }
         if (has("password_current")) {
             val next = requireNotNull(arg("newPassword")) { "Ядро просит сменить временный пароль — нужен параметр newPassword" }
-            rule.onNodeWithTag("password_current").performTextInput(password!!)
+            rule.onNodeWithTag("password_current").performTextInput(password)
             rule.onNodeWithTag("password_new").performTextInput(next)
             rule.onNodeWithTag("password_repeat").performTextInput(next)
             rule.onNodeWithTag("password_submit").performClick()
@@ -62,6 +85,10 @@ class LiveSignInTest {
         }
         // Задать ПИН — дважды; открыть заблокированное — один раз.
         if (hasText("Придумайте ПИН")) { typePin(pin); typePin(pin) } else if (has("pin_key_1")) typePin(pin)
+        readTasks()
+    }
+
+    private fun readTasks() {
         waitFor("главный экран") { !has("pin_key_1") && !has("login_field") && has("refresh") }
 
         waitFor("список задач", 60_000) { has("task_list") || hasText("задач нет") || hasText("Ничего не найдено") || hasText("Не удалось") }

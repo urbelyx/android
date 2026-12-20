@@ -11,7 +11,8 @@ import ru.urbelyx.app.model.TaskStatus
 /**
  * Живая цепочка на ТЕСТОВОМ сервере теми же запросами, что шлёт приложение: начальник участка и работник одной службы.
  * Создаёт только свои задачи «ТЕСТ приложения, не выполнять» и в конце отменяет незакрытые. Чужие задачи не трогает.
- * Учётки — из переменных окружения (URBELYX_LIVE_URL, LIVE_CHIEF_LOGIN/PASSWORD, LIVE_WORKER_LOGIN/PASSWORD);
+ * Учётки — из переменных окружения: URBELYX_LIVE_URL и для каждой роли либо готовый ключ сессии (LIVE_CHIEF_TOKEN,
+ * LIVE_WORKER_TOKEN — его выдаёт ядро серверной командой), либо LIVE_*_LOGIN/PASSWORD;
  * без них тест пропускается. Пароли не печатаются.
  */
 class LiveChainTest {
@@ -20,6 +21,7 @@ class LiveChainTest {
     private val api by lazy { PlatformApi(url!!, "live-test") }
 
     private fun signIn(prefix: String): String {
+        env("LIVE_${prefix}_TOKEN")?.let { return it }
         val login = env("LIVE_${prefix}_LOGIN")!!
         val session = api.login(login, env("LIVE_${prefix}_PASSWORD")!!)
         check(!session.mustChangePassword) { "$login: пароль временный — сначала войдите в приложении (LiveSignInTest)" }
@@ -27,7 +29,8 @@ class LiveChainTest {
     }
 
     @Test fun chiefAndWorkerChain() {
-        assumeTrue("Нет параметров живой проверки", url != null && env("LIVE_CHIEF_LOGIN") != null && env("LIVE_WORKER_LOGIN") != null)
+        val ready = { role: String -> env("LIVE_${role}_TOKEN") != null || env("LIVE_${role}_LOGIN") != null }
+        assumeTrue("Нет параметров живой проверки", url != null && ready("CHIEF") && ready("WORKER"))
         val chief = signIn("CHIEF"); val worker = signIn("WORKER")
         val chiefMe = api.me(chief); val workerMe = api.me(worker)
         val serviceId = chiefMe.memberships.firstOrNull()?.serviceId ?: error("У начальника нет службы")
@@ -75,7 +78,9 @@ class LiveChainTest {
                     if (now.status.open) api.cancel(chief, m.id, "тест приложения", Act(now.version))
                 }
             }
-            runCatching { api.logout(chief) }; runCatching { api.logout(worker) }
+            // Выданный ключ не закрываем — он короткий и истечёт сам; ключ после входа по паролю закрываем.
+            if (env("LIVE_CHIEF_TOKEN") == null) runCatching { api.logout(chief) }
+            if (env("LIVE_WORKER_TOKEN") == null) runCatching { api.logout(worker) }
         }
     }
 
