@@ -1,7 +1,9 @@
 package ru.urbelyx.app.network
 
 import org.json.JSONObject
+import ru.urbelyx.app.model.DutyShift
 import ru.urbelyx.app.model.House
+import ru.urbelyx.app.model.HouseNotice
 import ru.urbelyx.app.model.Me
 import ru.urbelyx.app.model.NewTask
 import ru.urbelyx.app.model.Person
@@ -97,6 +99,11 @@ class PlatformApi(
         val query = buildList { serviceId?.let { add("serviceId" to it) }; add("active" to "true") }
         return call("GET", "/people" + query.toQuery(), token).items { it.toPerson() }
     }
+
+    fun dutyNow(token: String, serviceId: String): List<DutyShift> =
+        call("GET", "/services/${serviceId.path()}/duty/now", token).items { it.toDutyShift() }
+
+    fun notices(token: String): List<HouseNotice> = call("GET", "/notices", token).items { it.toNotice() }
 
     fun services(token: String): List<Service> = call("GET", "/services", token).items { it.toService() }
 

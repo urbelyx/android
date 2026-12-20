@@ -74,3 +74,9 @@ data class NewTask(
     val entrance: String?,
     val applicantPhone: String?,
 )
+
+/** Смена дежурства в службе. */
+data class DutyShift(val id: String, val serviceId: String, val personId: String, val startsAt: String, val endsAt: String)
+
+/** Черновик оповещения жителям по дому (плановые работы, отключения). Жителям пока не публикуется. */
+data class HouseNotice(val id: String, val addressText: String, val title: String, val text: String?, val receivedAt: String, val untilAt: String?)

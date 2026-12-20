@@ -49,6 +49,8 @@ class SignedIn(private val api: PlatformApi, val token: String, val me: Me) {
     suspend fun assign(id: String, personId: String) = io { api.assign(token, id, personId) }
     suspend fun cancel(id: String, reason: String) = io { api.cancel(token, id, reason) }
     suspend fun classify(id: String, workTypeId: String) = io { api.classify(token, id, workTypeId) }
+    suspend fun dutyNow(serviceId: String) = io { api.dutyNow(token, serviceId) }
+    suspend fun notices() = io { api.notices(token) }
     suspend fun houses(q: String): List<House> = io { api.houses(token, q) }
     suspend fun create(task: NewTask) = io { api.createTask(token, task) }
     suspend fun changePassword(current: String, next: String) = io { api.changePassword(token, current, next) }

@@ -42,8 +42,8 @@ class TaskActionsTest {
     }
 
     @Test fun sectionsFollowRights() {
-        assertEquals(listOf(Section.MY_TASKS), Sections.of(worker))
-        assertEquals(listOf(Section.TASKS, Section.PEOPLE), Sections.of(dispatcher))
+        assertEquals(listOf(Section.MY_TASKS, Section.DUTY), Sections.of(worker))
+        assertEquals(listOf(Section.TASKS, Section.NOTICES, Section.PEOPLE), Sections.of(dispatcher))
     }
 
     @Test fun overdueOnlyWhileOpen() {
