@@ -30,6 +30,38 @@ android {
         return "\"$clean\""
     }
 
+    // Уведомления (модуль push ядра). google-services.json — ВНЕ репозитория: ~/.urbelyx-staff/google-services.json
+    // или -PgoogleServicesJson=... Нет файла — уведомлений в сборке нет, остальное работает как обычно.
+    val staffHome = File(System.getProperty("user.home"), ".urbelyx-staff")
+    val googleServicesFile = providers.gradleProperty("googleServicesJson").map { File(it) }.getOrElse(File(staffHome, "google-services.json"))
+    val firebase: Map<String, String> = if (googleServicesFile.isFile) {
+        require(!googleServicesFile.canonicalPath.startsWith(rootProject.projectDir.canonicalPath + File.separator)) { "google-services.json — только вне репозитория" }
+        @Suppress("UNCHECKED_CAST")
+        val json = groovy.json.JsonSlurper().parse(googleServicesFile) as Map<String, Any?>
+        val project = json["project_info"] as Map<String, Any?>
+        @Suppress("UNCHECKED_CAST")
+        val client = (json["client"] as List<Map<String, Any?>>).firstOrNull { entry ->
+            ((entry["client_info"] as Map<String, Any?>)["android_client_info"] as Map<String, Any?>)["package_name"] == "ru.urbelyx.staff"
+        }
+        if (client == null) emptyMap() else mapOf(
+            "appId" to (client["client_info"] as Map<String, Any?>)["mobilesdk_app_id"].toString(),
+            "apiKey" to ((client["api_key"] as List<Map<String, Any?>>).first()["current_key"]).toString(),
+            "projectId" to project["project_id"].toString(),
+            "senderId" to project["project_number"].toString(),
+        )
+    } else emptyMap()
+    fun pushField(key: String): String {
+        val text = firebase[key].orEmpty()
+        require(Regex("^[A-Za-z0-9:._-]*$").matches(text)) { "google-services.json: недопустимый знак" }
+        return "\"$text\""
+    }
+    defaultConfig {
+        buildConfigField("String", "PUSH_FIREBASE_APP_ID", pushField("appId"))
+        buildConfigField("String", "PUSH_FIREBASE_API_KEY", pushField("apiKey"))
+        buildConfigField("String", "PUSH_FIREBASE_PROJECT_ID", pushField("projectId"))
+        buildConfigField("String", "PUSH_FIREBASE_SENDER_ID", pushField("senderId"))
+    }
+
     signingConfigs {
         create("release") {
             val keystorePath = System.getenv("ANDROID_RELEASE_KEYSTORE_PATH").orEmpty()
@@ -71,6 +103,7 @@ dependencies {
     implementation(project(":core:network"))
     implementation(project(":core:design"))
     implementation(project(":feature:tasks"))
+    implementation(project(":core:push"))
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("androidx.compose.ui:ui")

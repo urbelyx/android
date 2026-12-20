@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Urbelyx"
-include(":app", ":core:model", ":core:network", ":core:design", ":feature:tasks")
+include(":app", ":core:model", ":core:network", ":core:design", ":core:push", ":feature:tasks")
