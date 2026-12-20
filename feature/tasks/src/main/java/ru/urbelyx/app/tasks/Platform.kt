@@ -2,7 +2,9 @@ package ru.urbelyx.app.tasks
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import ru.urbelyx.app.model.House
 import ru.urbelyx.app.model.Me
+import ru.urbelyx.app.model.NewTask
 import ru.urbelyx.app.model.Permission
 import ru.urbelyx.app.model.Person
 import ru.urbelyx.app.model.Service
@@ -47,6 +49,8 @@ class SignedIn(private val api: PlatformApi, val token: String, val me: Me) {
     suspend fun assign(id: String, personId: String) = io { api.assign(token, id, personId) }
     suspend fun cancel(id: String, reason: String) = io { api.cancel(token, id, reason) }
     suspend fun classify(id: String, workTypeId: String) = io { api.classify(token, id, workTypeId) }
+    suspend fun houses(q: String): List<House> = io { api.houses(token, q) }
+    suspend fun create(task: NewTask) = io { api.createTask(token, task) }
     suspend fun changePassword(current: String, next: String) = io { api.changePassword(token, current, next) }
 
     /** Кого можно назначить на задачу: активные сотрудники её службы. */

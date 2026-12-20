@@ -59,3 +59,18 @@ data class Service(val id: String, val title: String)
 data class WorkType(val id: String, val title: String, val serviceId: String?, val notification: Boolean)
 
 data class Session(val token: String, val expiresAt: String, val mustChangePassword: Boolean)
+
+/** Дом из справочника (копия учётной системы). [serviceId] — участок, которому идут задачи по дому. */
+data class House(val id: String, val addressText: String, val serviceId: String?)
+
+/** Новая задача вручную (`TaskCreate`). Службу и срок выбирает ядро. */
+data class NewTask(
+    val workTypeId: String,
+    val title: String,
+    val description: String?,
+    val houseId: String?,
+    val addressText: String,
+    val premise: String?,
+    val entrance: String?,
+    val applicantPhone: String?,
+)
