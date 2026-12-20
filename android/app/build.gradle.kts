@@ -100,7 +100,8 @@ android {
         }
     }
 
-    sourceSets.getByName("main").assets.srcDir(writeBuildCommit)
+    // Папка с build-commit.txt; сам шаг запускается до сборки (ниже, preBuild) — одной srcDir его не запустить.
+    sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/build-commit"))
 
     buildFeatures {
         compose = true
@@ -136,3 +137,5 @@ dependencies {
     androidTestImplementation("androidx.work:work-runtime-ktx:2.10.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+tasks.named("preBuild") { dependsOn(writeBuildCommit) }
