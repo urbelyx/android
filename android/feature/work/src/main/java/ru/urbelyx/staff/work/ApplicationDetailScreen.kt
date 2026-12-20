@@ -78,8 +78,10 @@ fun DetailScreen(
     accessRevoked: Boolean = false,
     onDraftChanged: (String, String) -> Unit,
     onPhotosSelected: (Long, List<Uri>) -> Unit,
-    createCameraCaptureUri: () -> Uri?,
+    createCameraCaptureUri: (Long) -> Uri?,
     cleanupCameraCapture: (Uri) -> Unit,
+    /** Снимок, который камера записала для этой заявки и который ещё не прикреплён (в том числе после выгрузки приложения). */
+    takePendingCameraCapture: (Long) -> Uri? = { null },
 ) {
     val task = details.application
     val context = LocalContext.current
@@ -103,13 +105,19 @@ fun DetailScreen(
         selectedPhotos = it.take(8)
         onPhotosSelected(task.id, selectedPhotos)
     }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { captured ->
-        val uri = cameraCaptureUri
+    val attachCameraCapture = { uri: Uri ->
+        selectedPhotos = (selectedPhotos + uri).take(8)
+        onPhotosSelected(task.id, listOf(uri))
+    }
+    // Ответ камеры: снимок забирается по записке, а не по флагу камеры (некоторые камеры возвращают «нет», хотя файл записан).
+    // Пустой файл записка удаляет сама. Если ответ пришёл, а записку уже забрали при открытии экрана, — снимок уже прикреплён.
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { _ ->
         cameraCaptureUri = null
-        if (captured && uri != null) {
-            selectedPhotos = (selectedPhotos + uri).take(8)
-            onPhotosSelected(task.id, listOf(uri))
-        } else if (uri != null) cleanupCameraCapture(uri)
+        takePendingCameraCapture(task.id)?.let(attachCameraCapture)
+    }
+    // Android выгрузил приложение, пока была открыта камера: экран заявки открылся заново — забрать снимок, если он есть.
+    LaunchedEffect(task.id) {
+        takePendingCameraCapture(task.id)?.let { cameraCaptureUri = null; attachCameraCapture(it) }
     }
     val p = staffPalette
     val canReport = task.status in setOf("new", "in_progress", "needs_clarification") && task.completionReportState != "awaiting_review"
@@ -206,7 +214,7 @@ fun DetailScreen(
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SecondaryButton(stringResource(R.string.staff_take_photo), onClick = {
-                    val uri = createCameraCaptureUri()
+                    val uri = createCameraCaptureUri(task.id)
                     if (uri == null) {
                         android.widget.Toast.makeText(context, context.getString(R.string.staff_camera_unavailable), android.widget.Toast.LENGTH_LONG).show()
                     } else {

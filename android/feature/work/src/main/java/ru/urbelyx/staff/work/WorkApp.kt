@@ -123,8 +123,9 @@ fun WorkApp(
     appVersionName: String = "—",
     readUri: (Uri) -> ByteArray?,
     mimeType: (Uri) -> String?,
-    createCameraCaptureUri: () -> Uri?,
+    createCameraCaptureUri: (Long) -> Uri?,
     cleanupCameraCapture: (Uri) -> Unit,
+    takePendingCameraCapture: (Long) -> Uri? = { null },
     localLockEnabled: Boolean,
     onChangeLocalLock: (Boolean) -> Unit,
     prototypeEnabled: Boolean = false,
@@ -1308,6 +1309,7 @@ fun WorkApp(
                         },
                         createCameraCaptureUri = createCameraCaptureUri,
                         cleanupCameraCapture = cleanupCameraCapture,
+                        takePendingCameraCapture = takePendingCameraCapture,
                     )
                     else -> when (area) {
                         StaffArea.HOME, StaffArea.WORK -> WorkerTasksScreen(
