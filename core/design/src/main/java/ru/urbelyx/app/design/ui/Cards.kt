@@ -83,6 +83,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -104,6 +106,10 @@ data class Req(
     val overdue: Boolean = false, val assignee: String? = null, val urgent: Boolean = false, val unsent: Boolean = false,
     /** Срок истекает сегодня: оранжевая полоса и срок, блок поднимается вверх списка. */
     val dueSoon: Boolean = false,
+    /** Служба (участок ЖЭУ, Аварийная…) и вид работ одной строкой. */
+    val service: String? = null,
+    /** Что нужно уточнить человеку (нет дежурного, тема не распознана, дом не в списке участков). */
+    val attention: String? = null,
 )
 
 private val ICON_SLOT = 22.dp
@@ -132,7 +138,15 @@ fun RequestCard(r: Req, modifier: Modifier = Modifier, assigneeTag: String? = nu
                     if (r.unsent) CardTag(Icons.Outlined.CloudOff, "Не отправлено", p.warning)
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            if (r.attention != null) {
+                Spacer(Modifier.height(6.dp))
+                CardTag(Icons.Outlined.Info, r.attention, p.warning)
+            }
+            if (r.service != null) {
+                Spacer(Modifier.height(8.dp))
+                CardLine(Icons.Outlined.Build, r.service, p.ink.copy(alpha = .85f), textModifier = Modifier.testTag("request_service"))
+            }
+            Spacer(Modifier.height(if (r.service != null) 4.dp else 8.dp))
             CardLine(Icons.Outlined.Place, r.address, p.ink.copy(alpha = .85f))
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -61,7 +61,8 @@ fun TaskDetailScreen(session: SignedIn, taskId: String, onChanged: () -> Unit, o
                         e is ApiError && e.signedOut -> onSignedOut()
                         // Кто-то успел изменить задачу: показываем свежую, решать человеку заново.
                         e is ApiError && e.staleVersion -> { sheet = null; error = "Задачу уже изменили. Ниже — как она выглядит сейчас."; reload(); onChanged() }
-                        else -> error = e.message
+                        // Лист закрываем, иначе сообщение (например, «нет связи») окажется под ним.
+                        else -> { sheet = null; error = e.message }
                     }
                 }
             busy = false
@@ -123,13 +124,14 @@ private fun TaskFacts(task: Task) {
         InfoField("Задача №${task.number}", task.title)
         InfoField("Адрес", task.address.line())
         task.description?.let { InfoField("Подробности", it) }
-        InfoField("Вид работ", task.workTypeTitle ?: "Не указан")
-        InfoField("Служба", task.serviceName ?: "—")
+        InfoField("Служба (участок)", task.serviceName ?: "—")
+        InfoField("Вид работ", task.workTypeTitle ?: "Не указан", if (task.workTypeTitle == null) p.warning else null)
+        Format.hint(task)?.let { InfoField("Уточнение", it) }
         InfoField("Исполнитель", task.assigneeName ?: "Не назначен")
         InfoField("Срок", Format.time(task.dueAt), if (Format.overdue(task)) p.danger else null)
     }
     if (task.needsAttention || task.escalationLevel > 0) Panel {
-        if (task.needsAttention) InfoField("Внимание", Format.attention(task.attentionReason), p.warning)
+        if (task.needsAttention) InfoField("Нужно уточнить", Format.attention(task.attentionReason), p.warning)
         Format.escalation(task.escalationLevel)?.let { InfoField("Подъём", it, p.danger) }
     }
     Panel {

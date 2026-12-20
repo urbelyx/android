@@ -137,7 +137,7 @@ private fun SearchField(value: String, onChange: (String) -> Unit, onSearch: () 
 }
 
 internal fun card(task: Task, showAssignee: Boolean) = Req(
-    number = "№${task.number}" + (task.workTypeTitle?.let { " · $it" } ?: ""),
+    number = "№${task.number}",
     topic = task.title,
     address = task.address.line(),
     due = Format.due(task),
@@ -147,4 +147,7 @@ internal fun card(task: Task, showAssignee: Boolean) = Req(
     assignee = if (showAssignee) task.assigneeName ?: "Не назначен" else null,
     urgent = task.emergencyGroup != null,
     dueSoon = Format.dueSoon(task),
+    // Заголовок от ядра уже «вид работ: уточнение»; здесь — откуда заявка (участок ЖЭУ, Аварийная…).
+    service = listOfNotNull(task.serviceName, if (task.workTypeTitle == null) "вид работ не указан" else null).joinToString(" · ").ifEmpty { null },
+    attention = if (task.needsAttention) Format.attention(task.attentionReason) else null,
 )
