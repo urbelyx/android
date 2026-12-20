@@ -103,7 +103,8 @@ fun MainShell(controller: AppController, session: SignedIn, version: String) {
                 if (!profile && section != Section.PEOPLE) IconButton(onClick = { refreshKey++ }, Modifier.testTag("refresh")) { Icon(Icons.Filled.Refresh, "Обновить") }
             }
             when {
-                profile -> ProfileScreen(session, version, controller::askPasswordChange, controller::askPinChange, controller::logout)
+                profile -> ProfileScreen(session, version, controller::askPasswordChange, controller::askPinChange,
+                    controller::askSecondFactorSetup, controller::logout)
                 section == Section.MY_TASKS -> saved.SaveableStateProvider("my_tasks") {
                     TaskListScreen(session, mine = true, refreshKey, { openTaskId = it.id }, controller::signedOut)
                 }

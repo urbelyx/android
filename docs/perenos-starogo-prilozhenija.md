@@ -51,3 +51,10 @@
 - `LiveSignInTest` проверяет на эмуляторе: вход, смену временного пароля, ПИН, главный экран и карточку с историей. Задачи только читает. Запуск: `./gradlew :app:connectedDebugAndroidTest -PserverUrl=… -Pandroid.testInstrumentationRunnerArguments.login=… -Pandroid.testInstrumentationRunnerArguments.password=… -Pandroid.testInstrumentationRunnerArguments.newPassword=…`.
 - Вместо пароля обе проверки принимают готовый ключ сессии: параметр `token` для экрана, `LIVE_CHIEF_TOKEN` и `LIVE_WORKER_TOKEN` для цепочки. Ключ выдаёт ядро серверной командой для проверочных учёток, поэтому пароль вводить не нужно.
 - `LiveChainTest` проверяет без экрана, теми же запросами, что шлёт приложение. Начальник и работник одной службы проводят две свои задачи «ТЕСТ приложения» через все шаги: назначить, начать, выполнить, вернуть, подтвердить. Ещё проверяются повтор с тем же ключом, ответ «уже изменили» и закрытие без выезда. Незакрытые задачи в конце отменяются. Переменные окружения: `URBELYX_LIVE_URL`, `LIVE_CHIEF_LOGIN/PASSWORD`, `LIVE_WORKER_LOGIN/PASSWORD`. Запуск: `./gradlew :core:network:testDebugUnitTest --tests '*LiveChainTest'`.
+
+## Договор 0.14.0: второй шаг входа
+
+- Вход: на 401 `second_factor_required` — экран «Код из приложения» (6 цифр), повтор входа с `code`; 401 `invalid_code` — «Код не подходит». Логин и пароль до ввода кода держатся только в памяти.
+- Подключение: `mustSetUpSecondFactor` во входе, 403 `second_factor_setup_required` или `GET /auth/second-factor` (обязателен и не подключён) → экран «Второй шаг входа»: кнопка «Открыть в приложении-аутентификаторе» (адрес otpauth://), ключ вручную с «Скопировать ключ» (с пометкой «секрет» для буфера Android 13+), затем код → `confirm`. Из профиля — по желанию.
+- Сотрудники (право people.manage): «Сбросить код» → `DELETE /people/{id}/second-factor`, с повторным нажатием для подтверждения.
+- ПИН не меняется: он открывает сохранённый ключ входа, второй шаг нужен только при входе по паролю.

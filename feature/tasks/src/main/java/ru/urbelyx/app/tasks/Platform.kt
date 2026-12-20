@@ -33,6 +33,8 @@ import ru.urbelyx.app.network.task
 import ru.urbelyx.app.network.tasks
 import ru.urbelyx.app.network.transfer
 import ru.urbelyx.app.network.workload
+import ru.urbelyx.app.network.resetSecondFactor
+import ru.urbelyx.app.network.secondFactor
 
 /** Список и сколько всего по отбору (ядро считает само). */
 data class TaskList(val items: List<Task>, val total: Int)
@@ -95,6 +97,12 @@ class SignedIn(private val api: PlatformApi, val token: String, val me: Me) {
     suspend fun create(task: NewTask) = io { api.createTask(token, task) }
     suspend fun changePassword(current: String, next: String) = io { api.changePassword(token, current, next) }
     suspend fun logout() = io { runCatching { api.logout(token) } }
+
+    /** Второй шаг входа: подключён ли и обязателен ли. Старое ядро без него — null. */
+    suspend fun secondFactorState() = io { runCatching { api.secondFactor(token) }.getOrNull() }
+
+    /** Сбросить второй шаг сотрудника (потерял телефон). Право people.manage. */
+    suspend fun resetSecondFactor(personId: String) = io { api.resetSecondFactor(token, personId) }
 
     fun serviceTitle(id: String?): String = id?.let { services[it]?.title } ?: "—"
     fun workTypeTitle(id: String?): String = id?.let { workTypes[it]?.title } ?: "Не указан"

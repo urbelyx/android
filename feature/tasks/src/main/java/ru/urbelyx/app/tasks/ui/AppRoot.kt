@@ -70,6 +70,8 @@ private fun StageScreen(controller: AppController, stage: Stage) {
         Stage.PinSetup -> PinSetupScreen(controller::setPin, onLater = if (controller.pinIsSet) controller::cancelPinChange else null)
         is Stage.Locked -> PinUnlockScreen(stage.wrongLeft, controller::unlock, controller::logout)
         is Stage.UpdateRequired -> UpdateScreen(stage.update)
+        Stage.SecondFactorCode -> SecondFactorCodeScreen(controller)
+        is Stage.SecondFactorSetup -> SecondFactorSetupScreen(controller, stage.required)
         Stage.Main -> Unit
     }
 }

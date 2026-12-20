@@ -32,7 +32,17 @@ import ru.urbelyx.app.design.ui.Panel
 import ru.urbelyx.app.design.ui.PrimaryButton
 import ru.urbelyx.app.design.ui.SecondaryButton
 import ru.urbelyx.app.design.ui.staffPalette
+import ru.urbelyx.app.model.Permission
 import ru.urbelyx.app.model.RoleTitles
+import ru.urbelyx.app.model.SecondFactorState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import ru.urbelyx.app.network.ApiError
 import ru.urbelyx.app.tasks.SignedIn
 
 /** Сотрудники, видимые по правам (`GET /people`): имя, роли, службы; телефон — звонок. */
@@ -41,6 +51,7 @@ fun PeopleScreen(session: SignedIn) {
     val p = staffPalette
     val context = LocalContext.current
     val people = session.people.values.filter { it.active }.sortedBy { it.name }
+    val manage = session.me.can(Permission.PEOPLE_MANAGE)
     if (people.isEmpty()) { Column(Modifier.padding(16.dp)) { EmptyState("Сотрудников нет") }; return }
     LazyColumn(Modifier.fillMaxSize().testTag("people_list"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(people, key = { it.id }) { person ->
@@ -54,6 +65,7 @@ fun PeopleScreen(session: SignedIn) {
                         val services = person.serviceIds.map { session.serviceTitle(it) }.filter { it != "—" }
                         if (services.isNotEmpty()) Text(services.joinToString(", "), color = p.muted, fontSize = 13.sp)
                     }
+                    if (manage) ResetSecondFactor(session, person.id)
                     person.phone?.let { phone ->
                         Text("Позвонить", Modifier.clickable {
                             context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + phone.filter { it.isDigit() || it == '+' })))
@@ -67,15 +79,38 @@ fun PeopleScreen(session: SignedIn) {
 
 /** Профиль: кто вошёл, смена пароля и ПИН, выход, версия. */
 @Composable
-fun ProfileScreen(session: SignedIn, version: String, onChangePassword: () -> Unit, onChangePin: () -> Unit, onLogout: () -> Unit) {
+fun ProfileScreen(session: SignedIn, version: String, onChangePassword: () -> Unit, onChangePin: () -> Unit,
+                  onSecondFactor: () -> Unit, onLogout: () -> Unit) {
+    var factor by remember { mutableStateOf<SecondFactorState?>(null) }
+    LaunchedEffect(session) { factor = session.secondFactorState() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Panel {
             InfoField("Сотрудник", session.me.name)
             InfoField("Роль", RoleTitles.line(session.me.roles))
+            factor?.let { InfoField("Второй шаг входа", if (it.enabled) "Подключён" else "Не подключён") }
             InfoField("Версия приложения", version)
         }
+        if (factor?.enabled == false) SecondaryButton("Подключить второй шаг входа", onClick = onSecondFactor, modifier = Modifier.testTag("profile_second_factor"))
         SecondaryButton("Сменить пароль", onClick = onChangePassword, modifier = Modifier.testTag("profile_password"))
         SecondaryButton("Сменить ПИН-код", onClick = onChangePin, modifier = Modifier.testTag("profile_pin"))
         PrimaryButton("Выйти", onClick = onLogout, modifier = Modifier.testTag("profile_logout"))
     }
+}
+
+/**
+ * Сброс второго шага сотруднику, потерявшему телефон: первое нажатие спрашивает «Точно?», второе сбрасывает.
+ * При следующем входе сотрудник подключит его заново, если для роли он обязателен.
+ */
+@Composable
+private fun ResetSecondFactor(session: SignedIn, personId: String) {
+    val p = staffPalette
+    val scope = rememberCoroutineScope()
+    var state by remember { mutableStateOf(0) } // 0 — кнопка, 1 — «точно?», 2 — сброшено
+    var failure by remember { mutableStateOf<String?>(null) }
+    val label = failure ?: when (state) { 0 -> "Сбросить код"; 1 -> "Точно сбросить?"; else -> "Сброшен" }
+    Text(label, Modifier.clickable(enabled = state < 2) {
+        if (state == 0) { state = 1; failure = null } else scope.launch {
+            failure = try { session.resetSecondFactor(personId); state = 2; null } catch (e: ApiError) { state = 0; e.message }
+        }
+    }.padding(8.dp).testTag("reset_second_factor_$personId"), color = if (state == 1) p.danger else p.muted, fontSize = 13.sp)
 }

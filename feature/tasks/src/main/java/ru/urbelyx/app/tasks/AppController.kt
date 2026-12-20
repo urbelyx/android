@@ -13,6 +13,10 @@ import ru.urbelyx.app.network.PinLock
 import ru.urbelyx.app.network.PinResult
 import ru.urbelyx.app.network.PlatformApi
 import ru.urbelyx.app.network.SessionVault
+import ru.urbelyx.app.network.confirmSecondFactor
+import ru.urbelyx.app.network.secondFactor
+import ru.urbelyx.app.network.startSecondFactorSetup
+import ru.urbelyx.app.model.SecondFactorSetup as Setup
 
 /** Где сейчас приложение: от входа до рабочих экранов. */
 sealed interface Stage {
@@ -21,6 +25,10 @@ sealed interface Stage {
     data object SignedOut : Stage
     data class ChangePassword(val required: Boolean) : Stage
     data object PinSetup : Stage
+    /** Вход по паролю принят, нужен код из приложения-аутентификатора. */
+    data object SecondFactorCode : Stage
+    /** Подключение второго шага: обязательно для роли ([required]) или по желанию из профиля. */
+    data class SecondFactorSetup(val required: Boolean) : Stage
     data class Locked(val wrongLeft: Int? = null) : Stage
     data object Main : Stage
     /** Ядро больше не обслуживает эту сборку (426) — только скачать новую. */
@@ -69,10 +77,72 @@ class AppController(
         }
     }
 
+    /** Логин и пароль ждут кода второго шага — только в памяти, до ввода кода или отмены. */
+    private var pending: Pair<String, String>? = null
+    /** Секрет подключения второго шага — только в памяти, пока открыт экран подключения. */
+    var setup by mutableStateOf<Setup?>(null); private set
+    private var setupNeeded = false
+
     fun login(login: String, password: String) = work {
-        val s = io { api.login(login, password) }
+        val s = try {
+            io { api.login(login, password) }
+        } catch (e: ApiError) {
+            if (!e.secondFactorRequired) throw e
+            pending = login to password
+            stage = Stage.SecondFactorCode
+            return@work
+        }
+        signedIn(s)
+    }
+
+    /** Код из приложения-аутентификатора для входа. Неверный — «Код не подходит», остаёмся на этом экране. */
+    fun loginWithCode(code: String) = work {
+        val (login, password) = pending ?: return@work signOut()
+        val s = try {
+            io { api.login(login, password, code) }
+        } catch (e: ApiError) {
+            if (e.invalidCode || e.secondFactorRequired) { error = "Код не подходит. Введите новый код из приложения."; return@work }
+            throw e
+        }
+        pending = null
+        signedIn(s)
+    }
+
+    fun cancelCode() { pending = null; signOut() }
+
+    private suspend fun signedIn(s: ru.urbelyx.app.model.Session) {
         vault.write(s.token)
+        setupNeeded = s.mustSetUpSecondFactor
         if (s.mustChangePassword) stage = Stage.ChangePassword(required = true) else openSession(s.token)
+    }
+
+    /** Экран подключения второго шага: получить новый секрет. Уже подключён (409) — просто дальше. */
+    fun startSetup() = work {
+        val token = vault.read() ?: return@work signOut()
+        setup = try { io { api.startSecondFactorSetup(token) } } catch (e: ApiError) {
+            if (e.conflict) { finishSetup(); return@work }
+            throw e
+        }
+    }
+
+    fun confirmSetup(code: String) = work {
+        val token = vault.read() ?: return@work signOut()
+        try { io { api.confirmSecondFactor(token, code) } } catch (e: ApiError) {
+            if (e.invalidCode) { error = "Код не подходит. Проверьте время на телефоне и введите новый код."; return@work }
+            throw e
+        }
+        finishSetup()
+    }
+
+    /** Подключить второй шаг по желанию — из профиля. */
+    fun askSecondFactorSetup() { error = null; setup = null; stage = Stage.SecondFactorSetup(required = false) }
+
+    fun cancelSetup() { setup = null; if (session != null) stage = Stage.Main else logout() }
+
+    private suspend fun finishSetup() {
+        setup = null; setupNeeded = false
+        val token = vault.read() ?: return signOut()
+        if (session == null) openSession(token) else stage = if (pin.isSet) Stage.Main else Stage.PinSetup
     }
 
     fun changePassword(current: String, next: String) = work {
@@ -121,6 +191,9 @@ class AppController(
 
     private suspend fun openSession(token: String) {
         val me = io { api.me(token) }
+        // Второй шаг обязателен для роли, а не подключён: до подключения ядро не пускает к работе.
+        val mustSetUp = setupNeeded || runCatching { io { api.secondFactor(token) } }.getOrNull()?.let { it.required && !it.enabled } == true
+        if (mustSetUp) { setup = null; stage = Stage.SecondFactorSetup(required = true); return }
         val signedIn = SignedIn(api, token, me)
         runCatching { signedIn.loadReference() }
         session = signedIn
@@ -135,7 +208,8 @@ class AppController(
     }
 
     private fun signOut() {
-        vault.clear(); pin.clear(); session = null; error = null; stage = Stage.SignedOut
+        vault.clear(); pin.clear(); session = null; error = null; pending = null; setup = null; setupNeeded = false
+        stage = Stage.SignedOut
     }
 
     private fun work(block: suspend () -> Unit) {
@@ -146,6 +220,7 @@ class AppController(
             } catch (e: ApiError) {
                 when {
                     e.updateRequired -> stage = Stage.UpdateRequired(e.update)
+                    e.secondFactorSetupRequired -> { setup = null; stage = Stage.SecondFactorSetup(required = true) }
                     e.signedOut && stage != Stage.SignedOut -> signOut()
                     stage == Stage.Loading || stage is Stage.Locked -> stage = Stage.Problem(e.message)
                     else -> error = e.message

@@ -14,7 +14,7 @@ import java.net.URLEncoder
 import java.util.UUID
 
 /**
- * Клиент договора платформы (`urbelyx/api` 0.10.1). Только переводит запросы и ответы — своих правил нет.
+ * Клиент договора платформы (`urbelyx/api` 0.14.0). Только переводит запросы и ответы — своих правил нет.
  * Все вызовы блокирующие: звать из фонового потока. Запросы задач — в TaskApi.kt.
  */
 class PlatformApi(
@@ -28,8 +28,12 @@ class PlatformApi(
 
     // ---------- вход ----------
 
-    fun login(login: String, password: String): Session =
-        call("POST", "/auth/login", null, JSONObject().put("login", login).put("password", password).put("client", "android")).toSession()
+    /** [code] — шесть цифр из приложения-аутентификатора, если ядро ответило `second_factor_required`. */
+    fun login(login: String, password: String, code: String? = null): Session {
+        val body = JSONObject().put("login", login).put("password", password).put("client", "android")
+        if (code != null) body.put("code", code)
+        return call("POST", "/auth/login", null, body).toSession()
+    }
 
     fun logout(token: String) { call("POST", "/auth/logout", token) }
 
