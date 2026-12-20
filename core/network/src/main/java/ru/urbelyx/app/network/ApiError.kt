@@ -15,6 +15,9 @@ class ApiError(val status: Int, val code: String, override val message: String, 
 
     val offline: Boolean get() = status == 0
 
+    /** Задачу уже изменили после того, как её открыли: нужно обновить карточку. */
+    val staleVersion: Boolean get() = code == "stale_version"
+
     companion object {
         fun from(status: Int, body: String): ApiError {
             val json = runCatching { JSONObject(body) }.getOrNull()

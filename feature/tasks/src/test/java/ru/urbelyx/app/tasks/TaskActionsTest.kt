@@ -16,12 +16,16 @@ class TaskActionsTest {
     private fun me(vararg grants: Pair<String, Scope>) = Me("u-1", "o-1", "Тест", emptyList(), grants.map { Grant(it.first, it.second) })
 
     private val worker = me("tasks.view" to Scope.OWN, "tasks.complete" to Scope.OWN, "services.view" to Scope.SERVICE)
-    private val dispatcher = me("tasks.view" to Scope.ORG, "tasks.create" to Scope.ORG, "tasks.assign" to Scope.ORG, "tasks.cancel" to Scope.ORG, "people.view" to Scope.ORG)
+    private val dispatcher = me("tasks.view" to Scope.ORG, "tasks.create" to Scope.ORG, "tasks.assign" to Scope.ORG, "tasks.resolve" to Scope.ORG,
+        "tasks.cancel" to Scope.ORG, "people.view" to Scope.ORG)
     private val director = me("tasks.view" to Scope.ORG, "tasks.confirm" to Scope.ORG, "tasks.cancel" to Scope.ORG, "people.view" to Scope.ORG)
 
     private fun task(status: TaskStatus, assignee: String? = "u-1", workType: String? = "w-1", due: String = "2026-12-20T10:00:00Z") = Task(
-        "t-1", workType, "Течь", null, TaskAddress(null, "ул. Учебная, 1", null, null), null, "s-1", status, "call", assignee,
-        false, null, 0, null, due, due, null, null, null, due, null,
+        id = "t-1", number = 1, version = 3, workTypeTitle = null, serviceName = null, assigneeName = null, workTypeId = workType,
+        title = "Течь", description = null, address = TaskAddress(null, "ул. Учебная, 1", null, null), applicantPhone = null,
+        serviceId = "s-1", status = status, sourceKind = "call", assigneeId = assignee, needsAttention = false, attentionReason = null,
+        escalationLevel = 0, startedAt = null, dueAt = due, receivedAt = due, emergencyGroup = null, externalState = null,
+        resultNote = null, resolution = null, cancelReason = null, returnReason = null, transferReason = null, createdAt = due, closedAt = null,
     )
 
     @Test fun workerStartsAndCompletesOnlyOwn() {
@@ -31,13 +35,21 @@ class TaskActionsTest {
         assertTrue(TaskActions.of(worker, task(TaskStatus.DONE)).isEmpty())
     }
 
+    @Test fun workerTakesFreeTaskOnly() {
+        assertEquals(listOf(TaskAction.TAKE), TaskActions.of(worker, task(TaskStatus.NEW, assignee = null)))
+        assertTrue(TaskActions.of(worker, task(TaskStatus.NEW, assignee = "u-2")).isEmpty())
+    }
+
     @Test fun dispatcherAssignsClassifiesCancels() {
-        assertEquals(listOf(TaskAction.ASSIGN, TaskAction.CLASSIFY, TaskAction.CANCEL), TaskActions.of(dispatcher, task(TaskStatus.NEW, null, null)))
+        assertEquals(listOf(TaskAction.ASSIGN, TaskAction.CLASSIFY, TaskAction.RESOLVE, TaskAction.TRANSFER, TaskAction.CANCEL),
+            TaskActions.of(dispatcher, task(TaskStatus.NEW, null, null)))
+        // В работе закрыть без выезда уже нельзя — так в ядре.
+        assertEquals(listOf(TaskAction.ASSIGN, TaskAction.TRANSFER, TaskAction.CANCEL), TaskActions.of(dispatcher, task(TaskStatus.IN_PROGRESS, "u-2")))
         assertTrue(TaskActions.of(dispatcher, task(TaskStatus.CLOSED)).isEmpty())
     }
 
     @Test fun directorConfirmsDoneButDoesNotCreateOrAssign() {
-        assertEquals(listOf(TaskAction.CONFIRM), TaskActions.of(director, task(TaskStatus.DONE)))
+        assertEquals(listOf(TaskAction.CONFIRM, TaskAction.RETURN), TaskActions.of(director, task(TaskStatus.DONE)))
         assertEquals(listOf(TaskAction.CANCEL), TaskActions.of(director, task(TaskStatus.NEW, null)))
     }
 
@@ -51,6 +63,18 @@ class TaskActionsTest {
         assertTrue(Format.overdue(task(TaskStatus.ASSIGNED), now))
         assertEquals(false, Format.overdue(task(TaskStatus.CLOSED), now))
         assertTrue(Format.dueSoon(task(TaskStatus.NEW, due = "2026-12-20T13:00:00Z"), now))
+    }
+}
+
+class FormatTest {
+    private fun event(action: String, level: Int? = null, service: String? = null) =
+        ru.urbelyx.app.model.TaskEvent("2026-12-20T07:00:00Z", action, null, null, null, service, level)
+
+    @Test fun historyInWords() {
+        assertEquals("Поднята к начальнику участка", Format.event(event("escalate", level = 2)))
+        assertEquals("Передана в службу Аварийная", Format.event(event("transfer", service = "Аварийная")))
+        assertEquals("Возвращена на доработку", Format.event(event("return")))
+        assertEquals("Решено по телефону", Format.resolution("solved_by_phone"))
     }
 }
 

@@ -2,6 +2,7 @@ package ru.urbelyx.app.tasks
 
 import ru.urbelyx.app.design.ui.Tone
 import ru.urbelyx.app.model.Task
+import ru.urbelyx.app.model.TaskEvent
 import ru.urbelyx.app.model.TaskStatus
 import java.time.Instant
 import java.time.ZoneId
@@ -55,8 +56,35 @@ object Format {
     fun attention(reason: String?): String = when (reason) {
         "no_one_on_duty" -> "Нет дежурного — назначьте исполнителя"
         "unknown_topic" -> "Тема не распознана — укажите вид работ"
+        "no_area" -> "Дом не в списке участков — передайте в службу"
         null -> "Нужен человек"
         else -> reason
+    }
+
+    /** Как закрыли без выезда. */
+    fun resolution(kind: String?): String? = when (kind) {
+        null -> null
+        "consultation" -> "Консультация"
+        "solved_by_phone" -> "Решено по телефону"
+        else -> kind
+    }
+
+    /** Строка истории: что произошло. */
+    fun event(e: TaskEvent): String = when (e.action) {
+        "created" -> "Создана"
+        "assign" -> "Назначена" + (e.assigneeName?.let { ": $it" } ?: "")
+        "take" -> "Взята себе"
+        "start" -> "Начата работа"
+        "complete" -> "Отмечено выполнение"
+        "confirm" -> "Подтверждена и закрыта"
+        "return" -> "Возвращена на доработку"
+        "resolve" -> "Закрыта без выезда"
+        "cancel" -> "Отменена"
+        "classify" -> "Указан вид работ"
+        "transfer" -> "Передана" + (e.serviceName?.let { " в службу $it" } ?: "")
+        "escalate" -> escalation(e.level ?: 0) ?: "Поднята выше"
+        "emergency" -> "Отмечена как возможная авария"
+        else -> e.action
     }
 
     fun externalState(state: String?): String? = when (state) {

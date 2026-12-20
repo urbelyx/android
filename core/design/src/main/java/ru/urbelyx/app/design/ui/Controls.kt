@@ -141,11 +141,12 @@ fun StaffTextField(
     enabled: Boolean = true, placeholder: String? = null,
     visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
     keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
+    keyboardActions: androidx.compose.foundation.text.KeyboardActions = androidx.compose.foundation.text.KeyboardActions.Default,
 ) {
     androidx.compose.material3.OutlinedTextField(
         value, onValueChange, modifier.fillMaxWidth(), enabled = enabled, label = { Text(label) },
         placeholder = placeholder?.let { { Text(it) } }, singleLine = singleLine, minLines = minLines,
-        visualTransformation = visualTransformation, keyboardOptions = keyboardOptions, shape = RoundedCornerShape(12.dp),
+        visualTransformation = visualTransformation, keyboardOptions = keyboardOptions, keyboardActions = keyboardActions, shape = RoundedCornerShape(12.dp),
         colors = staffFieldColors(),
     )
 }

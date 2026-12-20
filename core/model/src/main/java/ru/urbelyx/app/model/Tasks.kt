@@ -28,6 +28,13 @@ data class TaskAddress(val houseId: String?, val text: String, val premise: Stri
 /** Задача так, как её отдаёт ядро (`Task` в договоре). Время — строки ISO 8601. */
 data class Task(
     val id: String,
+    /** Короткий номер для людей («№1495»). */
+    val number: Int,
+    /** Растёт при каждом изменении; передаётся в действие, чтобы не затереть чужое (409 stale_version). */
+    val version: Int,
+    val workTypeTitle: String?,
+    val serviceName: String?,
+    val assigneeName: String?,
     val workTypeId: String?,
     val title: String,
     val description: String?,
@@ -46,11 +53,15 @@ data class Task(
     val emergencyGroup: String?,
     val externalState: String?,
     val resultNote: String?,
+    val resolution: String?,
+    val cancelReason: String?,
+    val returnReason: String?,
+    val transferReason: String?,
     val createdAt: String,
     val closedAt: String?,
 )
 
-data class TaskPage(val items: List<Task>, val nextCursor: String?)
+data class TaskPage(val items: List<Task>, val nextCursor: String?, val total: Int?)
 
 data class Person(val id: String, val name: String, val phone: String?, val roles: List<String>, val serviceIds: List<String>, val active: Boolean)
 
@@ -80,3 +91,18 @@ data class DutyShift(val id: String, val serviceId: String, val personId: String
 
 /** Черновик оповещения жителям по дому (плановые работы, отключения). Жителям пока не публикуется. */
 data class HouseNotice(val id: String, val addressText: String, val title: String, val text: String?, val receivedAt: String, val untilAt: String?)
+
+/** Счётчики вкладок списка (`GET /tasks/counts`). */
+data class TaskCounts(
+    val open: Int, val needsAttention: Int, val unassigned: Int, val overdue: Int,
+    val inProgress: Int, val awaitingConfirm: Int, val emergency: Int, val mine: Int,
+)
+
+/** Строка истории задачи: кто, что и когда сделал. [actorName] пусто — сделала программа. */
+data class TaskEvent(
+    val at: String, val action: String, val actorName: String?, val toStatus: TaskStatus?,
+    val assigneeName: String?, val serviceName: String?, val level: Int?,
+)
+
+/** Нагрузка сотрудника службы — для выбора, кому назначить. */
+data class Workload(val personId: String, val name: String, val onDuty: Boolean, val open: Int, val inProgress: Int)

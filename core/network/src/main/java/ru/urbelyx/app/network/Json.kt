@@ -7,15 +7,19 @@ import ru.urbelyx.app.model.Grant
 import ru.urbelyx.app.model.HouseNotice
 import ru.urbelyx.app.model.House
 import ru.urbelyx.app.model.Me
+import ru.urbelyx.app.model.Membership
 import ru.urbelyx.app.model.Person
 import ru.urbelyx.app.model.Scope
 import ru.urbelyx.app.model.Service
 import ru.urbelyx.app.model.Session
 import ru.urbelyx.app.model.Task
 import ru.urbelyx.app.model.TaskAddress
+import ru.urbelyx.app.model.TaskCounts
+import ru.urbelyx.app.model.TaskEvent
 import ru.urbelyx.app.model.TaskPage
 import ru.urbelyx.app.model.TaskStatus
 import ru.urbelyx.app.model.WorkType
+import ru.urbelyx.app.model.Workload
 
 // Разбор ответов ядра по схемам договора. Поле null в JSON → null в Kotlin (а не строка "null").
 
@@ -35,12 +39,18 @@ internal fun JSONObject.toMe() = Me(
     grants = optJSONArray("grants").objects().mapNotNull { g ->
         Scope.from(g.optString("scope"))?.let { Grant(g.optString("permission"), it) }
     },
+    memberships = optJSONArray("memberships").objects().map { Membership(it.optString("serviceId"), it.optString("serviceName"), it.text("position")) },
 )
 
 internal fun JSONObject.toTask(): Task {
     val address = optJSONObject("address") ?: JSONObject()
     return Task(
         id = getString("id"),
+        number = optInt("number", 0),
+        version = optInt("version", 1),
+        workTypeTitle = text("workTypeTitle"),
+        serviceName = text("serviceName"),
+        assigneeName = text("assigneeName"),
         workTypeId = text("workTypeId"),
         title = optString("title"),
         description = text("description"),
@@ -59,12 +69,31 @@ internal fun JSONObject.toTask(): Task {
         emergencyGroup = text("emergencyGroup"),
         externalState = text("externalState"),
         resultNote = text("resultNote"),
+        resolution = text("resolution"),
+        cancelReason = text("cancelReason"),
+        returnReason = text("returnReason"),
+        transferReason = text("transferReason"),
         createdAt = optString("createdAt"),
         closedAt = text("closedAt"),
     )
 }
 
-internal fun JSONObject.toTaskPage() = TaskPage(optJSONArray("items").objects().map { it.toTask() }, text("nextCursor"))
+internal fun JSONObject.toTaskPage() =
+    TaskPage(optJSONArray("items").objects().map { it.toTask() }, text("nextCursor"), if (has("total") && !isNull("total")) optInt("total") else null)
+
+internal fun JSONObject.toCounts() = TaskCounts(
+    optInt("open"), optInt("needsAttention"), optInt("unassigned"), optInt("overdue"),
+    optInt("inProgress"), optInt("awaitingConfirm"), optInt("emergency"), optInt("mine"),
+)
+
+internal fun JSONObject.toEvent() = TaskEvent(
+    at = optString("at"), action = optString("action"), actorName = text("actorName"),
+    toStatus = text("toStatus")?.let { TaskStatus.from(it) }, assigneeName = text("assigneeName"),
+    serviceName = text("serviceName"), level = if (isNull("level") || !has("level")) null else optInt("level"),
+)
+
+internal fun JSONObject.toWorkload() =
+    Workload(getString("personId"), optString("name"), optBoolean("onDuty", false), optInt("open"), optInt("inProgress"))
 
 internal fun JSONObject.toPerson() = Person(
     id = getString("id"),
