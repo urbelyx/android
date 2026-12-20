@@ -70,7 +70,7 @@ private fun DutyCard(session: SignedIn, service: String, shifts: List<DutyShift>
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(person?.name ?: "Сотрудник", color = p.ink, fontSize = 15.sp)
-                    Text("до ${Format.time(shift.endsAt)}", color = p.muted, fontSize = 13.sp)
+                    Text("до ${Format.time(shift.endsAt)}", color = p.muted, fontSize = 14.sp)
                 }
                 person?.phone?.let { phone ->
                     Text("Позвонить", Modifier.clickable {
@@ -99,14 +99,14 @@ fun NoticesScreen(session: SignedIn, refreshKey: Int, onSignedOut: () -> Unit) {
         list == null -> Column(Modifier.padding(32.dp)) { CircularProgressIndicator(color = p.accent) }
         list.isEmpty() -> Column(Modifier.padding(16.dp)) { EmptyState("Оповещений нет") }
         else -> LazyColumn(Modifier.fillMaxSize().testTag("notice_list"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { Text("Черновики: жителям пока не отправляются.", color = p.muted, fontSize = 13.sp) }
+            item { Text("Черновики: жителям пока не отправляются.", color = p.muted, fontSize = 14.sp) }
             items(list, key = { it.id }) { notice ->
                 Panel {
                     Text(notice.title, Modifier.padding(top = 8.dp), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     Text(notice.addressText, color = p.ink, fontSize = 14.sp)
                     notice.text?.let { Text(it, color = p.muted, fontSize = 14.sp) }
                     val until = notice.untilAt?.let { " · до ${Format.time(it)}" }.orEmpty()
-                    Text("Поступило ${Format.time(notice.receivedAt)}$until", Modifier.padding(bottom = 8.dp), color = p.muted, fontSize = 13.sp)
+                    Text("Поступило ${Format.time(notice.receivedAt)}$until", Modifier.padding(bottom = 8.dp), color = p.muted, fontSize = 14.sp)
                 }
             }
         }

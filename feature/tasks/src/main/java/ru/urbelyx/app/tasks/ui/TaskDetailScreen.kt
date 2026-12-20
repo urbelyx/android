@@ -60,7 +60,7 @@ fun TaskDetailScreen(session: SignedIn, taskId: String, onChanged: () -> Unit, o
                     when {
                         e is ApiError && e.signedOut -> onSignedOut()
                         // Кто-то успел изменить задачу: показываем свежую, решать человеку заново.
-                        e is ApiError && e.staleVersion -> { sheet = null; error = "Задачу уже изменили. Ниже — как она выглядит сейчас."; reload(); onChanged() }
+                        e is ApiError && e.staleVersion -> { sheet = null; error = "Заявку уже изменили. Ниже — как она выглядит сейчас."; reload(); onChanged() }
                         // Лист закрываем, иначе сообщение (например, «нет связи») окажется под ним.
                         else -> { sheet = null; error = e.message }
                     }
@@ -76,7 +76,7 @@ fun TaskDetailScreen(session: SignedIn, taskId: String, onChanged: () -> Unit, o
     val current = task
     if (current == null) {
         Box(Modifier.fillMaxSize().padding(32.dp)) {
-            if (error != null) EmptyState("Не удалось открыть задачу", error) else CircularProgressIndicator(color = staffPalette.accent)
+            if (error != null) EmptyState("Не удалось открыть заявку", error) else CircularProgressIndicator(color = staffPalette.accent)
         }
         return
     }
@@ -103,7 +103,7 @@ fun TaskDetailScreen(session: SignedIn, taskId: String, onChanged: () -> Unit, o
             onDismiss = close) { note -> run { session.complete(current, note) } }
         TaskAction.RETURN -> TextSheet("Вернуть на доработку", "Что не так", "Вернуть исполнителю", required = true, busy = busy,
             onDismiss = close) { reason -> run { session.giveBack(current, reason) } }
-        TaskAction.CANCEL -> TextSheet("Отменить задачу", "Причина: повтор, ошибка и т. п.", "Отменить задачу", required = true, busy = busy,
+        TaskAction.CANCEL -> TextSheet("Отменить заявку", "Причина: повтор, ошибка и т. п.", "Отменить заявку", required = true, busy = busy,
             onDismiss = close) { reason -> run { session.cancel(current, reason) } }
         TaskAction.ASSIGN -> AssignSheet(session, current, busy, onDismiss = close) { personId -> run { session.assign(current, personId) } }
         TaskAction.CLASSIFY -> ClassifySheet(session, busy, onDismiss = close) { workTypeId -> run { session.classify(current, workTypeId) } }
@@ -122,7 +122,7 @@ private fun TaskFacts(task: Task) {
         if (task.emergencyGroup != null) StatusPill("Возможная авария", Tone.OVERDUE)
     }
     Panel {
-        InfoField("Задача №${task.number}", task.title)
+        InfoField("Заявка №${task.number}", task.title)
         InfoField("Адрес", task.address.line())
         task.description?.let { InfoField("Подробности", it) }
         InfoField("Служба (участок)", task.serviceName ?: "—")
@@ -134,7 +134,7 @@ private fun TaskFacts(task: Task) {
     val clarify = Format.needsClarifying(task)
     if (clarify != null || task.escalationLevel > 0) Panel {
         clarify?.let { InfoField("Нужно уточнить", it.removePrefix("Нужно уточнить: "), p.warning) }
-        Format.escalation(task.escalationLevel)?.let { InfoField("Подъём", it, p.danger) }
+        Format.escalation(task.escalationLevel)?.let { InfoField("Передана выше", it, p.danger) }
     }
     Panel {
         InfoField("Откуда", Format.source(task.sourceKind))

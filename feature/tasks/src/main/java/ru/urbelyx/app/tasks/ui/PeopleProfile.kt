@@ -61,9 +61,9 @@ fun PeopleScreen(session: SignedIn) {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(person.name, color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text(RoleTitles.line(person.roles), color = p.muted, fontSize = 13.sp)
+                        Text(RoleTitles.line(person.roles), color = p.muted, fontSize = 14.sp)
                         val services = person.serviceIds.map { session.serviceTitle(it) }.filter { it != "—" }
-                        if (services.isNotEmpty()) Text(services.joinToString(", "), color = p.muted, fontSize = 13.sp)
+                        if (services.isNotEmpty()) Text(services.joinToString(", "), color = p.muted, fontSize = 14.sp)
                     }
                     if (manage) ResetSecondFactor(session, person.id)
                     person.phone?.let { phone ->
@@ -87,10 +87,11 @@ fun ProfileScreen(session: SignedIn, version: String, onChangePassword: () -> Un
         Panel {
             InfoField("Сотрудник", session.me.name)
             InfoField("Роль", RoleTitles.line(session.me.roles))
-            factor?.let { InfoField("Второй шаг входа", if (it.enabled) "Подключён" else "Не подключён") }
+            factor?.takeIf { it.enabled }?.let { InfoField("Вход с кодом из приложения", "Включён") }
             InfoField("Версия приложения", version)
         }
-        if (factor?.enabled == false) SecondaryButton("Подключить второй шаг входа", onClick = onSecondFactor, modifier = Modifier.testTag("profile_second_factor"))
+        // Подключение кода из приложения-аутентификатора по желанию не предлагаем: людям это сложно (владелец 20.12).
+        // Вход защищает доверенный телефон с ПИН; экран кода остаётся только для тех, кому ядро его включило.
         SecondaryButton("Сменить пароль", onClick = onChangePassword, modifier = Modifier.testTag("profile_password"))
         SecondaryButton("Сменить ПИН-код", onClick = onChangePin, modifier = Modifier.testTag("profile_pin"))
         PrimaryButton("Выйти", onClick = onLogout, modifier = Modifier.testTag("profile_logout"))
@@ -112,5 +113,5 @@ private fun ResetSecondFactor(session: SignedIn, personId: String) {
         if (state == 0) { state = 1; failure = null } else scope.launch {
             failure = try { session.resetSecondFactor(personId); state = 2; null } catch (e: ApiError) { state = 0; e.message }
         }
-    }.padding(8.dp).testTag("reset_second_factor_$personId"), color = if (state == 1) p.danger else p.muted, fontSize = 13.sp)
+    }.padding(8.dp).testTag("reset_second_factor_$personId"), color = if (state == 1) p.danger else p.muted, fontSize = 14.sp)
 }

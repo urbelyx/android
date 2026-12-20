@@ -146,7 +146,7 @@ fun AppDrawerSheet(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(name, color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 22.sp)
-                    if (!roleLine.isNullOrBlank()) Text(roleLine, color = p.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
+                    if (!roleLine.isNullOrBlank()) Text(roleLine, color = p.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
                 }
             }
             Box(Modifier.padding(vertical = 12.dp).fillMaxWidth().height(1.dp).background(p.line))
@@ -154,7 +154,7 @@ fun AppDrawerSheet(
                 items.forEachIndexed { index, item -> DrawerRow(item, !profileSelected && index == selected) { onSelect(index) } }
             }
             DrawerRow(profile, profileSelected, onProfile)
-            if (version != null) Text(version, Modifier.padding(start = 12.dp, top = 4.dp), color = p.muted, fontSize = 12.sp, lineHeight = 16.sp)
+            if (version != null) Text(version, Modifier.padding(start = 12.dp, top = 4.dp), color = p.muted, fontSize = 13.sp, lineHeight = 16.sp)
         }
     }
 }

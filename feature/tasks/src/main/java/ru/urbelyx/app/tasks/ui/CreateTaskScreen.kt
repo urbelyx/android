@@ -83,7 +83,7 @@ fun CreateTaskScreen(session: SignedIn, onCreated: (Task) -> Unit, onCancel: () 
                         color = p.ink, fontSize = 15.sp)
                     Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
                 }
-                if (query.trim().length >= 3 && found.isEmpty()) Text("Дом не найден в справочнике — задача уйдёт с адресом текстом.", color = p.muted, fontSize = 13.sp)
+                if (query.trim().length >= 3 && found.isEmpty()) Text("Дом не найден в справочнике — заявка уйдёт с адресом текстом.", color = p.muted, fontSize = 14.sp)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StaffTextField(premise, { premise = it.take(50) }, "Квартира", Modifier.weight(1f))
@@ -99,7 +99,7 @@ fun CreateTaskScreen(session: SignedIn, onCreated: (Task) -> Unit, onCancel: () 
             if (error != null) ErrorText(error!!)
         }
         Column(Modifier.fillMaxWidth().background(p.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            BusyButton("Создать задачу", busy, form.ready, "create_submit") {
+            BusyButton("Создать заявку", busy, form.ready, "create_submit") {
                 busy = true; error = null
                 scope.launch {
                     val task = NewTask(workTypeId!!, title, description, house?.id, form.address, premise, entrance, phone)

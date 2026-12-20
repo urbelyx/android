@@ -116,7 +116,7 @@ fun TopBar(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null
         Spacer(Modifier.width(4.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = onBar, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 22.sp)
-            if (subtitle != null) Text(subtitle, color = onBar.copy(alpha = .78f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
+            if (subtitle != null) Text(subtitle, color = onBar.copy(alpha = .78f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
         }
         Spacer(Modifier.width(8.dp))
         CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides onBar) { trailing() }
@@ -163,7 +163,7 @@ fun SummaryTiles(tiles: List<Tile>) {
             val c = tile.tone?.let { toneColor(it) } ?: p.ink
             Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp)) {
                 Text(tile.value, color = c, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text(tile.label, color = p.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tile.label, color = p.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

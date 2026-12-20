@@ -103,7 +103,7 @@ private val p: StaffPalette @Composable get() = staffPalette
 fun StatusPill(label: String, tone: Tone, modifier: Modifier = Modifier) {
     val c = toneColor(tone)
     Text(label, modifier.clip(CircleShape).background(c.copy(alpha = .13f)).padding(horizontal = 10.dp, vertical = 5.dp),
-        color = c, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        color = c, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
 }
 
 /** Round avatar with the person's initials (surname and first name), as in the assign sheet. */
@@ -203,7 +203,7 @@ fun NetworkChip(offline: Boolean, pending: Int, failed: Int = 0, onClick: (() ->
     val base = (if (onClick != null) Modifier.clip(CircleShape).clickable(onClick = onClick) else Modifier.clip(CircleShape)).then(tag)
     Row(base.background(look.bg).heightIn(min = 30.dp).padding(horizontal = if (look.text == null) 7.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(look.icon, look.text ?: "В сети, всё отправлено", Modifier.size(16.dp), tint = look.fg)
-        if (look.text != null) { Spacer(Modifier.width(5.dp)); Text(look.text, color = look.fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+        if (look.text != null) { Spacer(Modifier.width(5.dp)); Text(look.text, color = look.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
     }
 }
 

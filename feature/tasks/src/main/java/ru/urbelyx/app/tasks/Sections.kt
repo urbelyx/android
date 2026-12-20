@@ -6,8 +6,8 @@ import ru.urbelyx.app.model.Scope
 
 /** Разделы бокового меню. Какие есть — решают только права из `GET /me`, не название должности. */
 enum class Section(val title: String) {
-    MY_TASKS("Мои задачи"),
-    TASKS("Задачи"),
+    MY_TASKS("Мои заявки"),
+    TASKS("Заявки"),
     DUTY("Дежурные сейчас"),
     NOTICES("Оповещения жителям"),
     PEOPLE("Сотрудники"),
