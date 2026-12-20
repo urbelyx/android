@@ -53,3 +53,12 @@ class TaskActionsTest {
         assertTrue(Format.dueSoon(task(TaskStatus.NEW, due = "2026-12-20T13:00:00Z"), now))
     }
 }
+
+class TaskFormTest {
+    @Test fun needsWorkTypeTitleAndAddress() {
+        assertEquals(false, TaskForm(null, "Течь", "ул. Учебная, 1").ready)
+        assertEquals(false, TaskForm("w-1", " ", "ул. Учебная, 1").ready)
+        assertEquals(false, TaskForm("w-1", "Течь", "  ").ready)
+        assertEquals(true, TaskForm("w-1", "Течь", "ул. Учебная, 1").ready)
+    }
+}

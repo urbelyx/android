@@ -3,6 +3,7 @@ package ru.urbelyx.app.network
 import org.json.JSONArray
 import org.json.JSONObject
 import ru.urbelyx.app.model.Grant
+import ru.urbelyx.app.model.House
 import ru.urbelyx.app.model.Me
 import ru.urbelyx.app.model.Person
 import ru.urbelyx.app.model.Scope
@@ -75,3 +76,7 @@ internal fun JSONObject.toPerson() = Person(
 internal fun JSONObject.toService() = Service(getString("id"), optString("title"))
 
 internal fun JSONObject.toWorkType() = WorkType(getString("id"), optString("title"), text("serviceId"), optBoolean("notification", false))
+
+internal class HouseRow(val house: House, val active: Boolean)
+
+internal fun JSONObject.toHouse() = HouseRow(House(getString("id"), optString("addressText"), text("serviceId")), optBoolean("active", true))

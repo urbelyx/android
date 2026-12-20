@@ -88,4 +88,23 @@ class PlatformApiTest {
         val api = PlatformApi("https://core.example", "2.0.0") { _, _, _, _ -> throw java.net.SocketTimeoutException() }
         try { api.me("k"); fail() } catch (e: ApiError) { assertTrue(e.offline) }
     }
+
+    @Test fun createSendsOnlyFilledFields() {
+        api(201, task).createTask("k", ru.urbelyx.app.model.NewTask("w-1", " Течь ", "", "h-1", "ул. Учебная, 1", "5", " ", null))
+        val body = org.json.JSONObject(sent.single().body!!)
+        assertEquals("Течь", body.getString("title"))
+        assertFalse(body.has("description"))
+        assertFalse(body.has("applicantPhone"))
+        val address = body.getJSONObject("address")
+        assertEquals("h-1", address.getString("houseId"))
+        assertEquals("5", address.getString("premise"))
+        assertFalse(address.has("entrance"))
+    }
+
+    @Test fun housesSkipInactive() {
+        val list = api(200, """{"items":[{"id":"h-1","addressText":"ул. Учебная, 1","active":true,"serviceId":null},
+            {"id":"h-2","addressText":"ул. Учебная, 2","active":false}]}""").houses("k", "учебная")
+        assertEquals(listOf("h-1"), list.map { it.id })
+        assertEquals("https://core.example/houses?q=%D1%83%D1%87%D0%B5%D0%B1%D0%BD%D0%B0%D1%8F&limit=20", sent.single().url)
+    }
 }
