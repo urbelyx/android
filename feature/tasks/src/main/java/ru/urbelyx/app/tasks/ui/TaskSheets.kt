@@ -49,7 +49,7 @@ internal fun ActionButtons(actions: List<TaskAction>, busy: Boolean, onAction: (
     Column(Modifier.fillMaxWidth().background(p.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PrimaryButton(actions.first().label, onClick = { onAction(actions.first()) }, enabled = !busy,
             modifier = Modifier.testTag("action_${actions.first().name.lowercase()}"))
-        actions.drop(1).chunked(2).forEach { row ->
+        secondaryRows(actions.drop(1)).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { action ->
                     SecondaryButton(action.label, onClick = { onAction(action) }, enabled = !busy, height = 48.dp,
@@ -59,6 +59,24 @@ internal fun ActionButtons(actions: List<TaskAction>, busy: Boolean, onAction: (
         }
     }
 }
+
+/** По две кнопки в ряд, но длинная подпись («Закрыть без выезда») — на всю ширину, чтобы не обрезалась. */
+internal fun secondaryRows(actions: List<TaskAction>): List<List<TaskAction>> {
+    val rows = mutableListOf<List<TaskAction>>()
+    var pending: TaskAction? = null
+    for (action in actions) {
+        val wide = action.label.length > SHORT_LABEL
+        when {
+            wide -> rows += listOf(action)
+            pending == null -> { pending = action; continue }
+            else -> { rows += listOf(pending, action); pending = null }
+        }
+    }
+    pending?.let { rows += listOf(it) }
+    return rows
+}
+
+private const val SHORT_LABEL = 14
 
 /** Шторка с полем текста: отчёт о выполнении или причина отмены. */
 @Composable

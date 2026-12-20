@@ -53,6 +53,11 @@ class TaskActionsTest {
         assertEquals(listOf(TaskAction.CANCEL), TaskActions.of(director, task(TaskStatus.NEW, null)))
     }
 
+    @Test fun longButtonLabelsGetTheirOwnRow() {
+        val rows = ru.urbelyx.app.tasks.ui.secondaryRows(listOf(TaskAction.ASSIGN, TaskAction.RESOLVE, TaskAction.TRANSFER, TaskAction.CANCEL))
+        assertEquals(listOf(listOf(TaskAction.RESOLVE), listOf(TaskAction.TRANSFER), listOf(TaskAction.ASSIGN, TaskAction.CANCEL)), rows)
+    }
+
     @Test fun sectionsFollowRights() {
         assertEquals(listOf(Section.MY_TASKS, Section.DUTY), Sections.of(worker))
         assertEquals(listOf(Section.TASKS, Section.NOTICES, Section.PEOPLE), Sections.of(dispatcher))
