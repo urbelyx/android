@@ -52,6 +52,8 @@ fun PeopleScreen(session: SignedIn) {
     val context = LocalContext.current
     val people = session.people.values.filter { it.active }.sortedBy { it.name }
     val manage = session.me.can(Permission.PEOPLE_MANAGE)
+    var codeFor by remember { mutableStateOf<Pair<String, String>?>(null) }
+    codeFor?.let { (id, name) -> LoginCodeDialog(session, id, name, onDismiss = { codeFor = null }) }
     if (people.isEmpty()) { Column(Modifier.padding(16.dp)) { EmptyState("Сотрудников нет") }; return }
     LazyColumn(Modifier.fillMaxSize().testTag("people_list"), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(people, key = { it.id }) { person ->
@@ -65,7 +67,11 @@ fun PeopleScreen(session: SignedIn) {
                         val services = person.serviceIds.map { session.serviceTitle(it) }.filter { it != "—" }
                         if (services.isNotEmpty()) Text(services.joinToString(", "), color = p.muted, fontSize = 14.sp)
                     }
-                    if (manage) ResetSecondFactor(session, person.id)
+                    // Код входа — только работникам без пароля (одна роль «работник»), как в договоре.
+                    if (manage && person.roles == listOf("worker")) {
+                        Text("Код входа", Modifier.clickable { codeFor = person.id to person.name }.padding(8.dp).testTag("login_code_${person.id}"),
+                            color = p.accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    }
                     person.phone?.let { phone ->
                         Text("Позвонить", Modifier.clickable {
                             context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + phone.filter { it.isDigit() || it == '+' })))

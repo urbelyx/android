@@ -17,7 +17,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import ru.urbelyx.app.network.loginCodeDigits
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,17 +75,55 @@ internal fun BusyButton(text: String, busy: Boolean, enabled: Boolean, tag: Stri
     }
 }
 
-/** Вход по логину и паролю (решение владельца 11.12). Логин и пароль выдаёт администратор организации. */
+/**
+ * Вход. По логину и паролю (выдаёт администратор) или по коду от мастера — для работников без пароля:
+ * навести камеру на QR-код на телефоне мастера или набрать 8 цифр.
+ */
 @Composable
-fun LoginScreen(busy: Boolean, error: String?, onLogin: (String, String) -> Unit) {
+fun LoginScreen(busy: Boolean, error: String?, onLogin: (String, String) -> Unit, onCode: (String) -> Unit, onMode: () -> Unit) {
+    var byCode by rememberSaveable { mutableStateOf(false) }
+    if (byCode) LoginByCode(busy, error, onCode, onBack = { byCode = false; onMode() })
+    else LoginByPassword(busy, error, onLogin, onCode = { byCode = true; onMode() })
+}
+
+@Composable
+private fun LoginByPassword(busy: Boolean, error: String?, onLogin: (String, String) -> Unit, onCode: () -> Unit) {
     var login by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
-    EntryFrame("Вход", "Логин и пароль выдаёт администратор вашей организации.") {
+    EntryFrame("Вход", "Логин и пароль выдаёт администратор. Нет пароля — войдите по коду от мастера.") {
         StaffTextField(login, { login = it.trim() }, "Логин", Modifier.testTag("login_field"), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii))
         StaffTextField(password, { password = it }, "Пароль", Modifier.testTag("password_field"),
             visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
         if (error != null) ErrorText(error)
         BusyButton("Войти", busy, login.isNotBlank() && password.isNotBlank(), "login_submit") { onLogin(login, password) }
+        SecondaryButton("Войти по коду от мастера", onClick = onCode, enabled = !busy, modifier = Modifier.testTag("login_by_code"))
+    }
+}
+
+@Composable
+private fun LoginByCode(busy: Boolean, error: String?, onCode: (String) -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var code by rememberSaveable { mutableStateOf("") }
+    var note by remember { mutableStateOf<String?>(null) }
+    BackHandler(onBack = onBack)
+    EntryFrame("Вход по коду", "Попросите мастера показать код входа. Наведите камеру на QR-код или наберите 8 цифр.") {
+        PrimaryButton("Навести камеру на QR-код", onClick = {
+            note = null
+            scanLoginQr(context, onText = { text ->
+                val digits = text?.let(::loginCodeDigits)
+                when {
+                    text == null -> Unit
+                    digits == null -> note = "Это не код входа Urbelyx. Наведите камеру на QR-код на телефоне мастера."
+                    else -> { code = digits; onCode(digits) }
+                }
+            }, onUnavailable = { note = "Камера для QR-кода на этом телефоне недоступна. Наберите 8 цифр." })
+        }, enabled = !busy, modifier = Modifier.testTag("login_scan"))
+        StaffTextField(code, { code = it.filter(Char::isDigit).take(8) }, "8 цифр", Modifier.testTag("login_code_field"),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+        note?.let { Text(it, color = staffPalette.muted, fontSize = 14.sp, lineHeight = 20.sp) }
+        if (error != null) ErrorText(error)
+        BusyButton("Войти", busy, code.length == 8, "login_code_submit") { onCode(code) }
+        SecondaryButton("Войти по логину и паролю", onClick = onBack, enabled = !busy)
     }
 }
 

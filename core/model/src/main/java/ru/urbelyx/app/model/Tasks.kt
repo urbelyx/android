@@ -77,6 +77,9 @@ data class Session(
     val mustSetUpSecondFactor: Boolean = false,
 )
 
+/** Код входа работника от мастера: [qr] — текст для QR-кода, действует до [expiresAt] и один раз. */
+data class LoginCode(val code: String, val expiresAt: String, val qr: String)
+
 /** Второй шаг входа: подключён ли и обязателен ли для роли. */
 data class SecondFactorState(val enabled: Boolean, val required: Boolean)
 

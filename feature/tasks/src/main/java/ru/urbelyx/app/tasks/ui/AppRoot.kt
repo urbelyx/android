@@ -63,7 +63,7 @@ private fun StageScreen(controller: AppController, stage: Stage) {
             PrimaryButton("Попробовать ещё раз", onClick = controller::retry, modifier = Modifier.padding(top = 12.dp))
             SecondaryButton("Выйти", onClick = controller::logout, modifier = Modifier.padding(top = 8.dp))
         }
-        Stage.SignedOut -> LoginScreen(controller.busy, controller.error, controller::login)
+        Stage.SignedOut -> LoginScreen(controller.busy, controller.error, controller::login, controller::loginByCode, controller::clearError)
         is Stage.ChangePassword -> ChangePasswordScreen(controller.busy, controller.error, stage.required,
             controller::changePassword, controller::cancelPasswordChange)
         // Отменить можно только смену уже заданного ПИН; первый ПИН обязателен.
