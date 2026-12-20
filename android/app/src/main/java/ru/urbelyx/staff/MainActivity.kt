@@ -87,6 +87,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Номер сборки уходит в каждом запросе: ядро по нему требует обновиться (426).
+        ru.urbelyx.staff.network.CoreClient.appBuild = BuildConfig.VERSION_CODE
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = true
             isAppearanceLightNavigationBars = true

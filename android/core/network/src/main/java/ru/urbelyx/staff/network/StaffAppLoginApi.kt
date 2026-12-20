@@ -1,7 +1,6 @@
 package ru.urbelyx.staff.network
 
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -17,127 +16,104 @@ data class StaffAppLoginResult(
     val staffSession: StaffMobileSession? = null,
 )
 
+/**
+ * Вход в ядро новой платформы: пароль (с кодом второго шага, если ядро его просит), код от мастера, MAX.
+ * После входа «кто я» решает, исполнитель это или сотрудник с очередью, — как раньше решал `accountType`.
+ */
 class StaffAppLoginApi(
     private val baseUrl: String,
     private val appVersionName: String = "0.0.0",
     private val onAppUpdate: ((StaffAppUpdate) -> Unit)? = null,
     private val openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
 ) {
-    private val root = baseUrl.trim().trimEnd('/').also {
-        require(it.startsWith("https://", ignoreCase = true)) { "Адрес API должен начинаться с https://" }
-    }
+    private val http = CoreHttp(baseUrl, appVersionName, onAppUpdate, openConnection)
 
-    fun login(login: String, password: String): StaffAppLoginResult = post("/auth/login", JSONObject()
-        .put("login", login)
-        .put("password", password)
-        .put("deviceLabel", "Urbelyx Staff Android"))
+    fun login(login: String, password: String): StaffAppLoginResult = signIn(login, password, null)
 
     /** Вход исполнителя по одноразовому коду от мастера (8 цифр или содержимое QR). Неверный формат на сервер не отправляется. */
     fun loginWithCode(code: String): StaffAppLoginResult {
         val digits = WorkerLoginCode.parse(code) ?: throw StaffAppLoginException(400, "invalid_code_format", "Введите 8 цифр кода от мастера.")
-        return post("/auth/code", JSONObject()
-            .put("code", digits)
-            .put("deviceLabel", "Urbelyx Staff Android"))
+        return session { http.json("POST", "/auth/code", null, withDevice(JSONObject().put("code", digits).put("client", "android"))) }
     }
 
-    fun completeTotp(challengeToken: String, totp: String): StaffAppLoginResult = post("/auth/totp", JSONObject()
-        .put("challengeToken", challengeToken)
-        .put("totp", totp))
+    /** Второй шаг: ядро не выдаёт отдельный ключ проверки, поэтому вход повторяется с кодом (логин и пароль — только в памяти). */
+    fun completeTotp(challengeToken: String, totp: String): StaffAppLoginResult {
+        val (login, password) = challenges[challengeToken]
+            ?: throw StaffAppLoginException(410, "totp_challenge_expired", "Время для кода вышло. Войдите заново.")
+        return signIn(login, password, totp).also { challenges.remove(challengeToken) }
+    }
 
     /** Мессенджеры, через которые сервер разрешает вход (пустой список — вход через мессенджер выключен). */
     fun messengerChannels(): List<MessengerChannel> {
-        val (status, json) = exchange("GET", "/auth/messenger/channels", null)
+        val (status, json) = http.raw("GET", "/auth/messenger/channels", null, null)
         if (status !in 200..299) return emptyList()
-        val array = json?.optJSONArray("channels") ?: return emptyList()
-        return (0 until array.length()).map { array.getJSONObject(it) }.map { MessengerChannel(it.optString("channel"), it.optString("label")) }
-            .filter { it.channel in setOf("max", "vk", "telegram") }
+        return json?.optJSONArray("items").objects().map { MessengerChannel(it.optString("channel"), it.optString("title")) }
+            .filter { it.channel == "max" }
     }
 
-    /** Новый запрос входа через мессенджер: ссылка на бота и число, которое человек выберет в боте. */
+    /** Новый запрос входа через мессенджер: ссылка на бота. Числа для выбора в боте ядро не выдаёт — 0. */
     fun startMessengerLogin(channel: String): MessengerLoginStart {
-        val (status, json) = exchange("POST", "/auth/messenger/start", JSONObject().put("channel", channel).put("deviceLabel", "Urbelyx Staff Android"))
+        val (status, json) = http.raw("POST", "/auth/messenger/start", null, withDevice(JSONObject().put("channel", channel)))
         if (status !in 200..299 || json == null) throw failure(status, json)
-        return MessengerLoginStart(json.getString("requestToken"), json.getInt("matchCode"), json.optString("expiresAt"), json.getString("link"))
+        return MessengerLoginStart(json.getString("requestToken"), 0, json.optString("expiresAt"), json.getString("link"))
     }
 
     /** null — человек ещё не ответил в боте; результат — вход выполнен; исключение 410 — отклонён или устарел. */
     fun pollMessengerLogin(requestToken: String): StaffAppLoginResult? {
-        val (status, json) = exchange("POST", "/auth/messenger/poll", JSONObject().put("requestToken", requestToken))
+        val (status, json) = http.raw("POST", "/auth/messenger/poll", null, JSONObject().put("requestToken", requestToken))
         if (status == 202) return null
+        if (status == 401) throw StaffAppLoginException(410, "expired", "Запрос входа устарел. Начните заново.")
         if (status !in 200..299 || json == null) throw failure(status, json)
-        return parseLogin(json)
+        return session { json }
     }
 
-    private fun post(path: String, body: JSONObject): StaffAppLoginResult {
-        val (status, json) = exchange("POST", path, body)
-        if (status !in 200..299 || json == null) throw failure(status, json)
-        return parseLogin(json)
-    }
-
-    private fun failure(status: Int, root: JSONObject?): StaffAppLoginException {
-        val error = runCatching { root?.getJSONObject("error") }.getOrNull()
-        return StaffAppLoginException(
-            status = status,
-            code = error?.optString("code").orEmpty(),
-            message = error?.optString("message")?.takeIf(String::isNotBlank) ?: "Ошибка сервера ($status)",
-            challengeToken = root?.optString("challengeToken")?.takeIf(String::isNotBlank),
-        )
-    }
-
-    private fun parseLogin(json: JSONObject): StaffAppLoginResult {
-        val token = json.getString("accessToken")
-        val user = json.getJSONObject("user")
-        return when (val type = json.getString("accountType")) {
-            "worker" -> StaffAppLoginResult(
-                accountType = type,
-                workerSession = WorkerSession(token, user.optString("login"), user.optString("displayName")),
-            )
-            "staff" -> {
-                val capabilityArray = json.optJSONArray("capabilities")
-                val departmentArray = json.optJSONArray("departmentIds")
-                StaffAppLoginResult(
-                    accountType = type,
-                    staffSession = StaffMobileSession(
-                        token = token,
-                        id = user.optLong("id"),
-                        login = user.optString("login"),
-                        displayName = user.optString("displayName"),
-                        capabilities = capabilityArray?.let { array -> (0 until array.length()).map(array::getString).toSet() } ?: emptySet(),
-                        departmentIds = departmentArray?.let { array -> (0 until array.length()).map(array::getLong) } ?: emptyList(),
-                    ),
-                )
-            }
-            else -> throw IllegalStateException("Неизвестный тип учётной записи")
+    private fun signIn(login: String, password: String, code: String?): StaffAppLoginResult {
+        val body = withDevice(JSONObject().put("login", login).put("password", password).put("client", "android"))
+        code?.let { body.put("code", it) }
+        return try {
+            session { http.json("POST", "/auth/login", null, body) }
+        } catch (error: StaffAppLoginException) {
+            if (error.code != "totp_required" && error.code != "invalid_totp") throw error
+            val challenge = java.util.UUID.randomUUID().toString()
+            challenges[challenge] = login to password
+            throw StaffAppLoginException(error.status, error.code, error.message, challenge)
         }
     }
 
-    private fun exchange(method: String, path: String, body: JSONObject?): Pair<Int, JSONObject?> {
-        val connection = openConnection(URL("$root/api/staff-app/v1$path"))
-        try {
-            connection.requestMethod = method
-            connection.connectTimeout = 15_000
-            connection.readTimeout = 30_000
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("Cache-Control", "no-store")
-            connection.setRequestProperty("X-Staff-App-Version", appVersionName)
-            if (body != null) {
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            }
-            val status = connection.responseCode
-            val response = (if (status in 200..299) connection.inputStream else connection.errorStream)
-                ?.use { input ->
-                    val output = ByteArrayOutputStream()
-                    input.copyTo(output)
-                    output.toString(Charsets.UTF_8.name())
-                }.orEmpty()
-            val responseJson = runCatching { JSONObject(response) }.getOrNull()
-            StaffAppUpdate.from(responseJson ?: JSONObject(), mandatory = status == 426)?.let { onAppUpdate?.invoke(it) }
-            return status to responseJson
-        } finally {
-            connection.disconnect()
+    /** Ключ входа → «кто я» → исполнитель или сотрудник с правами. */
+    private fun session(open: () -> JSONObject): StaffAppLoginResult {
+        val json = try { open() } catch (error: WorkerApiException) { throw translate(error) }
+        val token = json.getString("token")
+        if (json.optBoolean("mustChangePassword")) {
+            throw StaffAppLoginException(403, "password_change_required", "Пароль временный. Смените его при входе в панель, затем войдите здесь.")
         }
+        val me = try { CoreSessions.me(http, token) } catch (error: WorkerApiException) { throw translate(error) }
+        val userId = me.getString("userId")
+        val name = me.optString("name")
+        if (CoreSessions.isWorker(me)) return StaffAppLoginResult("worker", workerSession = WorkerSession(token, userId, name))
+        return StaffAppLoginResult("staff", staffSession = StaffMobileApi(baseUrl, appVersionName, onAppUpdate, openConnection).me(token))
+    }
+
+    private fun withDevice(body: JSONObject): JSONObject =
+        body.apply { CoreClient.device?.let { (id, name) -> put("deviceId", id).put("deviceName", name) } }
+
+    private fun failure(status: Int, json: JSONObject?): StaffAppLoginException = translate(
+        WorkerApiException(status, json?.optString("message").orEmpty().ifBlank { "Ошибка сервера ($status)" }, json?.optString("code").orEmpty()),
+    )
+
+    /** Коды ядра → коды, на которые уже рассчитан экран входа. */
+    private fun translate(error: WorkerApiException): StaffAppLoginException = StaffAppLoginException(
+        status = error.status,
+        code = when (error.code) {
+            "second_factor_required" -> "totp_required"
+            "invalid_code" -> "invalid_totp"
+            else -> error.code
+        },
+        message = error.message,
+    )
+
+    private companion object {
+        val challenges = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
     }
 }
 

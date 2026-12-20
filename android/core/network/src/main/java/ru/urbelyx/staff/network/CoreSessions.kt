@@ -1,0 +1,50 @@
+package ru.urbelyx.staff.network
+
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * «Кто я» (`GET /me`) для каждого ключа входа — запрашивается один раз, потом берётся из памяти.
+ * Права ядра переводятся в возможности, по которым экраны приложения решают, что показать.
+ */
+internal object CoreSessions {
+    private val cache = ConcurrentHashMap<String, JSONObject>()
+
+    fun me(http: CoreHttp, token: String): JSONObject = cache[token] ?: http.json("GET", "/me", token).also { cache[token] = it }
+
+    fun forget(token: String) { cache.remove(token) }
+
+    /** Право ядра и его охват (own / service / org). */
+    fun grants(me: JSONObject): Map<String, Set<String>> = me.optJSONArray("grants").objects()
+        .groupBy({ it.optString("permission") }, { it.optString("scope") }).mapValues { it.value.toSet() }
+
+    /** Исполнитель — только свои задачи: ни очереди службы, ни назначения. */
+    fun isWorker(me: JSONObject): Boolean {
+        val grants = grants(me)
+        val view = grants["tasks.view"].orEmpty()
+        return view.isNotEmpty() && view.all { it == "own" } && grants["tasks.assign"].isNullOrEmpty() && grants["tasks.confirm"].isNullOrEmpty()
+    }
+
+    /** Возможности старого приложения из прав ядра. */
+    fun capabilities(me: JSONObject): Set<String> {
+        val grants = grants(me)
+        fun wide(permission: String) = grants[permission].orEmpty().any { it == "service" || it == "org" }
+        return buildSet {
+            if (wide("tasks.view")) { add("queue.read"); add("application.read"); add("application.history.read") }
+            if (grants.containsKey("tasks.assign")) add("application.update")
+            if (grants.containsKey("tasks.confirm")) add("application.completion_review")
+            if (grants.containsKey("tasks.resolve")) add("application.exception_close")
+            if (grants.containsKey("people.manage")) add("workers.manage")
+        }
+    }
+
+    /** Разделы: «Исполнители» — при праве смотреть сотрудников. */
+    fun modules(me: JSONObject): List<StaffModule> {
+        val grants = grants(me)
+        return buildList {
+            if (grants.containsKey("people.view") || grants.containsKey("people.manage")) {
+                add(StaffModule("workers", 1, buildSet { add("workers.read"); if (grants.containsKey("people.manage")) add("workers.manage") }))
+            }
+        }
+    }
+}

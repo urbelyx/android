@@ -1,7 +1,6 @@
 package ru.urbelyx.staff.network
 
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
@@ -33,152 +32,86 @@ data class WorkerAttachment(val id: Long, val url: String, val clientOperationId
 data class WorkerPhotoUploadResult(val attachmentId: Long, val replayed: Boolean)
 data class ApplicationDetails(val application: WorkerApplication, val attachments: List<WorkerAttachment>)
 
+/**
+ * Запросы исполнителя к ядру новой платформы (договор `urbelyx/api`). Методы и данные — прежние,
+ * чтобы экраны и офлайн-очередь работали как раньше; внутри — запросы `/tasks`, `/me` и т. п.
+ */
 class WorkerApi(
     private val baseUrl: String,
     private val appVersionName: String = "0.0.0",
     var onAppUpdate: ((StaffAppUpdate) -> Unit)? = null,
     private val openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
 ) {
-    private val root: String = baseUrl.trim().trimEnd('/').also {
-        require(it.startsWith("https://", ignoreCase = true)) { "Адрес API должен начинаться с https://" }
-    }
+    private val http = CoreHttp(baseUrl, appVersionName, { update -> onAppUpdate?.invoke(update) }, openConnection)
+    private val tasks = CoreTasks(http)
 
     fun login(login: String, password: String, deviceLabel: String = "Urbelyx Staff Android"): WorkerSession {
-        val body = JSONObject().put("login", login).put("password", password).put("deviceLabel", deviceLabel)
-        val json = request("POST", "/auth/login", body = body)
-        val user = json.getJSONObject("user")
-        return WorkerSession(json.getString("accessToken"), user.optString("login", login), user.optString("displayName"))
+        val result = StaffAppLoginApi(baseUrl, appVersionName, onAppUpdate, openConnection).login(login, password)
+        return result.workerSession ?: result.staffSession!!.let { WorkerSession(it.token, it.login, it.displayName) }
     }
 
     fun me(token: String): WorkerSession {
-        val user = request("GET", "/me", token = token).getJSONObject("user")
-        return WorkerSession(token, user.optString("login"), user.optString("displayName"))
+        val me = CoreSessions.me(http, token)
+        // Ключ профиля на телефоне — номер сотрудника в ядре: /me логина не отдаёт.
+        return WorkerSession(token, me.getString("userId"), me.optString("name"))
     }
 
-    fun logout(token: String) { request("POST", "/auth/logout", token = token, allowEmpty = true) }
+    fun logout(token: String) { http.json("POST", "/auth/logout", token); CoreSessions.forget(token) }
 
-    /** Привязать токен push (FCM / RuStore) к текущей сессии (Core docs/staff-push.md). true — сервер сейчас отправляет push. */
+    /** Привязать токен push к входу. Ядро принимает только FCM; true — ядро будет присылать уведомления. */
     fun registerPushDevice(token: String, provider: String, deviceToken: String): Boolean {
         require(provider == "fcm" || provider == "rustore") { "Неизвестный поставщик push" }
-        return request("PUT", "/push/device", token = token, body = JSONObject().put("provider", provider).put("token", deviceToken)).optBoolean("delivery", false)
+        if (provider != "fcm") return false
+        http.json("PUT", "/me/device", token, JSONObject().put("provider", "fcm").put("token", deviceToken))
+        return true
     }
 
-    /** Убрать токены push этой сессии (перед выходом). */
-    fun unregisterPushDevice(token: String) { request("DELETE", "/push/device", token = token, allowEmpty = true) }
+    /** Убрать токен push этого входа (перед выходом). */
+    fun unregisterPushDevice(token: String) { http.json("DELETE", "/me/device", token) }
 
-    fun applications(token: String): List<WorkerApplication> = request("GET", "/applications?status=open", token = token)
-        .getJSONArray("applications").let { array ->
-            (0 until array.length()).map { array.getJSONObject(it).toApplication() }
-        }
+    /** Свои открытые заявки: назначенные, в работе и ждущие проверки. */
+    fun applications(token: String): List<WorkerApplication> {
+        val me = CoreSessions.me(http, token).getString("userId")
+        val query = "?assigneeId=${CoreHttp.q(me)}&status=assigned&status=in_progress&status=done&sort=due&limit=100"
+        return tasks.list(token, query).map(CoreTasks::toWorker)
+    }
 
     fun application(token: String, id: Long): ApplicationDetails {
-        val json = request("GET", "/applications/$id", token = token)
-        val attachments = json.optJSONArray("attachments")
+        val task = tasks.get(token, id)
+        val photos = http.json("GET", "/tasks/${task.getString("id")}/photos", token).optJSONArray("items").objects()
         return ApplicationDetails(
-            json.getJSONObject("application").toApplication(),
-            if (attachments == null) emptyList() else (0 until attachments.length()).map {
-                val item = attachments.getJSONObject(it)
-                WorkerAttachment(item.getLong("id"), item.getString("url"), item.optString("clientOperationId").takeIf { it.isNotBlank() && it != "null" })
+            CoreTasks.toWorker(task),
+            photos.map { photo ->
+                val photoId = photo.getString("id")
+                WorkerAttachment(CoreIds.number(photoId), "${http.root}/tasks/${task.getString("id")}/photos/$photoId")
             },
         )
     }
 
-    fun start(token: String, id: Long, operationId: String): WorkerApplication = request(
-        "POST", "/applications/$id/start", token, JSONObject(), operationId,
-    ).getJSONObject("application").toApplication()
+    fun start(token: String, id: Long, operationId: String): WorkerApplication =
+        CoreTasks.toWorker(tasks.act(token, id, "start", JSONObject(), operationId))
 
     fun uploadPhoto(token: String, id: Long, operationId: String, mimeType: String, bytes: ByteArray): WorkerPhotoUploadResult {
-        require(mimeType in setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/avif")) {
-            "Выберите фотографию в поддерживаемом формате"
-        }
-        val json = request("POST", "/applications/$id/photos", token = token, idempotencyKey = operationId, contentType = mimeType, rawBody = bytes)
-        return WorkerPhotoUploadResult(json.getLong("attachmentId"), json.optBoolean("replayed"))
+        require(mimeType in setOf("image/jpeg", "image/png")) { "Нужен снимок JPEG или PNG" }
+        val ref = tasks.ref(token, id)
+        val json = http.json("POST", "/tasks/${ref.id}/photos", token, idempotencyKey = operationId, contentType = mimeType, rawBody = bytes)
+        return WorkerPhotoUploadResult(CoreIds.number(json.getString("id")), replayed = false)
     }
 
-    fun complete(token: String, id: Long, operationId: String, result: String, fieldResult: FieldResult? = null): WorkerApplication = request(
-        "POST", "/applications/$id/complete", token,
-        JSONObject().put("completionResult", result).apply { fieldResult?.let { put("fieldResult", it.toJson()) } }, operationId,
-    ).getJSONObject("application").toApplication()
-
-    fun reportProgress(token: String, id: Long, operationId: String, report: String): WorkerApplication = request(
-        "POST", "/applications/$id/progress", token, JSONObject().put("reportText", report), operationId,
-    ).getJSONObject("application").toApplication()
-
-    private fun request(
-        method: String,
-        path: String,
-        token: String? = null,
-        body: JSONObject? = null,
-        idempotencyKey: String? = null,
-        contentType: String = "application/json; charset=utf-8",
-        rawBody: ByteArray? = null,
-        allowEmpty: Boolean = false,
-    ): JSONObject {
-        val connection = openConnection(URL("$root/api/worker/v1$path"))
-        try {
-            connection.requestMethod = method
-            connection.connectTimeout = 15_000
-            connection.readTimeout = 30_000
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("Cache-Control", "no-store")
-            connection.setRequestProperty("X-Staff-App-Version", appVersionName)
-            token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
-            idempotencyKey?.let { connection.setRequestProperty("Idempotency-Key", it) }
-            if (body != null || rawBody != null) {
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", contentType)
-                connection.outputStream.use { output ->
-                    when {
-                        rawBody != null -> output.write(rawBody)
-                        body != null -> output.write(body.toString().toByteArray(Charsets.UTF_8))
-                    }
-                }
-            }
-            val status = connection.responseCode
-            if (allowEmpty && status in 200..299) return JSONObject()
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val response = stream?.use { input ->
-                val output = ByteArrayOutputStream()
-                input.copyTo(output)
-                output.toString(Charsets.UTF_8.name())
-            }.orEmpty()
-            val responseJson = runCatching { JSONObject(response) }.getOrNull()
-            StaffAppUpdate.from(responseJson ?: JSONObject(), mandatory = status == 426)?.let { onAppUpdate?.invoke(it) }
-            if (status !in 200..299) {
-                val message = runCatching { responseJson?.getJSONObject("error")?.getString("message") }.getOrNull()
-                throw WorkerApiException(status, message ?: "Ошибка сервера ($status)")
-            }
-            return responseJson ?: JSONObject()
-        } finally {
-            connection.disconnect()
-        }
+    fun complete(token: String, id: Long, operationId: String, result: String, fieldResult: FieldResult? = null): WorkerApplication {
+        val body = JSONObject().put("note", result).apply { fieldResult?.let { put("fieldResult", it.toJson()) } }
+        return CoreTasks.toWorker(tasks.act(token, id, "complete", body, operationId))
     }
 
-    private fun JSONObject.toApplication() = WorkerApplication(
-        id = getLong("id"),
-        publicNumber = optString("publicNumber").ifBlank { "#${getLong("id")}" },
-        topic = optString("topic").ifBlank { "Заявка" },
-        priority = optString("priority"),
-        status = optString("status"),
-        address = optString("address"),
-        description = optString("description"),
-        dueAt = stringOrEmpty("dueAt"),
-        departmentName = stringOrEmpty("departmentName"),
-        departmentPhone = stringOrEmpty("departmentPhone"),
-        completionReportState = stringOrEmpty("completionReportState"),
-        completionResult = stringOrEmpty("completionResult"),
-        createdAt = stringOrEmpty("createdAt").ifBlank { stringOrEmpty("created_at") },
-        updatedAt = stringOrEmpty("updatedAt").ifBlank { stringOrEmpty("updated_at") },
-        fieldWork = FieldWork.fromJson(optJSONObject("fieldWork")),
-        completionReviewNote = stringOrEmpty("completionReviewNote").trim(),
-    )
-
-    private fun JSONObject.stringOrEmpty(name: String): String = when (val value = opt(name)) {
-        null, JSONObject.NULL -> ""
-        else -> value.toString()
+    /** Промежуточный отчёт: запись к задаче, статус не меняется. */
+    fun reportProgress(token: String, id: Long, operationId: String, report: String): WorkerApplication {
+        val ref = tasks.ref(token, id)
+        http.json("POST", "/tasks/${ref.id}/notes", token, JSONObject().put("text", report), operationId)
+        return CoreTasks.toWorker(tasks.get(token, id))
     }
 }
 
-class WorkerApiException(val status: Int, override val message: String) : Exception(message)
+/** Ошибка ядра: [status] HTTP, [code] — код договора (`stale_version`, `forbidden`…), пусто у старых ответов. */
+class WorkerApiException(val status: Int, override val message: String, val code: String = "") : Exception(message)
 
 fun newOperationId(): String = UUID.randomUUID().toString()
