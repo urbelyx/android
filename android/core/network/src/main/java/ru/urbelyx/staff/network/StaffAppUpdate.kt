@@ -10,6 +10,8 @@ data class StaffAppUpdate(
     val sha256: String,
     val sizeBytes: Long,
     val mandatory: Boolean = false,
+    /** Номер сборки (versionCode) новой версии; 0 — неизвестен. Скачанный APK должен иметь именно его. */
+    val build: Int = 0,
 ) {
     companion object {
         private val versionPattern = Regex("^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$")
@@ -32,6 +34,29 @@ data class StaffAppUpdate(
                     && it.sizeBytes in 1..250_000_000 && it.changelog.size <= 30 && it.changelog.all { line -> line.length <= 300 }
             }
         }
+    }
+}
+
+/**
+ * Ответ ядра `GET /app/version`: обновление есть, если объявленная сборка новее установленной.
+ * Обязательное — когда установленная ниже `minBuild` (ядро всё равно ответит 426).
+ */
+fun coreAppUpdate(version: JSONObject, installedBuild: Int): StaffAppUpdate? {
+    val latestBuild = version.optInt("latestBuild")
+    if (installedBuild <= 0 || latestBuild <= installedBuild) return null
+    val name = version.optString("latestVersion").ifBlank { return null }
+    val update = StaffAppUpdate(
+        version = name,
+        minimumSupportedVersion = name,
+        changelog = version.optString("notes").lines().map(String::trim).filter(String::isNotBlank).take(30).map { it.take(300) },
+        downloadUrl = version.optString("downloadUrl"),
+        sha256 = version.optString("sha256"),
+        sizeBytes = version.optLong("sizeBytes"),
+        mandatory = installedBuild < version.optInt("minBuild"),
+        build = latestBuild,
+    )
+    return update.takeIf {
+        it.downloadUrl.startsWith("https://") && it.sha256.matches(Regex("[a-f0-9]{64}")) && it.sizeBytes in 1..250_000_000
     }
 }
 

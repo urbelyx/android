@@ -32,6 +32,7 @@ internal class CoreHttp(
         val (status, bytes) = exchange(method, path, token, body, idempotencyKey, contentType, rawBody, "application/json")
         val text = bytes.toString(Charsets.UTF_8)
         if (status !in 200..299) throw failure(status, text)
+        if (path != VERSION_PATH) checkVersionNow()
         if (text.isBlank()) return JSONObject()
         return runCatching { JSONObject(text) }.getOrElse { throw WorkerApiException(status, "Сервер ответил непонятно.", "bad_response") }
     }
@@ -49,6 +50,25 @@ internal class CoreHttp(
         val json = runCatching { JSONObject(bytes.toString(Charsets.UTF_8)) }.getOrNull()
         if (status == 426) onAppUpdate?.let { notify -> json?.toUpdate()?.let(notify) }
         return status to json
+    }
+
+    /**
+     * Не чаще раза в 30 минут спрашивает ядро о новой версии (`GET /app/version`, без входа) и, если сборка
+     * новее установленной, передаёт её окну «Доступно обновление». Ошибка проверки работе не мешает.
+     */
+    fun checkVersionNow(force: Boolean = false) {
+        val notify = onAppUpdate ?: return
+        val build = CoreClient.appBuild.takeIf { it > 0 } ?: return
+        val now = System.currentTimeMillis()
+        synchronized(CoreHttp) {
+            if (!force && now - lastVersionCheck < VERSION_CHECK_INTERVAL_MS) return
+            lastVersionCheck = now
+        }
+        val update = runCatching {
+            val (status, bytes) = exchange("GET", "$VERSION_PATH?platform=android", null, null, null, JSON_TYPE, null, "application/json")
+            if (status == 200) coreAppUpdate(JSONObject(bytes.toString(Charsets.UTF_8)), build) else null
+        }.getOrNull() ?: return
+        notify(update)
     }
 
     private fun exchange(
@@ -91,7 +111,7 @@ internal class CoreHttp(
         return WorkerApiException(status, message, code)
     }
 
-    /** Ответ 426 ядра: `update` в виде AppVersion. Размера файла ядро не отдаёт — 0, пока его не добавят в договор. */
+    /** Ответ 426 ядра: `update` в виде AppVersion (с `latestBuild` и `sizeBytes`). */
     private fun JSONObject.toUpdate(): StaffAppUpdate? {
         val update = optJSONObject("update") ?: return null
         val version = update.optString("latestVersion").ifBlank { return null }
@@ -103,11 +123,15 @@ internal class CoreHttp(
             sha256 = update.optString("sha256"),
             sizeBytes = update.optLong("sizeBytes"),
             mandatory = true,
+            build = update.optInt("latestBuild"),
         )
     }
 
     companion object {
         const val JSON_TYPE = "application/json; charset=utf-8"
+        private const val VERSION_PATH = "/app/version"
+        private const val VERSION_CHECK_INTERVAL_MS = 30 * 60_000L
+        @Volatile internal var lastVersionCheck = 0L
 
         fun q(value: String): String = URLEncoder.encode(value, "UTF-8")
 
