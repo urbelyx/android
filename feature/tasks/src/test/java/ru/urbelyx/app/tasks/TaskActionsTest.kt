@@ -109,6 +109,13 @@ class FormatTest {
         assertEquals("ЖЭУ-1", Format.serviceLine(base.copy(workTypeTitle = "Отопление", title = "Отопление: течь")))
     }
 
+    @Test fun photoEventsReadAsText() {
+        fun ev(action: String) = ru.urbelyx.app.model.TaskEvent("2026-12-20T07:00:00Z", action, null, null, null, null, null)
+        assertEquals("Добавлено фото", Format.event(ev("photo_added")))
+        assertEquals("Убрано фото", Format.event(ev("tasks.photo_removed")))
+        assertEquals("Изменена", Format.event(ev("something_new")))
+    }
+
     @Test fun hintIsTitleAfterWorkType() {
         val base = TaskActionsTest().sample()
         assertEquals("течь трубы", Format.hint(base.copy(workTypeTitle = "Отопление", title = "Отопление: течь трубы")))

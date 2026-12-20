@@ -100,7 +100,7 @@ object Format {
     }
 
     /** Строка истории: что произошло. */
-    fun event(e: TaskEvent): String = when (e.action) {
+    fun event(e: TaskEvent): String = when (e.action.removePrefix("tasks.")) {
         "created" -> "Создана"
         "assign" -> "Назначена" + (e.assigneeName?.let { ": $it" } ?: "")
         "take" -> "Взята себе"
@@ -114,7 +114,10 @@ object Format {
         "transfer" -> "Передана" + (e.serviceName?.let { " в службу $it" } ?: "")
         "escalate" -> escalation(e.level ?: 0) ?: "Поднята выше"
         "emergency" -> "Отмечена как возможная авария"
-        else -> e.action
+        "photo_added" -> "Добавлено фото"
+        "photo_removed" -> "Убрано фото"
+        // Новое действие ядра, которого приложение ещё не знает: без служебного кода на экране.
+        else -> "Изменена"
     }
 
     fun externalState(state: String?): String? = when (state) {
