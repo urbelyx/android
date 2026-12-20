@@ -17,7 +17,7 @@ fun interface HttpTransport {
     /** То же с телом-байтами. По умолчанию — через текстовый [send] (для проверок без сети). */
     fun sendBytes(method: String, url: String, headers: Map<String, String>, body: ByteArray?): BinaryResponse {
         val r = send(method, url, headers, body?.let { String(it, Charsets.ISO_8859_1) })
-        return BinaryResponse(r.status, null, r.body.toByteArray(Charsets.ISO_8859_1))
+        return BinaryResponse(r.status, null, r.body.toByteArray(Charsets.UTF_8))
     }
 }
 
