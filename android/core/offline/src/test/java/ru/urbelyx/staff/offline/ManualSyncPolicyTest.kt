@@ -1,0 +1,14 @@
+package ru.urbelyx.staff.offline
+
+import androidx.work.ExistingWorkPolicy
+import androidx.work.WorkInfo
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** «Отправить» после подвала: ждущая паузу задача заменяется, идущая отправка не прерывается. */
+class ManualSyncPolicyTest {
+    @Test fun waitingAfterFailuresIsReplaced() = assertEquals(ExistingWorkPolicy.REPLACE, manualSyncPolicy(listOf(WorkInfo.State.ENQUEUED)))
+    @Test fun nothingQueuedStartsNow() = assertEquals(ExistingWorkPolicy.REPLACE, manualSyncPolicy(emptyList()))
+    @Test fun finishedWorkIsReplaced() = assertEquals(ExistingWorkPolicy.REPLACE, manualSyncPolicy(listOf(WorkInfo.State.SUCCEEDED, WorkInfo.State.FAILED)))
+    @Test fun runningSyncIsNotInterrupted() = assertEquals(ExistingWorkPolicy.KEEP, manualSyncPolicy(listOf(WorkInfo.State.RUNNING)))
+}

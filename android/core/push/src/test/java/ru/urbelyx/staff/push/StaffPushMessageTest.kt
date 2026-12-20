@@ -1,0 +1,72 @@
+package ru.urbelyx.staff.push
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StaffPushMessageTest {
+    private fun data(vararg pairs: Pair<String, String>) = mapOf("lockText" to "Новая заявка", *pairs)
+
+    @Test fun assignedOpensTheApplicationAndSharesTheKeyWithTheFifteenMinuteCheck() {
+        val message = StaffPushMessage.parse(data("type" to "assigned", "channel" to "assigned", "screen" to "application",
+            "title" to "Новая заявка № 2611-0042", "body" to "Протечка", "applicationId" to "42", "publicNumber" to "2611-0042"))!!
+        assertEquals(StaffPushChannel.ASSIGNED, message.channel)
+        assertEquals(42L, message.applicationId)
+        assertEquals("assigned:42", message.pollingKey)
+        assertEquals("assigned:42", message.notificationKey)
+        assertTrue(message.channel.urgent)
+    }
+
+    @Test fun everyKindHasItsOwnChannelAndPollingKeysMatchNewWorkNotifications() {
+        val expected = mapOf("power_job" to "assigned:7", "report_returned" to "returned:7", "unassigned" to "unassigned:7", "report_review" to "review:7")
+        for ((type, key) in expected) assertEquals(key, StaffPushMessage.parse(data("type" to type, "applicationId" to "7"))!!.pollingKey)
+        for (type in listOf("resident_handoff", "resident_reply", "incident", "transfer", "app_update")) {
+            assertEquals(type, StaffPushChannel.forType(type).id)
+            assertNull(StaffPushMessage.parse(data("type" to type, "applicationId" to "7"))!!.pollingKey)
+        }
+        assertEquals(StaffPushChannel.OTHER, StaffPushChannel.forType("something_new"))
+        assertEquals(StaffPushChannel.entries.size, StaffPushChannel.entries.map { it.id }.toSet().size)
+    }
+
+    @Test fun residentHandoffCarriesOnlyASafeRequestId() {
+        val message = StaffPushMessage.parse(data("type" to "resident_handoff", "screen" to "resident_chat", "requestId" to "req-1"))!!
+        assertEquals("resident_chat", message.screen)
+        assertEquals("req-1", message.requestId)
+        assertEquals("", StaffPushMessage.parse(data("type" to "resident_handoff", "requestId" to "../../etc"))!!.requestId)
+    }
+
+    @Test fun residentChatMessageGoesToTheResidentRepliesChannelAndOpensTheChat() {
+        val message = StaffPushMessage.parse(data("type" to "resident_chat_message", "channel" to "resident_reply", "screen" to "resident_chat", "requestId" to "15", "title" to "Сообщение жителя"))!!
+        assertEquals(StaffPushChannel.RESIDENT_REPLY, message.channel)
+        assertEquals("15", message.requestId)
+        assertEquals("resident_chat_message::15", message.notificationKey)
+        assertEquals(StaffPushChannel.OTHER, StaffPushMessage.parse(data("type" to "brand_new", "channel" to "unknown"))!!.channel)
+    }
+
+    @Test fun sessionRevokedIsSilentAndNeedsNoApplication() {
+        val message = StaffPushMessage.parse(mapOf("type" to "session_revoked", "sessionKind" to "worker"))!!
+        assertTrue(message.isSessionRevoked)
+        assertEquals("worker", message.sessionKind)
+        assertFalse(StaffPushMessage.parse(data("type" to "assigned"))!!.isSessionRevoked)
+    }
+
+    @Test fun brokenOrForeignMessagesAreIgnoredAndTextIsBounded() {
+        assertNull(StaffPushMessage.parse(emptyMap()))
+        assertNull(StaffPushMessage.parse(mapOf("type" to "<script>")))
+        val message = StaffPushMessage.parse(mapOf("type" to "assigned", "applicationId" to "-5", "screen" to "evil", "title" to "x".repeat(500), "body" to "a\u0000b"))!!
+        assertNull(message.applicationId)
+        assertEquals("home", message.screen)
+        assertEquals(120, message.title.length)
+        assertEquals("a b", message.body)
+        assertEquals("Новое рабочее событие", message.lockText)
+    }
+
+    @Test fun buildConfigWithoutKeysTurnsProvidersOff() {
+        assertFalse(StaffPushConfig().firebaseConfigured)
+        assertFalse(StaffPushConfig(firebaseAppId = "1:2:android:3", firebaseApiKey = "k").firebaseConfigured)
+        assertTrue(StaffPushConfig("1:2:android:3", "key", "project", "123").firebaseConfigured)
+        assertTrue(StaffPushConfig(ruStoreProjectId = "rs-1").ruStoreConfigured)
+    }
+}

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#302522">
+    <meta name="description" content="Официальная страница установки Urbelyx Staff для сотрудников.">
+    <title>Urbelyx Staff — установка</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header class="brand">
+        <div class="mark" aria-hidden="true">U</div>
+        <p class="eyebrow">Urbelyx</p>
+        <h1>Staff</h1>
+        <p class="lead">Официальное приложение для сотрудников</p>
+      </header>
+
+      <section class="release" aria-live="polite" aria-labelledby="status-title">
+        <p class="eyebrow">Текущая версия</p>
+        <strong id="status-title">Приложение пока не опубликовано</strong>
+        <p id="status-message">Когда появится утверждённый релиз, здесь будут номер версии и размер файла.</p>
+        <div class="changes" id="changes" hidden>
+          <h2>Что нового</h2>
+          <ul id="changes-list"></ul>
+        </div>
+        <details class="checksum" id="checksum-box" hidden>
+          <summary>Контрольная сумма файла</summary>
+          <p id="checksum"></p>
+        </details>
+      </section>
+
+      <a class="download" id="download" aria-disabled="true" tabindex="-1">Скачать для Android</a>
+
+      <section class="instructions" aria-labelledby="install-title">
+        <h2 id="install-title">Как установить</h2>
+        <ol>
+          <li>Скачайте приложение по кнопке выше после публикации релиза.</li>
+          <li>Откройте загруженный APK и следуйте подсказкам Android.</li>
+          <li>Если Android спросит разрешение на установку из этого источника, разрешите его только для браузера, которым скачали файл.</li>
+        </ol>
+      </section>
+
+      <section class="share" aria-labelledby="share-title">
+        <div>
+          <h2 id="share-title">Откройте страницу на телефоне</h2>
+          <p>Отсканируйте QR-код камерой или поделитесь постоянной ссылкой с сотрудником.</p>
+        </div>
+        <img class="qr" src="/qr.svg" width="152" height="152" alt="QR-код страницы edge.sky-guide.ru">
+        <div class="share-actions">
+          <button id="copy-link" type="button">Скопировать ссылку</button>
+          <button id="share-link" type="button" hidden>Поделиться</button>
+          <span id="copy-status" role="status" aria-live="polite"></span>
+        </div>
+      </section>
+
+      <footer>Скачивайте приложение только с этой страницы.</footer>
+    </main>
+  </body>
+</html>

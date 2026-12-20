@@ -1,0 +1,131 @@
+package ru.urbelyx.staff.work
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ru.urbelyx.staff.design.StaffLanguage
+import ru.urbelyx.staff.design.ui.FilterTabs
+import androidx.compose.foundation.layout.Column
+import ru.urbelyx.staff.design.ui.Panel
+import ru.urbelyx.staff.design.ui.QuickFilters
+import ru.urbelyx.staff.design.ui.Req
+import ru.urbelyx.staff.design.ui.RequestCard
+import ru.urbelyx.staff.design.ui.SummaryTiles
+import ru.urbelyx.staff.design.ui.Tile
+import ru.urbelyx.staff.design.ui.Tone
+import ru.urbelyx.staff.design.ui.staffPalette
+import ru.urbelyx.staff.network.WorkerApplication
+
+/** Status of a worker application in the shared vocabulary of the new look. */
+internal fun workerTone(task: WorkerApplication): Tone = when {
+    task.status in setOf("closed", "completed", "accepted") -> Tone.DONE
+    task.status == "awaiting_review" || task.completionReportState in setOf("pending", "awaiting_review") -> Tone.REVIEW
+    task.status in setOf("needs_clarification", "returned") || task.completionReportState in setOf("returned", "needs_clarification") -> Tone.RETURNED
+    task.status in setOf("in_progress", "working") -> Tone.ACTIVE
+    else -> Tone.NEW
+}
+
+private enum class WorkerFilter { ALL, URGENT, RETURNED, REVIEW }
+
+/**
+ * Worker home: one screen instead of «home + list». Summary tiles, quick filters and the shared
+ * request card. Test tags of the previous screens are kept (worker_home, worker_task_list, task_<id>).
+ */
+@Composable
+fun WorkerTasksScreen(
+    tasks: List<WorkerApplication>,
+    staleTasks: List<WorkerApplication>,
+    unsentApplicationIds: Set<Long>,
+    busy: Boolean,
+    error: String?,
+    onSelect: (WorkerApplication) -> Unit,
+) {
+    val p = staffPalette
+    var filter by rememberSaveable { mutableIntStateOf(WorkerFilter.ALL.ordinal) }
+    val open = { task: WorkerApplication -> workerTone(task) !in setOf(Tone.DONE, Tone.REVIEW) }
+    val overdue = tasks.filter { open(it) && StaffLanguage.isOverdue(it.dueAt) }
+    val urgent = tasks.filter { open(it) && (StaffLanguage.isOverdue(it.dueAt) || StaffLanguage.isDueToday(it.dueAt)) }
+    val returned = tasks.filter { workerTone(it) == Tone.RETURNED }
+    val review = tasks.filter { workerTone(it) == Tone.REVIEW }
+    val shown = when (WorkerFilter.entries[filter]) {
+        WorkerFilter.ALL -> tasks
+        WorkerFilter.URGENT -> urgent
+        WorkerFilter.RETURNED -> returned
+        WorkerFilter.REVIEW -> review
+    }.sortedWith(workerUrgencyOrder)
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().testTag("worker_home")) { Column(Modifier.fillMaxSize()) {
+    FilterTabs(listOf("Все" to tasks.size, "Срочно" to urgent.size, "Вернули" to returned.size, "Проверка" to review.size), filter,
+        tags = listOf("worker_filter_all", "worker_filter_urgent", "worker_filter_returned", "worker_filter_review")) { filter = it }
+    LazyColumn(
+        Modifier.fillMaxSize().testTag("worker_task_list"),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (error != null) item { Column(Modifier.padding(horizontal = 16.dp)) { ErrorMessage(error) } }
+        if (shown.isEmpty() && staleTasks.isEmpty() && !busy) item {
+            ru.urbelyx.staff.design.ui.EmptyState(if (tasks.isEmpty()) "Назначенных заявок нет" else "По этому фильтру заявок нет",
+                if (tasks.isEmpty()) "Новые заявки появятся здесь, как только мастер их назначит." else "Выберите «Все», чтобы увидеть остальные.",
+                Modifier.padding(horizontal = 16.dp))
+        }
+        items(shown, key = { "active-${it.id}" }) { task ->
+            WorkerTaskCard(task, unsent = task.id in unsentApplicationIds, stale = false, onClick = { onSelect(task) })
+        }
+        if (staleTasks.isNotEmpty()) {
+            item { Column(Modifier.padding(horizontal = 16.dp)) { ru.urbelyx.staff.design.StaffMessage("Сохранены на телефоне, ещё не сверены с сервером", ru.urbelyx.staff.design.StatusTone.WARNING) } }
+            items(staleTasks, key = { "stale-${it.id}" }) { task ->
+                WorkerTaskCard(task, unsent = task.id in unsentApplicationIds, stale = true, onClick = { onSelect(task) })
+            }
+        }
+    }}}
+}
+
+/** Просроченные — сверху (раньше истёкшие выше), затем «срок сегодня», затем по сроку; без срока и на проверке — в конце. */
+private val workerUrgencyOrder: Comparator<WorkerApplication> = compareBy<WorkerApplication>(
+    { task ->
+        val open = workerTone(task) !in setOf(Tone.DONE, Tone.REVIEW)
+        when {
+            open && StaffLanguage.isOverdue(task.dueAt) -> 0
+            open && StaffLanguage.isDueToday(task.dueAt) -> 1
+            open -> 2
+            else -> 3
+        }
+    },
+    { task -> StaffLanguage.dueInstant(task.dueAt) ?: java.time.Instant.MAX },
+)
+
+@Composable
+private fun WorkerTaskCard(task: WorkerApplication, unsent: Boolean, stale: Boolean, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val overdue = StaffLanguage.isOverdue(task.dueAt) && workerTone(task) !in setOf(Tone.DONE, Tone.REVIEW)
+    val due = StaffLanguage.deadline(task.dueAt)
+    val dueSoon = !overdue && workerTone(task) !in setOf(Tone.DONE, Tone.REVIEW) && StaffLanguage.isDueToday(task.dueAt)
+    RequestCard(
+        Req(
+            number = task.publicNumber, topic = task.topic,
+            address = task.address.ifBlank { "Адрес не указан" } + if (stale) " · не сверено" else "",
+            due = due, status = StaffLanguage.status(context, task.status), tone = workerTone(task),
+            overdue = overdue, urgent = task.priority in setOf("high", "urgent", "emergency"), unsent = unsent, dueSoon = dueSoon,
+        ),
+        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clickable(onClick = onClick).testTag("task_${task.id}"),
+    )
+}

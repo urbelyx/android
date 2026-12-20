@@ -1,0 +1,24 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- FCM: телефоны с Google-сервисами. Сообщения только data: уведомление строит приложение. -->
+        <service
+            android:name="ru.urbelyx.staff.push.UrbelyxFirebaseMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <!-- RuStore Push: телефоны без Google-сервисов (нужен установленный RuStore). exported=true требует SDK RuStore. -->
+        <service
+            android:name="ru.urbelyx.staff.push.UrbelyxRuStoreMessagingService"
+            android:exported="true"
+            tools:ignore="ExportedService"
+            xmlns:tools="http://schemas.android.com/tools">
+            <intent-filter>
+                <action android:name="ru.rustore.sdk.pushclient.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <!-- Без google-services.json автозапуск Firebase не нужен: приложение само запускает его с ключами из сборки. -->
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+    </application>
+</manifest>

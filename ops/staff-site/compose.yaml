@@ -1,0 +1,59 @@
+services:
+  staff-site:
+    image: ${STAFF_SITE_IMAGE:?set STAFF_SITE_IMAGE to an immutable commit tag}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      labels:
+        com.urbelyx.project: urbelyx-staff
+        com.urbelyx.component: public-site
+    restart: unless-stopped
+    networks:
+      staff-tunnel:
+        ipv4_address: 172.31.77.2
+    user: "10001:10001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 128m
+    cpus: 0.50
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=8m
+    # The released APK lives inside this project, in its own Docker volume (no host path):
+    # the Mac release script writes it there; the site serves it read-only.
+    volumes:
+      - type: volume
+        source: releases
+        target: /srv/releases
+        read_only: true
+    ports:
+      # 127.0.0.1 by default; on Bayram the Docker bridge gateway (e.g. 172.17.0.1) so Bayram's containerised
+      # Caddy can reach it as host.docker.internal. The updater accepts nothing wider (no 0.0.0.0, no public IP).
+      - "${STAFF_SITE_BIND_ADDRESS:-127.0.0.1}:${STAFF_SITE_PORT:?set STAFF_SITE_PORT}:8080"
+    environment:
+      STAFF_CORE_EDGE_UPSTREAM: ${STAFF_CORE_EDGE_UPSTREAM:?set STAFF_CORE_EDGE_UPSTREAM}
+      STAFF_SITE_TRUSTED_PROXY: ${STAFF_SITE_TRUSTED_PROXY:?set STAFF_SITE_TRUSTED_PROXY}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    labels:
+      com.urbelyx.project: urbelyx-staff
+      com.urbelyx.component: public-site
+
+volumes:
+  releases:
+    name: urbelyx-staff-releases
+    labels:
+      com.urbelyx.project: urbelyx-staff
+      com.urbelyx.component: apk-releases
+
+networks:
+  staff-tunnel:
+    name: urbelyx-staff-tunnel
+    external: true
