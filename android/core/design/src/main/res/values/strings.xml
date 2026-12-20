@@ -244,6 +244,7 @@
     <string name="staff_error_credentials">Не удалось войти. Проверьте логин и пароль. Если они верные, попросите мастера открыть вам доступ к приложению.</string>
     <string name="staff_offline_banner">Нет связи. Показаны сохранённые заявки; новые действия остаются на телефоне.</string>
     <string name="staff_session_saved">Сохранённый вход пока недоступен. Проверьте подключение к интернету.</string>
+    <string name="staff_application_transferred">%1$s Черновик и фото сохранены на телефоне.</string>
     <string name="staff_revoke_draft_preserved">Назначение изменилось или доступ завершён. Черновик и фото сохранены на телефоне.</string>
     <string name="staff_no_access_profile">Доступ не подтверждён. Войдите снова.</string>
     <string name="staff_house_section_unavailable">Раздел домов пока недоступен.</string>

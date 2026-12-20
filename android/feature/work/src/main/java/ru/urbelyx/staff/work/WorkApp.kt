@@ -703,7 +703,9 @@ fun WorkApp(
                                                     selected = ApplicationDetails(it, emptyList())
                                                     selectedAssignmentState = "REVOKED"
                                                     offlineMode = true
-                                                    error = appContext.getString(R.string.staff_revoke_draft_preserved)
+                                                    error = if (failure.isApplicationTransferred) {
+                                                        appContext.getString(R.string.staff_application_transferred, failure.message)
+                                                    } else appContext.getString(R.string.staff_revoke_draft_preserved)
                                                 }
                                             }
                                         } else applyUnauthorized(failure)
