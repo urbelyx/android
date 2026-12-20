@@ -195,7 +195,7 @@ class MainActivity : FragmentActivity() {
                 }
                 val apk = withContext(Dispatchers.IO) { downloadAndVerifyUpdate(update) }
                 if (isFinishing || isDestroyed) return@launch
-                verifyUpdateSigner(apk)
+                verifyUpdateSigner(apk, update)
                 val contentUri = FileProvider.getUriForFile(this@MainActivity, "$packageName.camera-files", apk)
                 val installIntent = Intent(Intent.ACTION_VIEW).setDataAndType(contentUri, "application/vnd.android.package-archive")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -250,11 +250,16 @@ class MainActivity : FragmentActivity() {
     }
 
     @Suppress("DEPRECATION")
-    private fun verifyUpdateSigner(apk: File) {
+    private fun verifyUpdateSigner(apk: File, update: StaffAppUpdate) {
         val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
         val candidate = packageManager.getPackageArchiveInfo(apk.absolutePath, flags) ?: error("Файл APK повреждён")
         require(candidate.packageName == packageName) { "APK предназначен для другого приложения" }
         val installed = packageManager.getPackageInfo(packageName, flags)
+        // Внутри файла должна быть ровно объявленная ядром сборка и новее установленной.
+        val candidateBuild = if (Build.VERSION.SDK_INT >= 28) candidate.longVersionCode else candidate.versionCode.toLong()
+        val installedBuild = if (Build.VERSION.SDK_INT >= 28) installed.longVersionCode else installed.versionCode.toLong()
+        if (update.build > 0) require(candidateBuild == update.build.toLong()) { "Сборка в APK не совпадает с объявленной" }
+        require(candidateBuild > installedBuild) { "Этот APK не новее установленной версии" }
         val installedSignatures: Array<out Signature> = if (Build.VERSION.SDK_INT >= 28) installed.signingInfo?.apkContentsSigners.orEmpty() else installed.signatures.orEmpty()
         val candidateSignatures: Array<out Signature> = if (Build.VERSION.SDK_INT >= 28) candidate.signingInfo?.apkContentsSigners.orEmpty() else candidate.signatures.orEmpty()
         require(installedSignatures.isNotEmpty() && candidateSignatures.isNotEmpty()

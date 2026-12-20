@@ -2,4 +2,6 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="camera_capture" path="camera-capture/" />
     <cache-path name="staff_updates" path="staff-updates/" />
+    <!-- Проверенный APK лежит в filesDir/staff-updates: без этой строки установщик не открывался. -->
+    <files-path name="staff_updates_files" path="staff-updates/" />
 </paths>
