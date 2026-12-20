@@ -1,6 +1,7 @@
 package ru.urbelyx.app.tasks.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
@@ -55,8 +56,11 @@ fun MainShell(controller: AppController, session: SignedIn, version: String) {
         BackHandler { creating = false }
         Column(Modifier.fillMaxSize()) {
             TopBar("Новая задача", onBack = { creating = false })
-            CreateTaskScreen(session, onCreated = { creating = false; refreshKey++; openTaskId = it.id },
-                onCancel = { creating = false }, onSignedOut = controller::signedOut)
+            // Box обязателен: лист выбора ложится поверх экрана. В Column ему осталась бы нулевая высота.
+            Box(Modifier.weight(1f)) {
+                CreateTaskScreen(session, onCreated = { creating = false; refreshKey++; openTaskId = it.id },
+                    onCancel = { creating = false }, onSignedOut = controller::signedOut)
+            }
         }
         return
     }
@@ -64,7 +68,10 @@ fun MainShell(controller: AppController, session: SignedIn, version: String) {
         BackHandler { openTaskId = null }
         Column(Modifier.fillMaxSize()) {
             TopBar("Задача", onBack = { openTaskId = null })
-            TaskDetailScreen(session, openTaskId!!, onChanged = { refreshKey++ }, onSignedOut = controller::signedOut)
+            // Box обязателен: листы действий ложатся поверх карточки. В Column им осталась бы нулевая высота.
+            Box(Modifier.weight(1f)) {
+                TaskDetailScreen(session, openTaskId!!, onChanged = { refreshKey++ }, onSignedOut = controller::signedOut)
+            }
         }
         return
     }

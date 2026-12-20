@@ -3,6 +3,7 @@ package ru.urbelyx.app
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import ru.urbelyx.app.network.PinLock
@@ -11,7 +12,9 @@ import ru.urbelyx.app.network.SessionVault
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.platform.app.InstrumentationRegistry
@@ -97,6 +100,13 @@ class LiveSignInTest {
             rule.onAllNodes(taskRow).onFirst().performClick()
             waitFor("карточка задачи") { hasText("Задача №") }
             waitFor("история задачи") { hasText("История") }
+            // Лист действия должен быть виден, а не только создан. Открываем и закрываем: в задаче ничего не меняется.
+            listOf("action_assign" to "Кому назначить", "action_complete" to "Что сделано").firstOrNull { has(it.first) }?.let { (button, title) ->
+                rule.onNodeWithTag(button).performClick()
+                waitFor("лист «$title»") { hasText(title) }
+                rule.onAllNodesWithText(title).onLast().assertIsDisplayed()
+                rule.onNodeWithText("Закрыть").performClick()
+            }
         }
     }
 }
