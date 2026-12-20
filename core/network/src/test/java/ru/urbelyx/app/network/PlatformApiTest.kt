@@ -149,4 +149,52 @@ class PlatformApiTest {
         assertNull(notices.single().text)
         assertNull(notices.single().untilAt)
     }
+
+    @Test fun buildHeaderAndUpdateRequired() {
+        val api = PlatformApi("https://core.example", "2.0.0", appBuild = 7) { method, url, headers, payload ->
+            sent += Sent(method, url, headers, payload)
+            HttpResponse(426, """{"code":"app_update_required","message":"Обновите приложение","requestId":"r3",
+                "update":{"platform":"android","latestBuild":9,"latestVersion":"2.1.0","minBuild":8,"downloadUrl":"https://example.org/a.apk"}}""")
+        }
+        try { api.me("k"); fail() } catch (e: ApiError) {
+            assertTrue(e.updateRequired)
+            assertEquals(8, e.update!!.minBuild)
+            assertEquals("https://example.org/a.apk", e.update!!.downloadUrl)
+        }
+        assertEquals("7", sent.single().headers["X-App-Build"])
+    }
+
+    @Test fun appVersionIsPublicAndDropsHttpLinks() {
+        val v = api(200, """{"platform":"android","latestBuild":0,"minBuild":0,"downloadUrl":"http://plain.example/a.apk"}""").appVersion()
+        assertEquals(0, v.minBuild)
+        assertNull(v.downloadUrl)
+        assertNull(sent.single().headers["Authorization"])
+    }
+
+    @Test fun photoUploadSendsJpegBytesWithKey() {
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x00, 0x7F)
+        val photo = api(201, """{"id":"p-1","taskId":"t-1","authorId":"u-1","contentType":"image/jpeg","sizeBytes":4,"createdAt":"2026-12-20T07:00:00Z"}""")
+            .addPhoto("k", "t-1", jpeg, "op-2")
+        assertEquals("p-1", photo.id)
+        val request = sent.single()
+        assertEquals("https://core.example/tasks/t-1/photos", request.url)
+        assertEquals("image/jpeg", request.headers["Content-Type"])
+        assertEquals("op-2", request.headers["Idempotency-Key"])
+        assertTrue(jpeg.contentEquals(request.body!!.toByteArray(Charsets.ISO_8859_1)))
+    }
+
+    @Test fun photoLimitKeepsServerCode() {
+        try {
+            api(409, """{"code":"photo_limit","message":"Не больше 10 фото","requestId":"r4"}""").addPhoto("k", "t-1", byteArrayOf(1))
+            fail()
+        } catch (e: ApiError) { assertEquals("photo_limit", e.code); assertEquals("Не больше 10 фото", e.message) }
+    }
+
+    @Test fun deviceRegistration() {
+        api(204, "").registerDevice("k", "fcm-token-abcdefghijklmnop")
+        val body = org.json.JSONObject(sent.single().body!!)
+        assertEquals("fcm", body.getString("provider"))
+        assertEquals("https://core.example/me/device", sent.single().url)
+        assertEquals("PUT", sent.single().method)
+    }
 }

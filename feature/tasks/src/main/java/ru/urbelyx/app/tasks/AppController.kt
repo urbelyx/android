@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.urbelyx.app.model.AppVersion
 import ru.urbelyx.app.network.ApiError
 import ru.urbelyx.app.network.PinLock
 import ru.urbelyx.app.network.PinResult
@@ -22,6 +23,8 @@ sealed interface Stage {
     data object PinSetup : Stage
     data class Locked(val wrongLeft: Int? = null) : Stage
     data object Main : Stage
+    /** Ядро больше не обслуживает эту сборку (426) — только скачать новую. */
+    data class UpdateRequired(val update: AppVersion?) : Stage
 }
 
 /**
@@ -33,6 +36,8 @@ class AppController(
     private val vault: SessionVault,
     private val pin: PinLock,
     private val scope: CoroutineScope,
+    /** Номер этой сборки (versionCode) — для проверки обязательного обновления. */
+    private val appBuild: Int = 0,
 ) {
     var stage by mutableStateOf<Stage>(Stage.Loading); private set
     var session by mutableStateOf<SignedIn?>(null); private set
@@ -47,6 +52,11 @@ class AppController(
             vault.read() == null -> Stage.SignedOut
             !pin.isSet -> { vault.clear(); Stage.SignedOut }
             else -> Stage.Locked()
+        }
+        // Проверка версии до входа: без сети или без объявленной версии просто продолжаем.
+        scope.launch {
+            val version = runCatching { io { api.appVersion() } }.getOrNull() ?: return@launch
+            if (version.minBuild > 0 && appBuild in 1 until version.minBuild) stage = Stage.UpdateRequired(version)
         }
     }
 
@@ -118,6 +128,7 @@ class AppController(
                 block()
             } catch (e: ApiError) {
                 when {
+                    e.updateRequired -> stage = Stage.UpdateRequired(e.update)
                     e.signedOut && stage != Stage.SignedOut -> signOut()
                     stage == Stage.Loading || stage is Stage.Locked -> stage = Stage.Problem(e.message)
                     else -> error = e.message

@@ -1,12 +1,20 @@
 package ru.urbelyx.app.network
 
 import org.json.JSONObject
+import ru.urbelyx.app.model.AppVersion
 
 /**
  * Ошибка ядра по договору: `{ code, message, requestId }`.
  * [status] 0 — сервер не ответил (нет сети, таймаут).
  */
-class ApiError(val status: Int, val code: String, override val message: String, val requestId: String? = null) : Exception(message) {
+class ApiError(
+    val status: Int, val code: String, override val message: String, val requestId: String? = null,
+    /** При 426: где взять новую версию. */
+    val update: AppVersion? = null,
+) : Exception(message) {
+    /** Эта сборка устарела: ядро её больше не обслуживает. */
+    val updateRequired: Boolean get() = status == 426
+
     /** Ключ входа больше не действует: нужно войти заново. */
     val signedOut: Boolean get() = status == 401
 
@@ -23,7 +31,8 @@ class ApiError(val status: Int, val code: String, override val message: String, 
             val json = runCatching { JSONObject(body) }.getOrNull()
             val code = json?.optString("code").orEmpty().ifBlank { "http_$status" }
             val message = json?.optString("message").orEmpty().ifBlank { defaultMessage(status) }
-            return ApiError(status, code, message, json?.optString("requestId")?.ifBlank { null })
+            val update = json?.optJSONObject("update")?.let { runCatching { it.toAppVersion() }.getOrNull() }
+            return ApiError(status, code, message, json?.optString("requestId")?.ifBlank { null }, update)
         }
 
         fun offline(cause: Throwable): ApiError =
@@ -33,6 +42,9 @@ class ApiError(val status: Int, val code: String, override val message: String, 
             401 -> "Вход больше не действует. Войдите заново."
             403 -> "Нет права на это действие."
             404 -> "Не найдено."
+            413 -> "Снимок слишком большой."
+            415 -> "Такой файл не подходит: нужен снимок JPEG или PNG."
+            426 -> "Эта версия приложения устарела. Установите новую."
             409 -> "Задачу уже изменили. Обновите карточку."
             429 -> "Слишком много попыток. Подождите 15 минут."
             in 500..599 -> "Ошибка на сервере. Попробуйте позже."

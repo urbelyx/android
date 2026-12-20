@@ -1,5 +1,10 @@
 package ru.urbelyx.app.tasks.ui
 
+import ru.urbelyx.app.model.AppVersion
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
+import android.net.Uri
+import android.content.Intent
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -63,7 +68,23 @@ private fun StageScreen(controller: AppController, stage: Stage) {
         // Отменить можно только смену уже заданного ПИН; первый ПИН обязателен.
         Stage.PinSetup -> PinSetupScreen(controller::setPin, onLater = if (controller.pinIsSet) controller::cancelPinChange else null)
         is Stage.Locked -> PinUnlockScreen(stage.wrongLeft, controller::unlock, controller::logout)
+        is Stage.UpdateRequired -> UpdateScreen(stage.update)
         Stage.Main -> Unit
+    }
+}
+
+/** Обязательное обновление: работать дальше нельзя, только скачать новую версию по ссылке ядра. */
+@Composable
+private fun UpdateScreen(update: AppVersion?) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        val name = update?.latestVersion?.let { "Установите версию $it." } ?: "Установите новую версию."
+        EmptyState("Нужна новая версия приложения", listOfNotNull(name, update?.notes).joinToString("\n"))
+        update?.downloadUrl?.let { url ->
+            PrimaryButton("Скачать", onClick = {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            }, modifier = Modifier.padding(top = 12.dp).testTag("update_download"))
+        }
     }
 }
 

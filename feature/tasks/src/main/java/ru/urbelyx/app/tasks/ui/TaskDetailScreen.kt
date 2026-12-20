@@ -85,6 +85,7 @@ fun TaskDetailScreen(session: SignedIn, taskId: String, onChanged: () -> Unit, o
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (error != null) ErrorText(error!!)
             TaskFacts(current)
+            PhotosPanel(session, current, onChanged = { onChanged(); reload() }, onSignedOut = onSignedOut)
             history?.takeIf { it.isNotEmpty() }?.let { HistoryPanel(it) }
         }
         ActionButtons(actions, busy) { action ->
@@ -130,8 +131,9 @@ private fun TaskFacts(task: Task) {
         InfoField("Исполнитель", task.assigneeName ?: "Не назначен")
         InfoField("Срок", Format.time(task.dueAt), if (Format.overdue(task)) p.danger else null)
     }
-    if (task.needsAttention || task.escalationLevel > 0) Panel {
-        if (task.needsAttention) InfoField("Нужно уточнить", Format.attention(task.attentionReason), p.warning)
+    val clarify = Format.needsClarifying(task)
+    if (clarify != null || task.escalationLevel > 0) Panel {
+        clarify?.let { InfoField("Нужно уточнить", it.removePrefix("Нужно уточнить: "), p.warning) }
         Format.escalation(task.escalationLevel)?.let { InfoField("Подъём", it, p.danger) }
     }
     Panel {

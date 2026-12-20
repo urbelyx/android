@@ -13,7 +13,11 @@ import ru.urbelyx.app.model.WorkType
 import ru.urbelyx.app.network.Act
 import ru.urbelyx.app.network.PlatformApi
 import ru.urbelyx.app.network.TaskFilter
+import ru.urbelyx.app.network.addPhoto
 import ru.urbelyx.app.network.assign
+import ru.urbelyx.app.network.deletePhoto
+import ru.urbelyx.app.network.photo
+import ru.urbelyx.app.network.photos
 import ru.urbelyx.app.network.cancel
 import ru.urbelyx.app.network.classify
 import ru.urbelyx.app.network.complete
@@ -79,6 +83,11 @@ class SignedIn(private val api: PlatformApi, val token: String, val me: Me) {
     suspend fun classify(t: Task, workTypeId: String) = io { api.classify(token, t.id, workTypeId, Act(t.version)) }
     suspend fun resolve(t: Task, kind: String, note: String) = io { api.resolve(token, t.id, kind, note, Act(t.version)) }
     suspend fun transfer(t: Task, serviceId: String, reason: String) = io { api.transfer(token, t.id, serviceId, reason, Act(t.version)) }
+
+    suspend fun photos(taskId: String) = io { api.photos(token, taskId) }
+    suspend fun photo(taskId: String, photoId: String) = io { api.photo(token, taskId, photoId) }
+    suspend fun addPhoto(taskId: String, jpeg: ByteArray) = io { api.addPhoto(token, taskId, jpeg) }
+    suspend fun deletePhoto(taskId: String, photoId: String) = io { api.deletePhoto(token, taskId, photoId) }
 
     suspend fun dutyNow(serviceId: String) = io { api.dutyNow(token, serviceId) }
     suspend fun notices() = io { api.notices(token) }

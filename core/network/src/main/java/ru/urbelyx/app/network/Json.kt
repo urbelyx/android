@@ -18,6 +18,8 @@ import ru.urbelyx.app.model.TaskCounts
 import ru.urbelyx.app.model.TaskEvent
 import ru.urbelyx.app.model.TaskPage
 import ru.urbelyx.app.model.TaskStatus
+import ru.urbelyx.app.model.TaskPhoto
+import ru.urbelyx.app.model.AppVersion
 import ru.urbelyx.app.model.WorkType
 import ru.urbelyx.app.model.Workload
 
@@ -47,6 +49,7 @@ internal fun JSONObject.toTask(): Task {
     return Task(
         id = getString("id"),
         number = optInt("number", 0),
+        photoCount = optInt("photoCount", 0),
         version = optInt("version", 1),
         workTypeTitle = text("workTypeTitle"),
         serviceName = text("serviceName"),
@@ -115,3 +118,10 @@ internal fun JSONObject.toHouse() = HouseRow(House(getString("id"), optString("a
 internal fun JSONObject.toDutyShift() = DutyShift(getString("id"), optString("serviceId"), optString("personId"), optString("startsAt"), optString("endsAt"))
 
 internal fun JSONObject.toNotice() = HouseNotice(getString("id"), optString("addressText"), optString("title"), text("text"), optString("receivedAt"), text("untilAt"))
+
+internal fun JSONObject.toPhoto() = TaskPhoto(getString("id"), optString("authorId"), text("authorName"), optString("contentType"), optString("createdAt"))
+
+internal fun JSONObject.toAppVersion() = AppVersion(
+    latestBuild = optInt("latestBuild", 0), latestVersion = text("latestVersion"), minBuild = optInt("minBuild", 0),
+    downloadUrl = text("downloadUrl")?.takeIf { it.startsWith("https://") }, sha256 = text("sha256"), notes = text("notes"),
+)

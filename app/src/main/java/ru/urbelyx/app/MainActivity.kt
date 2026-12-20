@@ -21,8 +21,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Экран не попадает в список недавних приложений и снимки: там могут быть адреса и телефоны.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-        val api = PlatformApi(BuildConfig.SERVER_URL, BuildConfig.VERSION_NAME)
-        controller = AppController(api, SessionVault(this), PinLock(PreferencesPinStore(this)), lifecycleScope)
+        val api = PlatformApi(BuildConfig.SERVER_URL, BuildConfig.VERSION_NAME, appBuild = BuildConfig.VERSION_CODE)
+        controller = AppController(api, SessionVault(this), PinLock(PreferencesPinStore(this)), lifecycleScope, BuildConfig.VERSION_CODE)
         controller.start()
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         setContent { AppRoot(controller, BuildConfig.VERSION_NAME, dark) }
