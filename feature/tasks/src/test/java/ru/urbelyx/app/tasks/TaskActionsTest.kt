@@ -50,6 +50,15 @@ class TaskActionsTest {
         assertTrue(TaskActions.of(dispatcher, task(TaskStatus.CLOSED)).isEmpty())
     }
 
+    @Test fun photosOnlyWhileAssignedOrInWork() {
+        assertTrue(TaskActions.canEditPhotos(worker, task(TaskStatus.IN_PROGRESS)))
+        assertEquals(false, TaskActions.canEditPhotos(worker, task(TaskStatus.DONE)))
+        assertEquals(false, TaskActions.canEditPhotos(worker, task(TaskStatus.ASSIGNED, assignee = "u-2")))
+        assertEquals(1, PhotoPrep.sampleSize(3000, 2000))
+        assertEquals(2, PhotoPrep.sampleSize(4000, 2000))
+        assertEquals(4, PhotoPrep.sampleSize(4032, 1000))
+    }
+
     @Test fun chiefCannotTransferToOtherService() {
         val chief = me("tasks.view" to Scope.SERVICE, "tasks.assign" to Scope.SERVICE, "tasks.resolve" to Scope.SERVICE, "tasks.cancel" to Scope.SERVICE)
         assertEquals(listOf(TaskAction.ASSIGN, TaskAction.RESOLVE, TaskAction.CANCEL), TaskActions.of(chief, task(TaskStatus.NEW, null)))
@@ -87,6 +96,17 @@ class FormatTest {
         assertEquals("Передана в службу Аварийная", Format.event(event("transfer", service = "Аварийная")))
         assertEquals("Возвращена на доработку", Format.event(event("return")))
         assertEquals("Решено по телефону", Format.resolution("solved_by_phone"))
+    }
+
+    @Test fun listShowsWhatAWorkerNeeds() {
+        val base = TaskActionsTest().sample().copy(serviceName = "ЖЭУ-1")
+        val unknown = base.copy(workTypeTitle = null, title = "прочее-77", description = "Просят перезвонить")
+        assertEquals("Просят перезвонить", Format.topic(unknown))
+        assertEquals("Нужно уточнить: вид работ не указан", Format.needsClarifying(unknown))
+        val manual = base.copy(workTypeTitle = "Отопление", title = "Капает с потолка в подъезде")
+        assertEquals("ЖЭУ-1 · Отопление", Format.serviceLine(manual))
+        assertEquals(null, Format.needsClarifying(manual))
+        assertEquals("ЖЭУ-1", Format.serviceLine(base.copy(workTypeTitle = "Отопление", title = "Отопление: течь")))
     }
 
     @Test fun hintIsTitleAfterWorkType() {

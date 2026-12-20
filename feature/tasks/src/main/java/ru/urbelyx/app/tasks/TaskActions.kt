@@ -51,6 +51,10 @@ object TaskActions {
         if (task.status.open && allowed(me, Permission.TASKS_CANCEL, mine)) add(TaskAction.CANCEL)
     }
 
+    /** Приложить или убрать фото: пока задача назначена или в работе, исполнителю (или с правом на службу). */
+    fun canEditPhotos(me: Me, task: Task): Boolean =
+        task.status in ASSIGNED_OR_WORK && allowed(me, Permission.TASKS_COMPLETE, task.assigneeId == me.userId)
+
     private fun allowed(me: Me, permission: String, mine: Boolean): Boolean = when (me.scopeOf(permission)) {
         null -> false
         Scope.OWN -> mine

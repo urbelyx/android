@@ -58,6 +58,8 @@ data class Task(
     val returnReason: String?,
     val transferReason: String?,
     val createdAt: String,
+    /** Сколько фото приложено. */
+    val photoCount: Int = 0,
     val closedAt: String?,
 )
 
@@ -106,3 +108,12 @@ data class TaskEvent(
 
 /** Нагрузка сотрудника службы — для выбора, кому назначить. */
 data class Workload(val personId: String, val name: String, val onDuty: Boolean, val open: Int, val inProgress: Int)
+
+/** Фото к задаче (сам снимок — отдельным запросом). */
+data class TaskPhoto(val id: String, val authorId: String, val authorName: String?, val contentType: String, val createdAt: String)
+
+/** Версии приложения: последняя и минимальная сборка (versionCode). 0 — не объявлено. */
+data class AppVersion(
+    val latestBuild: Int, val latestVersion: String?, val minBuild: Int,
+    val downloadUrl: String?, val sha256: String?, val notes: String?,
+)

@@ -68,6 +68,29 @@ object Format {
         return if (task.title.startsWith(prefix)) task.title.removePrefix(prefix).ifBlank { null } else null
     }
 
+    /**
+     * Что показать заголовком в списке. У нераспознанной темы ядро ставит код темы звонка («прочее-77»),
+     * человеку он ничего не говорит — тогда показываем сам текст обращения.
+     */
+    fun topic(task: Task): String =
+        if (task.workTypeTitle == null) task.description?.trim()?.takeIf { it.isNotEmpty() }?.take(200) ?: task.title else task.title
+
+    /** «ЖЭУ-1 · Отопление»: откуда заявка и вид работ, если вида работ нет в заголовке. */
+    fun serviceLine(task: Task): String? {
+        val type = task.workTypeTitle?.takeUnless { task.title.startsWith(it) }
+        return listOfNotNull(task.serviceName, type).joinToString(" · ").ifEmpty { null }
+    }
+
+    /**
+     * Жёлтая пометка «нужно уточнить». Ядро снимает свою пометку при назначении, даже если вида работ так и нет, —
+     * поэтому без вида работ пометка остаётся всегда.
+     */
+    fun needsClarifying(task: Task): String? = when {
+        task.needsAttention -> attention(task.attentionReason)
+        task.workTypeTitle == null && task.status.open -> "Нужно уточнить: вид работ не указан"
+        else -> null
+    }
+
     /** Как закрыли без выезда. */
     fun resolution(kind: String?): String? = when (kind) {
         null -> null
