@@ -151,11 +151,11 @@ class PlatformApiTest {
     }
 
     @Test fun buildHeaderAndUpdateRequired() {
-        val api = PlatformApi("https://core.example", "2.0.0", { method, url, headers, payload ->
+        val api = PlatformApi("https://core.example", "2.0.0", appBuild = 7) { method, url, headers, payload ->
             sent += Sent(method, url, headers, payload)
             HttpResponse(426, """{"code":"app_update_required","message":"Обновите приложение","requestId":"r3",
                 "update":{"platform":"android","latestBuild":9,"latestVersion":"2.1.0","minBuild":8,"downloadUrl":"https://example.org/a.apk"}}""")
-        }, appBuild = 7)
+        }
         try { api.me("k"); fail() } catch (e: ApiError) {
             assertTrue(e.updateRequired)
             assertEquals(8, e.update!!.minBuild)

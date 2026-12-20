@@ -20,9 +20,9 @@ import java.util.UUID
 class PlatformApi(
     baseUrl: String,
     private val appVersion: String,
-    private val transport: HttpTransport = UrlConnectionTransport(),
     /** Номер сборки (versionCode): ядро сравнивает его с минимальной и отвечает 426, если пора обновиться. */
     private val appBuild: Int = 0,
+    private val transport: HttpTransport = UrlConnectionTransport(),
 ) {
     private val root = baseUrl.trim().trimEnd('/')
 
