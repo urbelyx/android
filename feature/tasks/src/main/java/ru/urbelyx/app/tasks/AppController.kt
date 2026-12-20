@@ -1,0 +1,132 @@
+package ru.urbelyx.app.tasks
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import ru.urbelyx.app.network.ApiError
+import ru.urbelyx.app.network.PinLock
+import ru.urbelyx.app.network.PinResult
+import ru.urbelyx.app.network.PlatformApi
+import ru.urbelyx.app.network.SessionVault
+
+/** Где сейчас приложение: от входа до рабочих экранов. */
+sealed interface Stage {
+    data object Loading : Stage
+    data class Problem(val message: String) : Stage
+    data object SignedOut : Stage
+    data class ChangePassword(val required: Boolean) : Stage
+    data object PinSetup : Stage
+    data class Locked(val wrongLeft: Int? = null) : Stage
+    data object Main : Stage
+}
+
+/**
+ * Порядок входа: логин и пароль → (смена временного пароля) → ПИН → рабочие экраны.
+ * При возвращении в приложение после 60 секунд в фоне — снова ПИН. Ключ входа хранит [SessionVault].
+ */
+class AppController(
+    private val api: PlatformApi,
+    private val vault: SessionVault,
+    private val pin: PinLock,
+    private val scope: CoroutineScope,
+) {
+    var stage by mutableStateOf<Stage>(Stage.Loading); private set
+    var session by mutableStateOf<SignedIn?>(null); private set
+    var busy by mutableStateOf(false); private set
+    var error by mutableStateOf<String?>(null); private set
+    private var backgroundAt: Long? = null
+
+    fun start() {
+        stage = when {
+            vault.read() == null -> Stage.SignedOut
+            !pin.isSet -> { vault.clear(); Stage.SignedOut }
+            else -> Stage.Locked()
+        }
+    }
+
+    fun login(login: String, password: String) = work {
+        val s = io { api.login(login, password) }
+        vault.write(s.token)
+        if (s.mustChangePassword) stage = Stage.ChangePassword(required = true) else openSession(s.token)
+    }
+
+    fun changePassword(current: String, next: String) = work {
+        val token = vault.read() ?: return@work signOut()
+        io { api.changePassword(token, current, next) }
+        if (session == null) openSession(token) else stage = Stage.Main
+    }
+
+    fun cancelPasswordChange() { if (session == null) logout() else stage = Stage.Main }
+
+    fun askPasswordChange() { error = null; stage = Stage.ChangePassword(required = false) }
+
+    fun setPin(value: String) { pin.set(value); stage = if (session != null) Stage.Main else Stage.Locked() }
+
+    fun askPinChange() { stage = Stage.PinSetup }
+
+    fun cancelPinChange() { if (session != null) stage = Stage.Main }
+
+    fun unlock(value: String) {
+        when (val result = pin.check(value)) {
+            PinResult.Ok -> if (session != null) stage = Stage.Main else work { openSession(vault.read() ?: return@work signOut()) }
+            is PinResult.Wrong -> stage = Stage.Locked(result.attemptsLeft)
+            PinResult.Reset -> signOut()
+        }
+    }
+
+    fun retry() { val token = vault.read(); if (token == null) signOut() else work { openSession(token) } }
+
+    fun logout() {
+        val current = session
+        scope.launch { current?.logout() }
+        signOut()
+    }
+
+    /** Ядро сказало «вход больше не действует» (401). */
+    fun signedOut() = signOut()
+
+    fun onBackground() { backgroundAt = System.currentTimeMillis() }
+
+    fun onForeground() {
+        val since = backgroundAt ?: return
+        backgroundAt = null
+        if (stage == Stage.Main && pin.isSet && System.currentTimeMillis() - since > LOCK_AFTER_MS) stage = Stage.Locked()
+    }
+
+    private suspend fun openSession(token: String) {
+        val me = io { api.me(token) }
+        val signedIn = SignedIn(api, token, me)
+        runCatching { signedIn.loadReference() }
+        session = signedIn
+        stage = if (pin.isSet) Stage.Main else Stage.PinSetup
+    }
+
+    private fun signOut() {
+        vault.clear(); pin.clear(); session = null; error = null; stage = Stage.SignedOut
+    }
+
+    private fun work(block: suspend () -> Unit) {
+        busy = true; error = null
+        scope.launch {
+            try {
+                block()
+            } catch (e: ApiError) {
+                when {
+                    e.signedOut && stage != Stage.SignedOut -> signOut()
+                    stage == Stage.Loading || stage is Stage.Locked -> stage = Stage.Problem(e.message)
+                    else -> error = e.message
+                }
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
+
+    private companion object { const val LOCK_AFTER_MS = 60_000L }
+}
