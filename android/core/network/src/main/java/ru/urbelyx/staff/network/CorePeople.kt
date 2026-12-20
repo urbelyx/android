@@ -36,7 +36,10 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
         val person = http.json("GET", "/people/${uuid(token, id)}", token)
         val open = tasks.list(token, "?assigneeId=${CoreHttp.q(person.getString("id"))}&status=assigned&status=in_progress&status=done&sort=due&limit=100")
         val now = java.time.Instant.now()
-        return StaffWorkerCard(toWorker(token, person, null), open.map { task ->
+        val channels = runCatching { http.json("GET", "/people/${person.getString("id")}/messenger", token).optJSONArray("items").objects() }.getOrDefault(emptyList())
+        return StaffWorkerCard(toWorker(token, person, null).copy(channels = channels.map { row ->
+            StaffWorkerChannel(row.optString("channel"), "MAX", linked = true, enabled = true, lastDeliveredAt = row.coreText("lastTestAt"), lastError = null)
+        }), open.map { task ->
             val due = task.coreText("dueAt")
             StaffWorkerApplication(
                 id = task.optLong("number"), publicNumber = "№${task.optLong("number")}", topic = CoreTasks.topic(task), status = CoreTasks.oldStatus(task),
@@ -61,6 +64,7 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
                 available = !absent, availabilityLabel = label,
                 state = when { row.optBoolean("offline") -> "offline"; absent -> "leave"; row.optInt("open") > 0 -> "busy"; else -> "available" },
                 statusLabel = label + if (row.optBoolean("onDuty")) ", на смене" else "",
+                statusUntil = row.coreText("absentUntil")?.take(10),
                 assignable = !absent, notAssignableReason = if (absent) label else null,
             )
         }
@@ -79,6 +83,7 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
                 .put("startsAt", dayStart(body.optString("from"))).put("endsAt", dayStart(body.optString("to"), plusDays = 1))
                 .apply { body.coreText("note")?.let { put("note", it) } }, key)
             "transfer" -> transfer(token, person, body, key)
+            "channels" -> http.json("DELETE", "/people/$person/messenger/${match.groupValues[3].ifBlank { "max" }}", token, idempotencyKey = key)
             else -> throw WorkerApiException(404, "Этого действия в новой платформе нет.", "not_found")
         }
     }
@@ -114,11 +119,11 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
             },
             state = when { offline -> "offline"; absent -> "leave"; (load?.optInt("open") ?: 0) > 0 -> "busy"; else -> "available" },
             statusLabel = when { offline -> "Не на связи"; absent -> "Отсутствует"; (load?.optInt("open") ?: 0) > 0 -> "Занят: ${load?.optInt("open")} в работе"; else -> "Свободен" },
-            statusUntil = null,
+            statusUntil = load?.coreText("absentUntil")?.take(10),
             assignable = !offline && !absent && person.optBoolean("active", true),
             notAssignableReason = if (offline) "Не на связи" else if (absent) "Отсутствует" else null,
             manualAvailability = person.coreText("availability"),
-            load = StaffWorkerLoad(load?.optInt("open") ?: 0, load?.optInt("inProgress") ?: 0, 0, 0),
+            load = StaffWorkerLoad(load?.optInt("open") ?: 0, load?.optInt("inProgress") ?: 0, load?.optInt("overdue") ?: 0, load?.optInt("review") ?: 0),
             specialties = person.optJSONArray("specialties")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty().map { StaffSpecialty(it, labels[it] ?: it) },
             channels = emptyList(),
             active = person.optBoolean("active", true) && person.optBoolean("hasLogin", true),

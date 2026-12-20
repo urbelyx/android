@@ -141,8 +141,11 @@ class StaffMobileApi(
         return StaffWorkerLoginCode(code, "${code.take(4)} ${code.drop(4)}", json.optString("expiresAt"))
     }
 
-    /** Проверочное уведомление сотруднику (в ядре — push на его телефон, мессенджер выбрать нельзя). */
-    fun testWorkerChannel(token: String, id: Long, kind: String) { http.json("POST", "/people/${people.uuid(token, id)}/push-test", token) }
+    /** Проверочное сообщение сотруднику в мессенджер (202); 429 — не чаще раза в минуту. */
+    fun testWorkerChannel(token: String, id: Long, kind: String) {
+        require(kind == "max") { "Проверить можно только MAX" }
+        http.json("POST", "/people/${people.uuid(token, id)}/messenger/max/test", token)
+    }
 
     /**
      * Команда раздела «Исполнители» с ключом повтора. Пути старого приложения (их же хранит офлайн-очередь)

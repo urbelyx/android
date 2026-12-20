@@ -104,11 +104,15 @@ class CoreStaffTest {
                 {"id":"66666666-6666-4666-8666-666666666661","kind":"complete","text":"Первый","authorName":"Пётр","createdAt":"2030-01-01T01:00:00Z"},
                 {"id":"66666666-6666-4666-8666-666666666662","kind":"return","text":"Нет фото","authorName":"Мастер","createdAt":"2030-01-01T02:00:00Z"},
                 {"id":"66666666-6666-4666-8666-666666666663","kind":"complete","text":"Второй","authorName":"Пётр","createdAt":"2030-01-01T03:00:00Z"}]}"""),
-            "GET /tasks/$TASK/photos" to (200 to """{"items":[{"id":"77777777-7777-4777-8777-777777777777","sizeBytes":10,"createdAt":"2030-01-01T03:00:00Z"}]}"""),
+            "GET /tasks/$TASK/photos" to (200 to """{"items":[
+                {"id":"77777777-7777-4777-8777-777777777777","sizeBytes":10,"width":640,"height":480,"noteId":"66666666-6666-4666-8666-666666666663","createdAt":"2030-01-01T03:00:00Z"},
+                {"id":"77777777-7777-4777-8777-777777777778","sizeBytes":10,"noteId":"66666666-6666-4666-8666-666666666661","createdAt":"2030-01-01T01:00:00Z"}]}"""),
         ))
         val reports = StaffMobileApi(ROOT) { core.open(it) }.completionReports("c-6", 41)
         assertEquals(listOf("Второй" to "pending", "Первый" to "returned"), reports.map { it.result to it.state })
         assertEquals("Нет фото", reports[1].reviewNote)
         assertEquals(1, reports[0].attachments.size)
+        assertEquals(640, reports[0].attachments.single().width)
+        assertEquals(1, reports[1].attachments.size)
     }
 }

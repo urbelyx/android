@@ -79,7 +79,7 @@ internal class CoreTasks(private val http: CoreHttp) {
             description = description(task),
             dueAt = task.coreText("dueAt").orEmpty(),
             departmentName = task.coreText("serviceName").orEmpty(),
-            departmentPhone = "",
+            departmentPhone = task.coreText("servicePhone").orEmpty(),
             completionReportState = reportState(task),
             completionResult = task.coreText("resultNote").orEmpty(),
             createdAt = task.coreText("receivedAt") ?: task.coreText("createdAt").orEmpty(),

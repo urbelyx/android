@@ -51,11 +51,11 @@ class StaffAppLoginApi(
             .filter { it.channel == "max" }
     }
 
-    /** Новый запрос входа через мессенджер: ссылка на бота. Числа для выбора в боте ядро не выдаёт — 0. */
+    /** Новый запрос входа через мессенджер: ссылка на бота и число, которое человек выберет в боте. */
     fun startMessengerLogin(channel: String): MessengerLoginStart {
         val (status, json) = http.raw("POST", "/auth/messenger/start", null, withDevice(JSONObject().put("channel", channel)))
         if (status !in 200..299 || json == null) throw failure(status, json)
-        return MessengerLoginStart(json.getString("requestToken"), 0, json.optString("expiresAt"), json.getString("link"))
+        return MessengerLoginStart(json.getString("requestToken"), json.optInt("matchCode"), json.optString("expiresAt"), json.getString("link"))
     }
 
     /** null — человек ещё не ответил в боте; результат — вход выполнен; исключение 410 — отклонён или устарел. */

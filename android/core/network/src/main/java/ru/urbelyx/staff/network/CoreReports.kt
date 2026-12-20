@@ -26,7 +26,7 @@ internal object CoreReports {
 
     /**
      * Отчёты: каждая отметка «выполнено» — отдельный отчёт. Последний — на проверке (задача done) или принят (closed);
-     * предыдущие — возвращены, с причиной из следующей записи возврата. Фото ядро хранит у задачи — показываем у последнего.
+     * предыдущие — возвращены, с причиной из следующей записи возврата. Фото — у своего отчёта (noteId).
      */
     fun reports(task: JSONObject, notes: List<JSONObject>, photos: List<JSONObject>): List<StaffCompletionReport> {
         val sorted = notes.sortedBy { it.optString("createdAt") }
@@ -50,8 +50,9 @@ internal object CoreReports {
                 reviewedAt = returned?.optString("createdAt") ?: if (state == "accepted") task.coreText("closedAt") else null,
                 reviewerName = returned?.coreText("authorName"),
                 reviewNote = returned?.coreText("text"),
-                attachments = if (!last) emptyList() else photos.map { photo ->
-                    StaffReportAttachment(CoreIds.number(photo.getString("id")), photo.optString("createdAt"), 0, 0, photo.optLong("sizeBytes"), true)
+                // Фото привязано к отчёту (noteId); фото без отчёта — у последнего.
+                attachments = photos.filter { photo -> photo.coreText("noteId")?.let { it == note.getString("id") } ?: last }.map { photo ->
+                    StaffReportAttachment(CoreIds.number(photo.getString("id")), photo.optString("createdAt"), photo.optInt("width"), photo.optInt("height"), photo.optLong("sizeBytes"), true)
                 },
             )
         }.reversed()
