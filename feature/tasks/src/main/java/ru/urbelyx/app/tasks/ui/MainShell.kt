@@ -1,0 +1,86 @@
+package ru.urbelyx.app.tasks.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.automirrored.outlined.Assignment
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.launch
+import ru.urbelyx.app.design.ui.AppDrawerSheet
+import ru.urbelyx.app.design.ui.EmptyState
+import ru.urbelyx.app.design.ui.NavItem
+import ru.urbelyx.app.design.ui.TopBar
+import ru.urbelyx.app.model.RoleTitles
+import ru.urbelyx.app.tasks.AppController
+import ru.urbelyx.app.tasks.Section
+import ru.urbelyx.app.tasks.Sections
+import ru.urbelyx.app.tasks.SignedIn
+
+/** Рабочие экраны: боковое меню по правам, список, карточка задачи, сотрудники, профиль. */
+@Composable
+fun MainShell(controller: AppController, session: SignedIn, version: String) {
+    val sections = Sections.of(session.me)
+    var sectionIndex by rememberSaveable { mutableIntStateOf(0) }
+    var profile by rememberSaveable { mutableStateOf(false) }
+    var openTaskId by rememberSaveable { mutableStateOf<String?>(null) }
+    var refreshKey by rememberSaveable { mutableIntStateOf(0) }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val section = sections.getOrNull(sectionIndex)
+
+    if (openTaskId != null) {
+        BackHandler { openTaskId = null }
+        Column(Modifier.fillMaxSize()) {
+            TopBar("Задача", onBack = { openTaskId = null })
+            TaskDetailScreen(session, openTaskId!!, onChanged = { refreshKey++ }, onSignedOut = controller::signedOut)
+        }
+        return
+    }
+    ModalNavigationDrawer(drawerState = drawer, drawerContent = {
+        AppDrawerSheet(
+            name = session.me.name, roleLine = RoleTitles.line(session.me.roles),
+            items = sections.map { NavItem(it.title, icon(it), tag = "nav_${it.name.lowercase()}") },
+            selected = sectionIndex, onSelect = { sectionIndex = it; profile = false; scope.launch { drawer.close() } },
+            profile = NavItem("Профиль и настройки", Icons.Filled.Settings, tag = "nav_profile"), profileSelected = profile,
+            onProfile = { profile = true; scope.launch { drawer.close() } }, version = "Версия $version",
+        )
+    }) {
+        Column(Modifier.fillMaxSize()) {
+            val title = if (profile) "Профиль" else section?.title ?: "Urbelyx"
+            TopBar(title, subtitle = session.me.name, onMenu = { scope.launch { drawer.open() } }) {
+                if (!profile && section != Section.PEOPLE) IconButton(onClick = { refreshKey++ }, Modifier.testTag("refresh")) { Icon(Icons.Filled.Refresh, "Обновить") }
+            }
+            when {
+                profile -> ProfileScreen(session, version, controller::askPasswordChange, controller::askPinChange, controller::logout)
+                section == Section.MY_TASKS -> TaskListScreen(session, mine = true, refreshKey, { openTaskId = it.id }, controller::signedOut)
+                section == Section.TASKS -> TaskListScreen(session, mine = false, refreshKey, { openTaskId = it.id }, controller::signedOut)
+                section == Section.PEOPLE -> PeopleScreen(session)
+                else -> EmptyState("Разделов нет", "Для вашей роли в приложении пока нет разделов. Обратитесь к администратору.")
+            }
+        }
+    }
+}
+
+private fun icon(section: Section) = when (section) {
+    Section.MY_TASKS -> Icons.AutoMirrored.Outlined.Assignment
+    Section.TASKS -> Icons.AutoMirrored.Filled.List
+    Section.PEOPLE -> Icons.Outlined.Groups
+}
