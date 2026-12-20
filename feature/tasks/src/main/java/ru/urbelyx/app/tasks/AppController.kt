@@ -13,11 +13,13 @@ import ru.urbelyx.app.network.PinLock
 import ru.urbelyx.app.network.PinResult
 import ru.urbelyx.app.network.PlatformApi
 import ru.urbelyx.app.network.SessionVault
-import ru.urbelyx.app.network.confirmSecondFactor
+import ru.urbelyx.app.network.DeviceVault
+import ru.urbelyx.app.network.decideLoginRequest
+import ru.urbelyx.app.network.loginRequests
+import ru.urbelyx.app.network.resetTrustedDevice
+import ru.urbelyx.app.network.trustedDevice
+import ru.urbelyx.app.model.LoginRequest
 import ru.urbelyx.app.network.loginByCode
-import ru.urbelyx.app.network.secondFactor
-import ru.urbelyx.app.network.startSecondFactorSetup
-import ru.urbelyx.app.model.SecondFactorSetup as Setup
 
 /** Где сейчас приложение: от входа до рабочих экранов. */
 sealed interface Stage {
@@ -28,8 +30,8 @@ sealed interface Stage {
     data object PinSetup : Stage
     /** Вход по паролю принят, нужен код из приложения-аутентификатора. */
     data object SecondFactorCode : Stage
-    /** Подключение второго шага: обязательно для роли ([required]) или по желанию из профиля. */
-    data class SecondFactorSetup(val required: Boolean) : Stage
+    /** Телефон новый: ждёт подтверждения начальника. [text] — готовая строка ядра, [who] — кто может подтвердить. */
+    data class DeviceWaiting(val text: String?, val who: String?) : Stage
     data class Locked(val wrongLeft: Int? = null) : Stage
     data object Main : Stage
     /** Ядро больше не обслуживает эту сборку (426) — только скачать новую. */
@@ -47,6 +49,8 @@ class AppController(
     private val scope: CoroutineScope,
     /** Номер этой сборки (versionCode) — для проверки обязательного обновления. */
     private val appBuild: Int = 0,
+    /** Номер установки и секрет доверенного телефона; null — в тестах без Android. */
+    private val deviceVault: DeviceVault? = null,
     /** Ключ устройства для уведомлений (FCM); null — уведомлений в этой сборке нет. */
     private val deviceToken: (suspend () -> String?)? = null,
 ) {
@@ -62,6 +66,13 @@ class AppController(
     fun openTask(id: String) { taskToOpen = id }
 
     fun taskOpened() { taskToOpen = null }
+
+    /** Уведомление «новый телефон сотрудника» — открыть «Сотрудники», где его подтверждают. */
+    var peopleToOpen by mutableStateOf(false); private set
+
+    fun openPeople() { peopleToOpen = true }
+
+    fun peopleOpened() { peopleToOpen = false }
 
     val pinIsSet: Boolean get() = pin.isSet
 
@@ -80,8 +91,6 @@ class AppController(
 
     /** Логин и пароль ждут кода второго шага — только в памяти, до ввода кода или отмены. */
     private var pending: Pair<String, String>? = null
-    /** Секрет подключения второго шага — только в памяти, пока открыт экран подключения. */
-    var setup by mutableStateOf<Setup?>(null); private set
     private var setupNeeded = false
 
     fun login(login: String, password: String) = work {
@@ -124,35 +133,6 @@ class AppController(
         vault.write(s.token)
         setupNeeded = s.mustSetUpSecondFactor
         if (s.mustChangePassword) stage = Stage.ChangePassword(required = true) else openSession(s.token)
-    }
-
-    /** Экран подключения второго шага: получить новый секрет. Уже подключён (409) — просто дальше. */
-    fun startSetup() = work {
-        val token = vault.read() ?: return@work signOut()
-        setup = try { io { api.startSecondFactorSetup(token) } } catch (e: ApiError) {
-            if (e.conflict) { finishSetup(); return@work }
-            throw e
-        }
-    }
-
-    fun confirmSetup(code: String) = work {
-        val token = vault.read() ?: return@work signOut()
-        try { io { api.confirmSecondFactor(token, code) } } catch (e: ApiError) {
-            if (e.invalidCode) { error = "Код не подходит. Проверьте время на телефоне и введите новый код."; return@work }
-            throw e
-        }
-        finishSetup()
-    }
-
-    /** Подключить второй шаг по желанию — из профиля. */
-    fun askSecondFactorSetup() { error = null; setup = null; stage = Stage.SecondFactorSetup(required = false) }
-
-    fun cancelSetup() { setup = null; if (session != null) stage = Stage.Main else logout() }
-
-    private suspend fun finishSetup() {
-        setup = null; setupNeeded = false
-        val token = vault.read() ?: return signOut()
-        if (session == null) openSession(token) else stage = if (pin.isSet) Stage.Main else Stage.PinSetup
     }
 
     fun changePassword(current: String, next: String) = work {
@@ -199,19 +179,68 @@ class AppController(
         val since = backgroundAt ?: return
         backgroundAt = null
         if (stage == Stage.Main && pin.isSet && System.currentTimeMillis() - since > LOCK_AFTER_MS) stage = Stage.Locked()
+        checkLoginRequests()
     }
 
     private suspend fun openSession(token: String) {
         val me = io { api.me(token) }
-        // Второй шаг обязателен для роли, а не подключён: до подключения ядро не пускает к работе.
-        val mustSetUp = setupNeeded || runCatching { io { api.secondFactor(token) } }.getOrNull()?.let { it.required && !it.enabled } == true
-        if (mustSetUp) { setup = null; stage = Stage.SecondFactorSetup(required = true); return }
+        // Старое ядро (0.14.0) требовало подключить приложение-аутентификатор.
+        if (setupNeeded) { stage = Stage.Problem("Этот способ входа в приложении не поддерживается. Обратитесь к администратору."); return }
+        // Новый телефон ждёт подтверждения начальника: до этого ядро к работе не пускает (0.16.0).
+        if (!deviceReady(token, me.userId)) return
         val signedIn = SignedIn(api, token, me)
         runCatching { signedIn.loadReference() }
         session = signedIn
         stage = if (pin.isSet) Stage.Main else Stage.PinSetup
         registerDevice(token)
+        checkLoginRequests()
     }
+
+    /** Подтверждён ли телефон. Первый ответ approved приносит секрет для кодов входа в панель — сохраняем его. */
+    private suspend fun deviceReady(token: String, personId: String): Boolean {
+        val device = runCatching { io { api.trustedDevice(token) } }.getOrElse { e -> if (e is ApiError && e.status == 404) return true else throw e }
+        device.secret?.let { deviceVault?.saveSecret(personId, it) }
+        if (device.state != "pending") return true
+        stage = Stage.DeviceWaiting(device.message, device.waitingFor)
+        return false
+    }
+
+    /** Экран ожидания спрашивает раз в несколько секунд: подтвердили — открываем рабочие экраны. */
+    fun checkDevice() = work {
+        val token = vault.read() ?: return@work signOut()
+        openSession(token)
+    }
+
+    /** Есть ли у телефона секрет для кода входа в панель. */
+    fun panelSecret(): String? = session?.me?.userId?.let { deviceVault?.secret(it) }
+
+    /** Секрет потерян (очистили данные): попросить начальника подтвердить телефон заново. */
+    fun resetDevice() = work {
+        val token = vault.read() ?: return@work signOut()
+        io { api.resetTrustedDevice(token) }
+        deviceVault?.clearSecret()
+        session = null
+        openSession(token)
+    }
+
+    /** Вход в панель ждёт ответа «Это вы?» — показываем поверх рабочих экранов. */
+    var loginRequest by mutableStateOf<LoginRequest?>(null); private set
+
+    /** Проверить ждущие входы в панель: по уведомлению и при открытии приложения (вдруг уведомление не дошло). */
+    fun checkLoginRequests() {
+        val s = session ?: return
+        scope.launch { runCatching { io { api.loginRequests(s.token) } }.getOrNull()?.let { loginRequest = it.firstOrNull() } }
+    }
+
+    /** «Это я» с нажатым числом или «Нет, это не я». */
+    fun answerLoginRequest(approve: Boolean, number: String?) {
+        val s = session ?: return
+        val request = loginRequest ?: return
+        loginRequest = null
+        work { io { api.decideLoginRequest(s.token, request.id, approve, number) } }
+    }
+
+    fun dismissLoginRequest() { loginRequest = null }
 
     /** Привязать телефон к уведомлениям этого входа. Ошибка не мешает работе: приложение работает и без них. */
     private fun registerDevice(token: String) {
@@ -220,7 +249,7 @@ class AppController(
     }
 
     private fun signOut() {
-        vault.clear(); pin.clear(); session = null; error = null; pending = null; setup = null; setupNeeded = false
+        vault.clear(); pin.clear(); session = null; error = null; pending = null; setupNeeded = false
         stage = Stage.SignedOut
     }
 
@@ -232,7 +261,7 @@ class AppController(
             } catch (e: ApiError) {
                 when {
                     e.updateRequired -> stage = Stage.UpdateRequired(e.update)
-                    e.secondFactorSetupRequired -> { setup = null; stage = Stage.SecondFactorSetup(required = true) }
+                    e.deviceApprovalRequired -> { session = null; stage = Stage.DeviceWaiting(null, null) }
                     e.signedOut && stage != Stage.SignedOut -> signOut()
                     stage == Stage.Loading || stage is Stage.Locked -> stage = Stage.Problem(e.message)
                     else -> error = e.message

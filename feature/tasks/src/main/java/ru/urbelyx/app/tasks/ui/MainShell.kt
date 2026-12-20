@@ -57,6 +57,12 @@ fun MainShell(controller: AppController, session: SignedIn, version: String) {
     val section = sections.getOrNull(sectionIndex)
     // Нажали на уведомление — открыть его задачу поверх текущего раздела.
     val fromNotification = controller.taskToOpen
+    LaunchedEffect(controller.peopleToOpen) {
+        if (controller.peopleToOpen) {
+            sections.indexOf(Section.PEOPLE).takeIf { it >= 0 }?.let { sectionIndex = it; profile = false; openTaskId = null; creating = false }
+            controller.peopleOpened()
+        }
+    }
     LaunchedEffect(fromNotification) {
         if (fromNotification != null) { creating = false; profile = false; openTaskId = fromNotification; controller.taskOpened() }
     }
@@ -104,7 +110,7 @@ fun MainShell(controller: AppController, session: SignedIn, version: String) {
             }
             when {
                 profile -> ProfileScreen(session, version, controller::askPasswordChange, controller::askPinChange,
-                    controller::askSecondFactorSetup, controller::logout)
+                    controller.panelSecret(), controller::logout)
                 section == Section.MY_TASKS -> saved.SaveableStateProvider("my_tasks") {
                     TaskListScreen(session, mine = true, refreshKey, { openTaskId = it.id }, controller::signedOut)
                 }

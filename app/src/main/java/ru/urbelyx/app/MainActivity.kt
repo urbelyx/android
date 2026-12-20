@@ -7,6 +7,8 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import ru.urbelyx.app.network.DeviceVault
 import ru.urbelyx.app.network.PinLock
 import ru.urbelyx.app.network.PreferencesPinStore
 import ru.urbelyx.app.network.SessionVault
@@ -25,10 +27,13 @@ class MainActivity : ComponentActivity() {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         val app = application as UrbelyxApp
         val push = app.pushConfig.configured
+        val device = DeviceVault(this)
+        app.api.device = device.deviceId to device.deviceName
         controller = AppController(app.api, SessionVault(this), PinLock(PreferencesPinStore(this)), lifecycleScope,
-            BuildConfig.VERSION_CODE, deviceToken = if (push) ({ Push.deviceToken() }) else null)
+            BuildConfig.VERSION_CODE, device, deviceToken = if (push) ({ Push.deviceToken() }) else null)
         controller.start()
-        PushOpen.take(intent)?.let(controller::openTask)
+        openFrom(intent)
+        lifecycleScope.launch { Push.loginRequests.collect { controller.checkLoginRequests() } }
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         setContent { AppRoot(controller, BuildConfig.VERSION_NAME, dark, notifications = push) }
     }
@@ -36,6 +41,14 @@ class MainActivity : ComponentActivity() {
     /** Нажали на уведомление, когда приложение уже открыто. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        openFrom(intent)
+    }
+
+    private fun openFrom(intent: Intent?) {
+        when (PushOpen.takeKind(intent)) {
+            "login_request" -> controller.checkLoginRequests()
+            "device_pending" -> controller.openPeople()
+        }
         PushOpen.take(intent)?.let(controller::openTask)
     }
 

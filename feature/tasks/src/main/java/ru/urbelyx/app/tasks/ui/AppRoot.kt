@@ -46,6 +46,7 @@ fun AppRoot(controller: AppController, version: String, dark: Boolean, notificat
         Box(Modifier.fillMaxSize().navigationBarsPadding()) {
             if (working && session != null) MainShell(controller, session, version)
             if (notifications && stage == Stage.Main) AskNotificationsOnce()
+            if (stage == Stage.Main) controller.loginRequest?.let { LoginRequestDialog(controller, it) }
             if (stage != Stage.Main) Cover(covered = working) { StageScreen(controller, stage) }
         }
     }
@@ -71,7 +72,7 @@ private fun StageScreen(controller: AppController, stage: Stage) {
         is Stage.Locked -> PinUnlockScreen(stage.wrongLeft, controller::unlock, controller::logout)
         is Stage.UpdateRequired -> UpdateScreen(stage.update)
         Stage.SecondFactorCode -> SecondFactorCodeScreen(controller)
-        is Stage.SecondFactorSetup -> SecondFactorSetupScreen(controller, stage.required)
+        is Stage.DeviceWaiting -> DeviceWaitingScreen(controller, stage.text, stage.who)
         Stage.Main -> Unit
     }
 }

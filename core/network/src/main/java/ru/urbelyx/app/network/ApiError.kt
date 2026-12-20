@@ -32,6 +32,9 @@ class ApiError(
     /** Код из приложения-аутентификатора не подошёл. */
     val invalidCode: Boolean get() = code == "invalid_code"
 
+    /** Телефон ждёт подтверждения начальника: до этого ядро отвечает только на «кто я», выход и состояние телефона. */
+    val deviceApprovalRequired: Boolean get() = code == "device_approval_required"
+
     /** Для роли обязателен второй шаг входа, а он не подключён: до подключения работать нельзя. */
     val secondFactorSetupRequired: Boolean get() = code == "second_factor_setup_required"
 
