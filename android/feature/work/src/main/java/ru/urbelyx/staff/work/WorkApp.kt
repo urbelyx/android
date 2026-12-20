@@ -123,8 +123,9 @@ fun WorkApp(
     appVersionName: String = "—",
     readUri: (Uri) -> ByteArray?,
     mimeType: (Uri) -> String?,
-    createCameraCaptureUri: () -> Uri?,
+    createCameraCaptureUri: (Long) -> Uri?,
     cleanupCameraCapture: (Uri) -> Unit,
+    takePendingCameraCapture: (Long) -> Uri? = { null },
     localLockEnabled: Boolean,
     onChangeLocalLock: (Boolean) -> Unit,
     prototypeEnabled: Boolean = false,
@@ -703,7 +704,9 @@ fun WorkApp(
                                                     selected = ApplicationDetails(it, emptyList())
                                                     selectedAssignmentState = "REVOKED"
                                                     offlineMode = true
-                                                    error = appContext.getString(R.string.staff_revoke_draft_preserved)
+                                                    error = if (failure.isApplicationTransferred) {
+                                                        appContext.getString(R.string.staff_application_transferred, failure.message)
+                                                    } else appContext.getString(R.string.staff_revoke_draft_preserved)
                                                 }
                                             }
                                         } else applyUnauthorized(failure)
@@ -1306,6 +1309,7 @@ fun WorkApp(
                         },
                         createCameraCaptureUri = createCameraCaptureUri,
                         cleanupCameraCapture = cleanupCameraCapture,
+                        takePendingCameraCapture = takePendingCameraCapture,
                     )
                     else -> when (area) {
                         StaffArea.HOME, StaffArea.WORK -> WorkerTasksScreen(

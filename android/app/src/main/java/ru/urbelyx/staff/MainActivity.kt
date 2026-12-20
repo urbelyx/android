@@ -46,6 +46,7 @@ import ru.urbelyx.staff.network.StaffAppUpdate
 import ru.urbelyx.staff.network.StaffApkIntegrity
 import ru.urbelyx.staff.offline.OfflineDatabase
 import ru.urbelyx.staff.offline.WorkerOfflineRepository
+import ru.urbelyx.staff.work.CameraCaptureJournal
 import ru.urbelyx.staff.work.WorkApp
 import ru.urbelyx.staff.design.R as DesignR
 import java.io.File
@@ -128,8 +129,9 @@ class MainActivity : FragmentActivity() {
                             output.toByteArray()
                         } },
                         mimeType = { uri -> contentResolver.getType(uri) },
-                        createCameraCaptureUri = { createCameraCaptureUri() },
+                        createCameraCaptureUri = { createCameraCaptureUri(it) },
                         cleanupCameraCapture = { cleanupCameraCapture(it) },
+                        takePendingCameraCapture = { takePendingCameraCapture(it) },
                         localLockEnabled = localLockEnabled,
                         onChangeLocalLock = { enabled -> changeLocalLock(enabled) },
                         prototypeEnabled = BuildConfig.DEBUG,
@@ -301,10 +303,19 @@ class MainActivity : FragmentActivity() {
         prompt.authenticate(promptInfo)
     }
 
-    private fun createCameraCaptureUri(): Uri? = runCatching {
-        val directory = File(cacheDir, "camera-capture").apply { mkdirs() }
+    private val cameraCaptureDirectory get() = File(cacheDir, "camera-capture")
+
+    private fun createCameraCaptureUri(applicationId: Long): Uri? = runCatching {
+        val directory = cameraCaptureDirectory.apply { mkdirs() }
         val file = File.createTempFile("staff-photo-", ".jpg", directory)
+        // Записка переживает выгрузку приложения: экран заявки заберёт снимок, даже если ответ камеры потеряется.
+        CameraCaptureJournal(directory).remember(applicationId, file.name)
         FileProvider.getUriForFile(this, "$packageName.camera-files", file)
+    }.getOrNull()
+
+    private fun takePendingCameraCapture(applicationId: Long): Uri? = runCatching {
+        val directory = cameraCaptureDirectory
+        CameraCaptureJournal(directory).take(applicationId)?.let { FileProvider.getUriForFile(this, "$packageName.camera-files", File(directory, it)) }
     }.getOrNull()
 
     private fun cleanupCameraCapture(uri: Uri) {
