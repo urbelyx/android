@@ -218,6 +218,28 @@ class StaffMobileApi(
         return mapOf("active" to c.optInt("open") + done, "new" to c.optInt("new"), "urgent" to c.optInt("escalated"), "awaiting_review" to done)
     }
 
+    /**
+     * Ждущие входы в панель этого человека — экран «Это вы?» (GET /me/login-requests, договор 0.16.0).
+     * Ядро отвечает только доверенному телефону; 403 — телефон не доверенный, ждать нечего.
+     */
+    fun loginRequests(token: String): List<PanelLoginRequest> = try {
+        http.json("GET", "/me/login-requests", token).optJSONArray("items").objects().mapNotNull { row ->
+            val id = row.optString("id").takeIf { LOGIN_REQUEST_ID.matches(it) } ?: return@mapNotNull null
+            val choices = row.optJSONArray("choices")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty().filter { it.isNotBlank() }
+            PanelLoginRequest(id, row.coreText("where") ?: "Панель", choices, row.optString("expiresAt"))
+        }
+    } catch (error: WorkerApiException) {
+        if (error.status == 403) emptyList() else throw error
+    }
+
+    /** «Да, это я» с нажатым числом или «Нет» (number = null). 409 not_pending — вход уже не ждёт ответа. */
+    fun decideLogin(token: String, requestId: String, number: String?) {
+        require(LOGIN_REQUEST_ID.matches(requestId))
+        val body = JSONObject().put("decision", if (number != null) "approve" else "deny")
+        number?.let { body.put("number", it) }
+        http.json("POST", "/me/login-requests/$requestId", token, body)
+    }
+
     /** Вкладки очереди мастера. */
     val queueFilters: List<String> get() = QUEUE_FILTERS
 
@@ -286,3 +308,7 @@ class StaffMobileApi(
 }
 
 private val QUEUE_FILTERS = listOf("active", "new", "urgent", "awaiting_review")
+private val LOGIN_REQUEST_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
+
+/** Вход в панель, который ждёт ответа на телефоне: откуда (where) и три числа на выбор. */
+data class PanelLoginRequest(val id: String, val where: String, val choices: List<String>, val expiresAt: String)

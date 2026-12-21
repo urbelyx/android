@@ -90,6 +90,10 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         // Номер сборки уходит в каждом запросе: ядро по нему требует обновиться (426).
         ru.urbelyx.staff.network.CoreClient.appBuild = BuildConfig.VERSION_CODE
+        // Номер установки и название телефона уходят при входе: по ним ядро узнаёт доверенный телефон
+        // (подтверждение входа в панель «Это вы?»). Номер — случайный, один на установку, в резервную копию не попадает.
+        ru.urbelyx.staff.network.CoreClient.device = installId() to
+            listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL).filter(String::isNotBlank).distinct().joinToString(" ").ifBlank { "Android" }.take(100)
         // Тёмная тема телефона — светлые значки строки состояния и навигации; под бирюзовой шапкой их делает светлыми TopBar.
         val darkTheme = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -157,6 +161,14 @@ class MainActivity : FragmentActivity() {
                 setContent { StartupStorageScreen(getString(DesignR.string.staff_error_local_storage)) }
             }
         }
+    }
+
+    private fun installId(): String {
+        val prefs = getSharedPreferences("staff_device", MODE_PRIVATE)
+        prefs.getString("install_id", null)?.let { return it }
+        val id = java.util.UUID.randomUUID().toString()
+        prefs.edit().putString("install_id", id).apply()
+        return id
     }
 
     override fun onStop() {

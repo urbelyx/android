@@ -38,7 +38,7 @@ data class StaffPushMessage(
 
     companion object {
         const val TYPE_SESSION_REVOKED = "session_revoked"
-        private val SCREENS = setOf("application", "resident_chat", "home", "none")
+        private val SCREENS = setOf("application", "resident_chat", "home", "none", "login_request")
         private val REQUEST_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
 
         /**
