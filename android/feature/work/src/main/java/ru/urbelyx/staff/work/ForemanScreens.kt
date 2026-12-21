@@ -148,7 +148,7 @@ fun ForemanQueueScreen(
         item {
             Column(Modifier.testTag("foreman_summary")) {
                 if (showDispatchFilters) FilterTabs(queueFilters.map { (key, label) -> context.getString(label) to countFor(key) },
-                    queueFilters.indexOfFirst { it.first == filter }.coerceAtLeast(0), tags = queueFilters.map { "ads_filter_${it.first}" }) { onFilter(queueFilters[it].first) }
+                    queueFilters.indexOfFirst { it.first == filter }.coerceAtLeast(0), tags = queueFilters.map { "ads_filter_${it.first}" }, reserveCounts = true) { onFilter(queueFilters[it].first) }
                 else FilterTabs(listOf("Все" to applications.size, "Ждут" to unassigned.size, "Срочно" to urgent.size, "Проверка" to review.size), localTab,
                     tags = listOf("foreman_tab_all", "foreman_tab_unassigned", "foreman_tab_urgent", "foreman_tab_review")) { localTab = it }
                 if (loading && applications.isEmpty()) {

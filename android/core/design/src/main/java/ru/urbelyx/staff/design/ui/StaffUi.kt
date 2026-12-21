@@ -296,7 +296,7 @@ private fun BarButton(icon: ImageVector, label: String, modifier: Modifier, onCl
  * Число — тем же цветом, но приглушённее; подчёркивание ровно под подписью.
  */
 @Composable
-fun FilterTabs(items: List<Pair<String, Int?>>, selected: Int, tags: List<String>? = null, onSelect: (Int) -> Unit = {}) {
+fun FilterTabs(items: List<Pair<String, Int?>>, selected: Int, tags: List<String>? = null, reserveCounts: Boolean = false, onSelect: (Int) -> Unit = {}) {
     Column(Modifier.fillMaxWidth().background(p.surface)) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.Bottom) {
             items.forEachIndexed { index, (label, count) ->
@@ -309,7 +309,14 @@ fun FilterTabs(items: List<Pair<String, Int?>>, selected: Int, tags: List<String
                             Text(label, color = Color.Transparent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                             Text(label, color = color, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false)
                         }
-                        if (count != null) { Spacer(Modifier.width(5.dp)); Text("$count", color = color.copy(alpha = if (on) .8f else .7f), fontSize = 13.sp, maxLines = 1) }
+                        if (reserveCounts) {
+                            // Число приходит не сразу: место под него (до двух цифр) занято заранее, вкладки справа не уезжают.
+                            Spacer(Modifier.width(5.dp))
+                            Box(contentAlignment = Alignment.CenterStart) {
+                                Text("88", color = Color.Transparent, fontSize = 13.sp, maxLines = 1)
+                                if (count != null) Text("$count", color = color.copy(alpha = if (on) .8f else .7f), fontSize = 13.sp, maxLines = 1)
+                            }
+                        } else if (count != null) { Spacer(Modifier.width(5.dp)); Text("$count", color = color.copy(alpha = if (on) .8f else .7f), fontSize = 13.sp, maxLines = 1) }
                     }
                     Box(Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp)).background(if (on) p.accent else Color.Transparent))
                 }
