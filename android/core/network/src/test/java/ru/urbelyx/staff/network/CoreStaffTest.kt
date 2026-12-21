@@ -115,4 +115,19 @@ class CoreStaffTest {
         assertEquals(640, reports[0].attachments.single().width)
         assertEquals(1, reports[1].attachments.size)
     }
+
+    @Test
+    fun queueCountsComeForAllTabsAtOnce() {
+        val base = "GET /tasks?serviceId=$SERVICE&sort=due&limit=1"
+        val open = "&status=new&status=assigned&status=in_progress&status=done"
+        val core = stub(mapOf(
+            "$base$open" to (200 to """{"items":[],"total":6}"""),
+            "$base&status=new" to (200 to """{"items":[],"total":1}"""),
+            "$base$open&escalated=true" to (200 to """{"items":[],"total":4}"""),
+            "$base&status=done" to (200 to """{"items":[],"total":2}"""),
+        ))
+        val session = StaffAppLoginApi(ROOT) { core.open(it) }.login("chief", "pass").staffSession!!
+        val counts = StaffMobileApi(ROOT) { core.open(it) }.queueCounts(session.token, CoreIds.number(SERVICE))
+        assertEquals(mapOf("active" to 6, "new" to 1, "urgent" to 4, "awaiting_review" to 2), counts)
+    }
 }
