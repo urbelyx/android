@@ -60,6 +60,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -302,7 +303,10 @@ fun FilterTabs(items: List<Pair<String, Int?>>, selected: Int, tags: List<String
             items.forEachIndexed { index, (label, count) ->
                 val on = index == selected
                 val color = if (on) p.accent else p.muted
-                Column((tags?.getOrNull(index)?.let { Modifier.testTag(it) } ?: Modifier).clickable { onSelect(index) }.padding(horizontal = 8.dp).width(IntrinsicSize.Max)) {
+                // На узком телефоне вкладки не помещаются: выбранная сама выезжает в видимую часть строки.
+                val reveal = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+                if (on) androidx.compose.runtime.LaunchedEffect(selected) { reveal.bringIntoView() }
+                Column((tags?.getOrNull(index)?.let { Modifier.testTag(it) } ?: Modifier).bringIntoViewRequester(reveal).clickable { onSelect(index) }.padding(horizontal = 8.dp).width(IntrinsicSize.Max)) {
                     Row(Modifier.padding(top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         // Ширина подписи всегда по полужирному начертанию: при выборе вкладки соседние не сдвигаются.
                         Box(contentAlignment = Alignment.CenterStart) {
