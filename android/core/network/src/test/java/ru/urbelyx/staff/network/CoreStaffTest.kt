@@ -213,4 +213,28 @@ class CoreStaffTest {
         val detail = api.sectionItem(session.token, "debts", first.id)
         assertEquals("03.10.2026", detail.fields.single { it.label == "Свет отключён с" }.value)
     }
+
+    @Test
+    fun debtsTabsAndCardFollowCoreFiltersAndPremiseNumber() {
+        val core = CoreStub(mapOf(
+            "POST /auth/login" to (200 to """{"token":"c-debts-2","expiresAt":"x","mustChangePassword":false,"mustSetUpSecondFactor":false}"""),
+            "GET /me" to (200 to CoreStub.me("tasks.view" to "org", "debts.view" to "org")),
+            "GET /services" to (200 to """{"items":[{"id":"${CoreStub.SERVICE}","title":"ЖЭУ-1"}]}"""),
+            "GET /debts/premises" to (200 to """{"total":1,"items":[{"id":"pr-77","houseId":"h1","address":"Ленина, 5","premise":"12","amount":0,"months":0,"powerOffSince":"2026-10-03","firstSeenAt":"2026-12-11"}]}"""),
+            "GET /debts/premises/pr-77" to (200 to """{"id":"pr-77","address":"Ленина, 5","premise":"12","amount":0,"months":0,"powerOffSince":"2026-10-03","firstSeenAt":"2026-12-11","entrance":"2","floor":"4","period":"2026-11"}"""),
+        ))
+        val session = StaffAppLoginApi(ROOT) { core.open(it) }.login("director", "pass").staffSession!!
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        val power = api.sectionView(session.token, "debts", "", "power")
+        assertEquals(listOf("debtors", "power", "fresh", "all"), power.filters.map { it.id })
+        assertTrue(core.paths().any { it == "GET /debts/premises?power=off&sort=amount&limit=50" })
+        api.sectionView(session.token, "debts", "", "fresh")
+        assertTrue(core.paths().any { it == "GET /debts/premises?newDays=7&minMonths=1&sort=seen&limit=50" })
+        val item = power.items.single()
+        assertEquals("ppr-77", item.id)
+        val card = api.sectionItem(session.token, "debts", item.id)
+        assertTrue(core.paths().contains("GET /debts/premises/pr-77"))
+        assertEquals("2", card.fields.single { it.label == "Подъезд" }.value)
+        assertEquals("11.12.2026", card.fields.single { it.label == "В реестре с" }.value)
+    }
 }
