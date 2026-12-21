@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +70,7 @@ fun AdsReviewScreen(
 ) {
     val context = LocalContext.current
     var selectedForDecision by remember { mutableStateOf<StaffCompletionReport?>(null) }
-    var returnReason by remember { mutableStateOf("") }
+    var returnReason by rememberSaveable { mutableStateOf("") }
     var showReturn by remember { mutableStateOf(false) }
     val p = staffPalette
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 14.dp)) {

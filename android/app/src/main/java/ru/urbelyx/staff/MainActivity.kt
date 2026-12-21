@@ -90,9 +90,11 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         // Номер сборки уходит в каждом запросе: ядро по нему требует обновиться (426).
         ru.urbelyx.staff.network.CoreClient.appBuild = BuildConfig.VERSION_CODE
+        // Тёмная тема телефона — светлые значки строки состояния и навигации; под бирюзовой шапкой их делает светлыми TopBar.
+        val darkTheme = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = true
-            isAppearanceLightNavigationBars = true
+            isAppearanceLightStatusBars = !darkTheme
+            isAppearanceLightNavigationBars = !darkTheme
         }
         vault = SessionVault(this)
         // Запуск по нажатию на уведомление; после поворота экрана намерение не обрабатывается повторно.
@@ -335,12 +337,14 @@ class MainActivity : FragmentActivity() {
 }
 
 @Composable
-private fun LocalLockScreen(onUnlock: () -> Unit) {
-    Surface(Modifier.fillMaxSize(), color = Color(0xFFF4F7F8)) {
+private fun LocalLockScreen(onUnlock: () -> Unit) = ru.urbelyx.staff.design.ui.StaffUiTheme(dark = androidx.compose.foundation.isSystemInDarkTheme()) {
+    // Цвета из палитры: в тёмной теме экран ПИН тоже тёмный, а не белый.
+    val palette = ru.urbelyx.staff.design.ui.staffPalette
+    Surface(Modifier.fillMaxSize(), color = palette.canvas) {
         Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
-            Text(stringResource(DesignR.string.staff_local_lock_title), color = Color(0xFF213943), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(DesignR.string.staff_local_lock_title), color = palette.ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
-            Text(stringResource(DesignR.string.staff_local_lock_prompt_subtitle), color = Color(0xFF617681))
+            Text(stringResource(DesignR.string.staff_local_lock_prompt_subtitle), color = palette.muted)
             Spacer(Modifier.height(20.dp))
             Button(onClick = onUnlock) { Text(stringResource(DesignR.string.staff_local_lock_unlock)) }
         }
@@ -348,10 +352,11 @@ private fun LocalLockScreen(onUnlock: () -> Unit) {
 }
 
 @Composable
-private fun StartupStorageScreen(message: String) {
-    Surface(Modifier.fillMaxSize(), color = Color(0xFFF4F7F8)) {
+private fun StartupStorageScreen(message: String) = ru.urbelyx.staff.design.ui.StaffUiTheme(dark = androidx.compose.foundation.isSystemInDarkTheme()) {
+    val palette = ru.urbelyx.staff.design.ui.staffPalette
+    Surface(Modifier.fillMaxSize(), color = palette.canvas) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text(message, color = Color(0xFF213943))
+            Text(message, color = palette.ink)
         }
     }
 }
