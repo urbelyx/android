@@ -104,10 +104,9 @@ import androidx.compose.ui.unit.sp
 import ru.urbelyx.staff.model.Destination
 
 /*
- * Urbelyx Staff look approved by the owner on 17.11.2026 (android/docs/ui-direction.md).
- * One frame for every role: top bar with the network state, summary tiles, quick filters,
- * the same request card, a sticky action bar and a bottom navigation bar. Light and dark.
- * Role modules compose screens from these parts; the shell builds the bottom bar from FeatureRegistry.
+ * Вид Urbelyx Про, утверждённый владельцем 19.11.2026 (android/docs/staff-app-design-19-11.md, ui-direction.md):
+ * шапка с меткой сети, боковое меню по ролям (FeatureRegistry), вкладки-фильтры, общая карточка заявки,
+ * шторка синхронизации. Светлая и тёмная тема.
  */
 
 data class StaffPalette(
@@ -224,7 +223,7 @@ val StaffFieldShape = RoundedCornerShape(12.dp)
 /** Primary screen button: accent fill, 56 dp, 14 dp corners. */
 @Composable
 fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null, content: (@Composable () -> Unit)? = null) {
-    Button(onClick = onClick, modifier = modifier.fillMaxWidth().height(56.dp), enabled = enabled, shape = RoundedCornerShape(14.dp),
+    Button(onClick = onClick, modifier = modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = enabled, shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent, disabledContainerColor = p.line, disabledContentColor = p.muted)) {
         if (content != null) content() else {
             if (icon != null) { Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
@@ -236,7 +235,7 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
 /** Secondary button: outline in the line colour, ink text, same height and corners as [PrimaryButton]. */
 @Composable
 fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null, height: androidx.compose.ui.unit.Dp = 56.dp) {
-    OutlinedButton(onClick = onClick, modifier = modifier.fillMaxWidth().height(height), enabled = enabled, shape = RoundedCornerShape(14.dp),
+    OutlinedButton(onClick = onClick, modifier = modifier.fillMaxWidth().heightIn(min = height), enabled = enabled, shape = RoundedCornerShape(14.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, p.line),
         colors = ButtonDefaults.outlinedButtonColors(containerColor = p.surface, contentColor = p.ink, disabledContentColor = p.muted)) {
         if (icon != null) { Icon(icon, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
@@ -266,10 +265,39 @@ fun NetworkChip(offline: Boolean, pending: Int, failed: Int = 0, onClick: (() ->
     }
 }
 
+/**
+ * Под цветной шапкой значки строки состояния (часы, сеть, заряд) — светлые; тёмные на бирюзовой полосе почти не видны.
+ * Пока шапка на экране; потом прежний вид возвращается (экран входа светлый — там значки тёмные).
+ */
+@Composable
+private fun LightStatusBarIcons() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(view) {
+        var context = view.context
+        while (context is android.content.ContextWrapper && context !is android.app.Activity) context = context.baseContext
+        val window = (context as? android.app.Activity)?.window
+        if (window == null || view.isInEditMode) return@DisposableEffect onDispose { }
+        val restore: () -> Unit = if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val controller = window.insetsController
+            val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+            val before = (controller?.systemBarsAppearance ?: 0) and light
+            controller?.setSystemBarsAppearance(0, light)
+            ({ controller?.setSystemBarsAppearance(before, light) })
+        } else {
+            @Suppress("DEPRECATION") val flag = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            @Suppress("DEPRECATION") val before = window.decorView.systemUiVisibility and flag
+            @Suppress("DEPRECATION") run { window.decorView.systemUiVisibility = window.decorView.systemUiVisibility and flag.inv() }
+            ({ @Suppress("DEPRECATION") run { window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or before } })
+        }
+        onDispose { restore() }
+    }
+}
+
 @Composable
 fun TopBar(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null, backTag: String = "detail_back",
            onMenu: (() -> Unit)? = null, windowInsets: WindowInsets = WindowInsets.statusBars, trailing: @Composable () -> Unit = {}) {
     val onBar = p.onBar
+    LightStatusBarIcons()
     // targetSdk 35: на Android 15 окно рисуется под строкой состояния. Цвет полосы уходит под неё, а кнопки и заголовок —
     // ниже, иначе «Назад» и «Меню» оказываются под часами и нажимаются только нижним краем.
     Row(Modifier.fillMaxWidth().background(p.bar).windowInsetsPadding(windowInsets)
@@ -511,8 +539,8 @@ fun ActionBar(primary: String, secondary: String? = null, primaryIcon: ImageVect
     Column(Modifier.fillMaxWidth().background(p.surface)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (secondary != null) OutlinedButton(onClick = onSecondary, (secondaryTag?.let { Modifier.testTag(it) } ?: Modifier).weight(1f).height(56.dp), enabled = secondaryEnabled, shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(1.dp, p.line)) { Text(secondary, color = if (secondaryEnabled) p.ink else p.muted, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
-            Button(onClick = onPrimary, (primaryTag?.let { Modifier.testTag(it) } ?: Modifier).weight(if (secondary != null) 1.3f else 1f).height(56.dp), enabled = primaryEnabled, shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent, disabledContainerColor = p.line, disabledContentColor = p.muted)) {
+            if (secondary != null) OutlinedButton(onClick = onSecondary, (secondaryTag?.let { Modifier.testTag(it) } ?: Modifier).weight(1f).heightIn(min = 56.dp), enabled = secondaryEnabled, shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(1.dp, p.line)) { Text(secondary, color = if (secondaryEnabled) p.ink else p.muted, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+            Button(onClick = onPrimary, (primaryTag?.let { Modifier.testTag(it) } ?: Modifier).weight(if (secondary != null) 1.3f else 1f).heightIn(min = 56.dp), enabled = primaryEnabled, shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent, disabledContainerColor = p.line, disabledContentColor = p.muted)) {
                 if (primaryIcon != null) { Icon(primaryIcon, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
                 Text(primary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
@@ -689,7 +717,7 @@ fun RoleDrawerSheet(
 @Composable
 private fun DrawerRow(item: NavItem, on: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp)).background(if (on) p.accentSoft else Color.Transparent)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp)).background(if (on) p.accentSoft else Color.Transparent)
             .then(item.tag?.let { Modifier.testTag(it) } ?: Modifier).clickable(onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -743,10 +771,10 @@ fun SyncSheet(offline: Boolean, rows: List<SyncRow>, onDismiss: () -> Unit, onSe
                 }
             }
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onDismiss, Modifier.weight(1f).height(48.dp).testTag("sync_close"), shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, p.line)) {
+                OutlinedButton(onClick = onDismiss, Modifier.weight(1f).heightIn(min = 48.dp).testTag("sync_close"), shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, p.line)) {
                     Text("Закрыть", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
-                Button(onClick = onSend, Modifier.weight(1f).height(48.dp).testTag("sync_send"), enabled = rows.isNotEmpty(), shape = RoundedCornerShape(12.dp),
+                Button(onClick = onSend, Modifier.weight(1f).heightIn(min = 48.dp).testTag("sync_send"), enabled = rows.isNotEmpty(), shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent, disabledContainerColor = p.line, disabledContentColor = p.muted)) {
                     Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                     Text("Отправить", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)

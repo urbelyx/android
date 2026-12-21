@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -256,7 +257,7 @@ fun WorkerCardScreen(
                         }
                     }
                 }
-                Button(onClick = { absence = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("worker_absence"), shape = RoundedCornerShape(14.dp),
+                Button(onClick = { absence = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("worker_absence"), shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent)) { Text("Отпуск или больничный…", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
@@ -358,7 +359,7 @@ private fun AbsenceDialog(name: String, onDismiss: () -> Unit, onSave: (kind: St
     var kind by remember { mutableStateOf("leave") }
     var from by remember { mutableStateOf(LocalDate.now().format(RU_DATE)) }
     var to by remember { mutableStateOf(LocalDate.now().plusDays(6).format(RU_DATE)) }
-    var note by remember { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
     val fromIso = parseRuDate(from); val toIso = parseRuDate(to)
     val problem = when {
         fromIso == null || toIso == null -> "Даты в виде ДД.ММ.ГГГГ"
