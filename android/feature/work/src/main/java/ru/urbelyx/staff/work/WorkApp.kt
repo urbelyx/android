@@ -294,12 +294,14 @@ fun WorkApp(
         if (staffSession?.capabilities?.contains("queue.read") == true) {
             foremanCountsJob?.cancel()
             foremanCountsJob = scope.launch {
+                // Одним запросом /tasks/counts; ядро старее 0.27.0 — по запросу на вкладку, все разом.
                 val counts = runCatching {
-                    coroutineScope {
+                    withContext(Dispatchers.IO) { activeApi.queueCountsAtOnce(activeToken, departmentId) } ?: coroutineScope {
                         activeApi.queueFilters.map { f -> async(Dispatchers.IO) { f to activeApi.queueCount(activeToken, departmentId, f) } }.awaitAll()
+                            .mapNotNull { (f, n) -> n?.let { f to it } }.toMap()
                     }
                 }.getOrNull() ?: return@launch
-                if (token == activeToken && foremanDepartmentId == departmentId) foremanCounts = counts.mapNotNull { (f, n) -> n?.let { f to it } }.toMap()
+                if (token == activeToken && foremanDepartmentId == departmentId) foremanCounts = counts
             }
         }
         cacheKey?.let { key -> runCatching { withContext(Dispatchers.IO) {

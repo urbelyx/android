@@ -207,6 +207,17 @@ class StaffMobileApi(
     fun queueCount(token: String, departmentId: Long, filter: String): Int? =
         http.json("GET", "/tasks" + queueQuery(people.serviceUuid(token, departmentId), filter, 1), token).optInt("total", -1).takeIf { it >= 0 }
 
+    /**
+     * Все 4 числа одним запросом GET /tasks/counts (договор 0.27.0: поля new и escalated).
+     * null — ядро старее и этих полей не отдаёт; тогда спрашивать по вкладке ([queueCount]).
+     */
+    fun queueCountsAtOnce(token: String, departmentId: Long): Map<String, Int>? {
+        val c = http.json("GET", "/tasks/counts?serviceId=${CoreHttp.q(people.serviceUuid(token, departmentId))}", token)
+        if (!c.has("new") || !c.has("escalated")) return null
+        val done = c.optInt("awaitingConfirm")
+        return mapOf("active" to c.optInt("open") + done, "new" to c.optInt("new"), "urgent" to c.optInt("escalated"), "awaiting_review" to done)
+    }
+
     /** Вкладки очереди мастера. */
     val queueFilters: List<String> get() = QUEUE_FILTERS
 

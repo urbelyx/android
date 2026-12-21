@@ -130,4 +130,23 @@ class CoreStaffTest {
         val counts = StaffMobileApi(ROOT) { core.open(it) }.queueCounts(session.token, CoreIds.number(SERVICE))
         assertEquals(mapOf("active" to 6, "new" to 1, "urgent" to 4, "awaiting_review" to 2), counts)
     }
+
+    @Test
+    fun queueCountsInOneRequestFromCore027() {
+        val core = stub(mapOf(
+            "GET /tasks/counts?serviceId=$SERVICE" to (200 to """{"open":4,"awaitingConfirm":2,"new":1,"escalated":3,"unassigned":0,"needsAttention":0,"overdue":0,"inProgress":0,"emergency":0,"mine":0}"""),
+        ))
+        val session = StaffAppLoginApi(ROOT) { core.open(it) }.login("chief", "pass").staffSession!!
+        val counts = StaffMobileApi(ROOT) { core.open(it) }.queueCountsAtOnce(session.token, CoreIds.number(SERVICE))
+        assertEquals(mapOf("active" to 6, "new" to 1, "urgent" to 3, "awaiting_review" to 2), counts)
+    }
+
+    @Test
+    fun olderCoreWithoutNewCountsFallsBack() {
+        val core = stub(mapOf(
+            "GET /tasks/counts?serviceId=$SERVICE" to (200 to """{"open":4,"awaitingConfirm":2,"unassigned":0}"""),
+        ))
+        val session = StaffAppLoginApi(ROOT) { core.open(it) }.login("chief", "pass").staffSession!!
+        assertEquals(null, StaffMobileApi(ROOT) { core.open(it) }.queueCountsAtOnce(session.token, CoreIds.number(SERVICE)))
+    }
 }
