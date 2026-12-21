@@ -168,4 +168,20 @@ class CoreStaffTest {
         val s2 = StaffAppLoginApi(ROOT) { untrusted.open(it) }.login("chief", "pass").staffSession!!
         assertTrue(StaffMobileApi(ROOT) { untrusted.open(it) }.loginRequests(s2.token).isEmpty())
     }
+
+    @Test
+    fun residentReplyAndAiFollowCoreGrantsAndOrgSwitches() {
+        val off = CoreSessions.capabilities(org.json.JSONObject(chief))
+        assertTrue("application.resident_reply" !in off)
+        assertTrue(CoreSessions.modules(org.json.JSONObject(chief)).none { it.id == "ai" })
+
+        val on = org.json.JSONObject(chief).put("features", org.json.JSONObject().put("residentReplies", true).put("aiSuggestions", true).put("messengerLogin", false))
+        assertTrue("application.resident_reply" in CoreSessions.capabilities(on))
+        assertTrue(CoreSessions.modules(on).any { it.id == "ai" })
+
+        // Без права назначать (например, директор только смотрит) — ни ответа, ни подсказок, даже при включённых галочках.
+        val viewer = org.json.JSONObject(CoreStub.me("tasks.view" to "org")).put("features", on.getJSONObject("features"))
+        assertTrue("application.resident_reply" !in CoreSessions.capabilities(viewer))
+        assertTrue(CoreSessions.modules(viewer).none { it.id == "ai" })
+    }
 }
