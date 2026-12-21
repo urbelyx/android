@@ -51,7 +51,7 @@ git push origin staff-v1.1.0
    ```
 7. Выпуск одной командой (сначала без `--apply` — пробный прогон): см. [android-staff-release-distribution.md](android-staff-release-distribution.md).
    ```sh
-   scripts/release-staff-apk.sh --version X.Y.Z --version-code N --minimum M --changes-file /private/tmp/staff-changes-X.Y.Z.json --apply
+   scripts/release-staff-apk.sh --version X.Y.Z --version-code N --minimum M --minimum-build B --changes-file /private/tmp/staff-changes-X.Y.Z.json --apply   # сборка; --publish и --activate — только по слову владельца
    ```
 8. Проверить: сайт показывает новую версию и тот же текст, что в CHANGELOG; приложение на телефоне предлагает обновление.
 9. Закрыть веху, завести следующую, если её ещё нет.

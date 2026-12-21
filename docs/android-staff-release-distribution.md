@@ -7,7 +7,7 @@ The owner builds and signs the release APK on the trusted Mac with one command. 
 Prepare a JSON changelog array and run a dry-run first:
 
 ```sh
-scripts/release-staff-apk.sh --version 1.0.1 --version-code 2 --minimum 1.0.0 --changes-file /private/path/staff-changes.json
+scripts/release-staff-apk.sh --version 1.0.1 --version-code 2 --minimum 1.0.0 --minimum-build 1 --changes-file /private/path/staff-changes.json
 ```
 
 The script defaults to dry-run and performs no build or network operation. `--apply` is the explicit release action:
