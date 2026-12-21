@@ -304,7 +304,11 @@ fun FilterTabs(items: List<Pair<String, Int?>>, selected: Int, tags: List<String
                 val color = if (on) p.accent else p.muted
                 Column((tags?.getOrNull(index)?.let { Modifier.testTag(it) } ?: Modifier).clickable { onSelect(index) }.padding(horizontal = 8.dp).width(IntrinsicSize.Max)) {
                     Row(Modifier.padding(top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, color = color, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false)
+                        // Ширина подписи всегда по полужирному начертанию: при выборе вкладки соседние не сдвигаются.
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            Text(label, color = Color.Transparent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            Text(label, color = color, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false)
+                        }
                         if (count != null) { Spacer(Modifier.width(5.dp)); Text("$count", color = color.copy(alpha = if (on) .8f else .7f), fontSize = 13.sp, maxLines = 1) }
                     }
                     Box(Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp)).background(if (on) p.accent else Color.Transparent))

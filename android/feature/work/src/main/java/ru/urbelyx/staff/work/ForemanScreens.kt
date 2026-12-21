@@ -47,6 +47,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.CheckCircle
 import ru.urbelyx.staff.design.ui.FilterTabs
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -138,11 +139,15 @@ fun ForemanQueueScreen(
     val unassigned = applications.filter { it.assigneeUserId == null && foremanTone(it) != Tone.DONE }
     val urgent = applications.filter { open(it) && (StaffLanguage.isOverdue(it.dueAt) || StaffLanguage.isDueToday(it.dueAt) || it.priority in setOf("high", "urgent", "emergency")) }
     val review = applications.filter { foremanTone(it) == Tone.REVIEW }
+    // Число у вкладки остаётся, пока грузится другая: без этого подписи то теряют, то получают число и строка дёргается.
+    val knownCounts = remember { mutableStateMapOf<String, Int>() }
+    if (!loading) androidx.compose.runtime.SideEffect { knownCounts[filter] = applications.size }
+    fun countFor(key: String): Int? = if (key == filter && !loading) applications.size else knownCounts[key]
     val shown = (if (showDispatchFilters) applications else when (localTab) { 1 -> unassigned; 2 -> urgent; 3 -> review; else -> applications }).sortedWith(foremanUrgencyOrder)
     LazyColumn(Modifier.fillMaxSize().testTag("foreman_queue"), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.testTag("foreman_summary")) {
-                if (showDispatchFilters) FilterTabs(queueFilters.map { (key, label) -> context.getString(label) to (if (key == filter && !loading) applications.size else null) },
+                if (showDispatchFilters) FilterTabs(queueFilters.map { (key, label) -> context.getString(label) to countFor(key) },
                     queueFilters.indexOfFirst { it.first == filter }.coerceAtLeast(0), tags = queueFilters.map { "ads_filter_${it.first}" }) { onFilter(queueFilters[it].first) }
                 else FilterTabs(listOf("Все" to applications.size, "Ждут" to unassigned.size, "Срочно" to urgent.size, "Проверка" to review.size), localTab,
                     tags = listOf("foreman_tab_all", "foreman_tab_unassigned", "foreman_tab_urgent", "foreman_tab_review")) { localTab = it }
