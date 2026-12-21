@@ -102,6 +102,7 @@ class StaffMobileApi(
     private val http = CoreHttp(baseUrl, appVersionName, onAppUpdate, openConnection)
     private val tasks = CoreTasks(http)
     private val people = CorePeople(http, tasks)
+    private val debts = CoreDebts(http)
 
     fun login(login: String, password: String, totp: String, deviceLabel: String = "Urbelyx Staff Android"): StaffMobileSession {
         val api = StaffAppLoginApi(baseUrl, appVersionName, onAppUpdate, openConnection)
@@ -299,12 +300,16 @@ class StaffMobileApi(
         return false
     }
 
-    /** Разделы «по описанию с сервера» ядро не присылает: в меню их нет, поэтому сюда не попадают. */
-    fun sectionView(token: String, sectionId: String, query: String = "", filter: String = "", offset: Int = 0): SectionPage =
-        throw WorkerApiException(404, "Раздел недоступен.", "not_found")
+    /** Разделы старого приложения «по описанию с сервера»; новое ядро даёт данные, вид собираем здесь (CoreDebts). */
+    fun sectionView(token: String, sectionId: String, query: String = "", filter: String = "", offset: Int = 0): SectionPage = when (sectionId) {
+        CoreDebts.ID -> debts.page(token, query, filter, offset)
+        else -> throw WorkerApiException(404, "Раздел недоступен.", "not_found")
+    }
 
-    fun sectionItem(token: String, sectionId: String, itemId: String): SectionDetail =
-        throw WorkerApiException(404, "Раздел недоступен.", "not_found")
+    fun sectionItem(token: String, sectionId: String, itemId: String): SectionDetail = when (sectionId) {
+        CoreDebts.ID -> debts.detail(itemId)
+        else -> throw WorkerApiException(404, "Раздел недоступен.", "not_found")
+    }
 }
 
 private val QUEUE_FILTERS = listOf("active", "new", "urgent", "awaiting_review")

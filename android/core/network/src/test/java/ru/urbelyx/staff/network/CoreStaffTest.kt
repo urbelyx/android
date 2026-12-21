@@ -184,4 +184,32 @@ class CoreStaffTest {
         assertTrue("application.resident_reply" !in CoreSessions.capabilities(viewer))
         assertTrue(CoreSessions.modules(viewer).none { it.id == "ai" })
     }
+
+    @Test
+    fun debtsSectionLooksLikeTheOldOneOverCorePremises() {
+        val director = CoreStub.me("tasks.view" to "org", "debts.view" to "org")
+        val core = CoreStub(mapOf(
+            "POST /auth/login" to (200 to """{"token":"c-1","expiresAt":"x","mustChangePassword":false,"mustSetUpSecondFactor":false}"""),
+            "GET /me" to (200 to director),
+            "GET /debts/premises" to (200 to """{"period":"2026-11","total":2,"items":[
+                {"houseId":"h1","address":"Ленина, 5","premise":"12","serviceName":"ЖЭУ-1","amount":15234.5,"months":14,"powerOffSince":"2026-10-03"},
+                {"houseId":null,"address":"","premise":null,"serviceName":null,"amount":800,"months":3,"powerOffSince":null}]}"""),
+        ))
+        val session = StaffAppLoginApi(ROOT) { core.open(it) }.login("director", "pass").staffSession!!
+        val module = session.modules.single { it.id == "debts" }
+        assertEquals("Должники", module.title)
+        assertTrue(module.isServerView)
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        val page = api.sectionView(session.token, "debts", "ленина 5 кв 12")
+        assertEquals("debtors", page.filter)
+        assertTrue(core.paths().any { it.startsWith("GET /debts/premises?minMonths=3&sort=amount&limit=50&q=") })
+        val first = page.items.first()
+        assertEquals("Ленина, 5, кв. 12", first.title)
+        assertTrue(first.subtitle!!.startsWith("Долг 15") && first.subtitle!!.endsWith("₽ · 14 месяцев"))
+        assertEquals("Свет отключён", first.badge?.text)
+        assertEquals("Дом не найден в реестре", page.items[1].title)
+        assertEquals(null, page.nextOffset)
+        val detail = api.sectionItem(session.token, "debts", first.id)
+        assertEquals("03.10.2026", detail.fields.single { it.label == "Свет отключён с" }.value)
+    }
 }

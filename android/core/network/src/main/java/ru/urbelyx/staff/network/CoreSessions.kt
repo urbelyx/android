@@ -50,6 +50,8 @@ internal object CoreSessions {
             if (grants.containsKey("people.view") || grants.containsKey("people.manage")) {
                 add(StaffModule("workers", 1, buildSet { add("workers.read"); if (grants.containsKey("people.manage")) add("workers.manage") }))
             }
+            // «Должники» (GET /debts/premises): право debts.view; рисуется универсальным экраном раздела (CoreDebts).
+            if (grants.containsKey("debts.view")) add(StaffModule(CoreDebts.ID, 1, setOf("debts.read"), title = "Должники", icon = "money", order = 50, screen = "view"))
             // Подсказки ИИ (GET /ai/suggestions, решение — tasks.assign): галочка организации aiSuggestions.
             if (grants.containsKey("tasks.assign") && feature(me, "aiSuggestions")) add(StaffModule("ai", 1, setOf("ai.read")))
         }
