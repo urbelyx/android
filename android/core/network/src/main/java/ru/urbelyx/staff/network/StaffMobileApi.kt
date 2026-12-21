@@ -193,16 +193,28 @@ class StaffMobileApi(
         people.services(token, CoreSessions.me(http, token)).map { StaffDepartment(CoreIds.number(it.getString("id")), it.optString("title")) }
 
     /** Очередь службы: active — все открытые, new — без исполнителя, urgent — поднятые выше, awaiting_review — ждут проверки. */
-    fun queue(token: String, departmentId: Long, filter: String = "active"): List<ForemanApplication> {
+    fun queue(token: String, departmentId: Long, filter: String = "active"): List<ForemanApplication> =
+        tasks.list(token, queueQuery(people.serviceUuid(token, departmentId), filter, 100)).map(CoreTasks::toForeman)
+
+    /**
+     * Числа всех вкладок очереди сразу, теми же отборами, что и сами списки (по `total` ядра):
+     * иначе число у вкладки появлялось только после нажатия на неё.
+     */
+    fun queueCounts(token: String, departmentId: Long): Map<String, Int> {
         val service = people.serviceUuid(token, departmentId)
+        return QUEUE_FILTERS.associateWith { filter ->
+            http.json("GET", "/tasks" + queueQuery(service, filter, 1), token).optInt("total", -1)
+        }.filterValues { it >= 0 }
+    }
+
+    private fun queueQuery(service: String, filter: String, limit: Int): String {
         val open = "&status=new&status=assigned&status=in_progress&status=done"
-        val query = "?serviceId=${CoreHttp.q(service)}&sort=due&limit=100" + when (filter) {
+        return "?serviceId=${CoreHttp.q(service)}&sort=due&limit=$limit" + when (filter) {
             "new" -> "&status=new"
             "urgent" -> "$open&escalated=true"
             "awaiting_review" -> "&status=done"
             else -> open
         }
-        return tasks.list(token, query).map(CoreTasks::toForeman)
     }
 
     fun application(token: String, id: Long): ForemanApplication = CoreTasks.toForeman(tasks.get(token, id))
@@ -258,3 +270,5 @@ class StaffMobileApi(
     fun sectionItem(token: String, sectionId: String, itemId: String): SectionDetail =
         throw WorkerApiException(404, "Раздел недоступен.", "not_found")
 }
+
+private val QUEUE_FILTERS = listOf("active", "new", "urgent", "awaiting_review")

@@ -175,6 +175,7 @@ fun WorkApp(
     var foremanDepartments by remember { mutableStateOf<List<StaffDepartment>>(emptyList()) }
     var foremanDepartmentId by remember { mutableStateOf<Long?>(null) }
     var foremanApplications by remember { mutableStateOf<List<ForemanApplication>>(emptyList()) }
+    var foremanCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var foremanAssignees by remember { mutableStateOf<List<StaffAssignee>>(emptyList()) }
     var queueFilter by remember { mutableStateOf("active") }
     var reviewReports by remember { mutableStateOf<List<StaffCompletionReport>>(emptyList()) }
@@ -284,6 +285,8 @@ fun WorkApp(
         val filter = queueFilter
         foremanApplications = withContext(Dispatchers.IO) { activeApi.queue(activeToken, departmentId, filter) }
         foremanListScope = "$departmentId:$filter"
+        // Числа всех вкладок сразу; их сбой очередь не ломает.
+        if (staffSession?.capabilities?.contains("queue.read") == true) foremanCounts = runCatching { withContext(Dispatchers.IO) { activeApi.queueCounts(activeToken, departmentId) } }.getOrDefault(foremanCounts)
         cacheKey?.let { key -> runCatching { withContext(Dispatchers.IO) {
             offlineRepository.staffLists.saveDepartments(key, fetched)
             offlineRepository.staffLists.saveQueue(key, departmentId, filter, foremanApplications)
@@ -296,7 +299,7 @@ fun WorkApp(
     }
     fun applyUnauthorized(failure: Exception) {
         if (failure is WorkerApiException && failure.status == 401) {
-            vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList();
+            vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap();
             foremanSelected = null; selected = null; area = StaffArea.HOME; sectionState.close()
             error = appContext.getString(R.string.staff_error_session)
         } else error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure)
@@ -553,7 +556,7 @@ fun WorkApp(
     LaunchedEffect(Unit) {
         ru.urbelyx.staff.push.StaffPush.events.collect { event ->
             if (event is ru.urbelyx.staff.push.StaffPushEvent.SessionRevoked) withContext(Dispatchers.Main.immediate) {
-                token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList()
+                token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap()
                 foremanSelected = null; selected = null; area = StaffArea.HOME
                 error = appContext.getString(R.string.staff_push_session_revoked)
             }
@@ -925,7 +928,7 @@ fun WorkApp(
                                 busy = true
                                 try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, token!!, if (staffSession != null) "staff" else "worker", appVersionName); if (staffSession != null) staffApi?.logout(token!!) else api?.logout(token!!) } } catch (_: Exception) { }
                                 staffProfileKey?.let { key -> runCatching { withContext(Dispatchers.IO) { offlineRepository.staffLists.clear(key) } } }
-                                vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); selected = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
+                                vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); selected = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
                             }
                         }, enabled = !busy, modifier = Modifier.testTag("logout")) { Text(stringResource(R.string.staff_sign_out), color = ru.urbelyx.staff.design.ui.staffPalette.danger, fontWeight = FontWeight.SemiBold) }
                     }
@@ -977,7 +980,7 @@ fun WorkApp(
                                         session = WorkerSession(staff.token, staff.login, staff.displayName)
                                         foremanDepartments = withContext(Dispatchers.IO) { activeApi.departments(staff.token) }
                                         foremanDepartmentId = foremanDepartments.firstOrNull()?.id
-                                        foremanApplications = emptyList()
+                                        foremanApplications = emptyList(); foremanCounts = emptyMap()
                                         area = if (staff.capabilities.contains("application.completion_review")) StaffArea.WORK else StaffArea.HOME
                                         refreshForemanList()
                                     } else if (signedIn.workerSession != null) {
@@ -1190,6 +1193,7 @@ fun WorkApp(
                             onDepartmentSelected = { selectedId -> foremanDepartmentId = selectedId; scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
                             filter = queueFilter,
                             showDispatchFilters = staffSession?.capabilities?.contains("queue.read") == true,
+                            filterCounts = foremanCounts,
                             pendingReviews = pendingReviewOperations,
                             aiSuggestions = aiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(), aiEnabled = !busy,
                             onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
@@ -1229,7 +1233,7 @@ fun WorkApp(
                                 busy = true
                                 try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, token!!, "staff", appVersionName); staffApi?.logout(token!!) } } catch (_: Exception) { }
                                 staffProfileKey?.let { key -> runCatching { withContext(Dispatchers.IO) { offlineRepository.staffLists.clear(key) } } }
-                                vault.clear(); token = null; session = null; staffSession = null; foremanApplications = emptyList(); foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
+                                vault.clear(); token = null; session = null; staffSession = null; foremanApplications = emptyList(); foremanCounts = emptyMap(); foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
                             }
                         })
                     }

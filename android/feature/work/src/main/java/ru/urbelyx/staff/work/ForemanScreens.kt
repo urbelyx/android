@@ -125,7 +125,7 @@ private val queueFilters = listOf("active" to R.string.staff_active, "new" to R.
 fun ForemanQueueScreen(
     applications: List<ForemanApplication>, departments: List<ru.urbelyx.staff.network.StaffDepartment>, selectedDepartmentId: Long?, loading: Boolean, error: String?,
     onDepartmentSelected: (Long) -> Unit, onRefresh: () -> Unit, onSelect: (ForemanApplication) -> Unit,
-    filter: String = "active", onFilter: (String) -> Unit = {}, showDispatchFilters: Boolean = false,
+    filter: String = "active", onFilter: (String) -> Unit = {}, showDispatchFilters: Boolean = false, filterCounts: Map<String, Int> = emptyMap(),
     pendingReviews: List<PendingCompletionReviewEntity> = emptyList(), onOpenPendingReview: (PendingCompletionReviewEntity) -> Unit = {},
     aiSuggestions: List<ru.urbelyx.staff.network.AiSuggestion> = emptyList(), pendingAiIds: Set<Long> = emptySet(), aiEnabled: Boolean = true,
     onAiDecide: (ru.urbelyx.staff.network.AiSuggestion, Boolean) -> Unit = { _, _ -> }, onAiOpen: (ru.urbelyx.staff.network.AiSuggestion) -> Unit = {},
@@ -142,7 +142,7 @@ fun ForemanQueueScreen(
     // Число у вкладки остаётся, пока грузится другая: без этого подписи то теряют, то получают число и строка дёргается.
     val knownCounts = remember { mutableStateMapOf<String, Int>() }
     if (!loading) androidx.compose.runtime.SideEffect { knownCounts[filter] = applications.size }
-    fun countFor(key: String): Int? = if (key == filter && !loading) applications.size else knownCounts[key]
+    fun countFor(key: String): Int? = if (key == filter && !loading) applications.size else filterCounts[key] ?: knownCounts[key]
     val shown = (if (showDispatchFilters) applications else when (localTab) { 1 -> unassigned; 2 -> urgent; 3 -> review; else -> applications }).sortedWith(foremanUrgencyOrder)
     LazyColumn(Modifier.fillMaxSize().testTag("foreman_queue"), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
         item {
