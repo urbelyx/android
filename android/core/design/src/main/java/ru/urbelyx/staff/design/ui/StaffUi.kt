@@ -60,7 +60,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
-import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -296,18 +301,33 @@ private fun BarButton(icon: ImageVector, label: String, modifier: Modifier, onCl
  * Вкладки-фильтры: одна строка с подчёркиванием, при нехватке места листаются вбок (не переносятся).
  * Число — тем же цветом, но приглушённее; подчёркивание ровно под подписью.
  */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun FilterTabs(items: List<Pair<String, Int?>>, selected: Int, tags: List<String>? = null, reserveCounts: Boolean = false, onSelect: (Int) -> Unit = {}) {
     Column(Modifier.fillMaxWidth().background(p.surface)) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.Bottom) {
+        // На узком телефоне вкладки не помещаются: выбранная выезжает в видимую часть строки.
+        // Первый показ — сразу, без анимации (и на снимках); дальше — плавно.
+        val scroll = rememberScrollState()
+        var viewport by remember { mutableStateOf(0) }
+        val bounds = remember { androidx.compose.runtime.mutableStateMapOf<Int, IntRange>() }
+        var shown by remember { mutableStateOf(false) }
+        val target = bounds[selected]
+        androidx.compose.runtime.LaunchedEffect(selected, target, viewport) {
+            if (target == null || viewport == 0) return@LaunchedEffect
+            val to = when {
+                target.last > scroll.value + viewport -> target.last - viewport
+                target.first < scroll.value -> target.first
+                else -> scroll.value
+            }
+            if (to != scroll.value) { if (shown) scroll.animateScrollTo(to) else scroll.scrollTo(to) }
+            shown = true
+        }
+        Row(Modifier.fillMaxWidth().onSizeChanged { viewport = it.width }.horizontalScroll(scroll).padding(horizontal = 8.dp), verticalAlignment = Alignment.Bottom) {
             items.forEachIndexed { index, (label, count) ->
                 val on = index == selected
                 val color = if (on) p.accent else p.muted
-                // На узком телефоне вкладки не помещаются: выбранная сама выезжает в видимую часть строки.
-                val reveal = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-                if (on) androidx.compose.runtime.LaunchedEffect(selected) { reveal.bringIntoView() }
-                Column((tags?.getOrNull(index)?.let { Modifier.testTag(it) } ?: Modifier).bringIntoViewRequester(reveal).clickable { onSelect(index) }.padding(horizontal = 8.dp).width(IntrinsicSize.Max)) {
+                Column((tags?.getOrNull(index)?.let { Modifier.testTag(it) } ?: Modifier)
+                    .onPlaced { val x = it.positionInParent().x.toInt(); bounds[index] = x..(x + it.size.width) }
+                    .clickable { onSelect(index) }.padding(horizontal = 8.dp).width(IntrinsicSize.Max)) {
                     Row(Modifier.padding(top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         // Ширина подписи всегда по полужирному начертанию: при выборе вкладки соседние не сдвигаются.
                         Box(contentAlignment = Alignment.CenterStart) {
