@@ -149,4 +149,23 @@ class CoreStaffTest {
         val session = StaffAppLoginApi(ROOT) { core.open(it) }.login("chief", "pass").staffSession!!
         assertEquals(null, StaffMobileApi(ROOT) { core.open(it) }.queueCountsAtOnce(session.token, CoreIds.number(SERVICE)))
     }
+
+    @Test
+    fun panelLoginRequestsComeOnlyToTrustedPhone() {
+        val core = stub(mapOf(
+            "GET /me/login-requests" to (200 to """{"items":[{"id":"7b4f2c1a-0d3e-4c2b-9a51-2f6d8e9b0c11","client":"web","ip":"10.0.0.5","where":"Панель, Chrome, Windows","choices":["17","42","88"],"createdAt":"x","expiresAt":"y"}]}"""),
+            "POST /me/login-requests/7b4f2c1a-0d3e-4c2b-9a51-2f6d8e9b0c11" to (204 to ""),
+        ))
+        val session = StaffAppLoginApi(ROOT) { core.open(it) }.login("chief", "pass").staffSession!!
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        val request = api.loginRequests(session.token).single()
+        assertEquals("Панель, Chrome, Windows", request.where)
+        assertEquals(listOf("17", "42", "88"), request.choices)
+        api.decideLogin(session.token, request.id, "42")
+        assertTrue(core.paths().contains("POST /me/login-requests/7b4f2c1a-0d3e-4c2b-9a51-2f6d8e9b0c11"))
+
+        val untrusted = stub(mapOf("GET /me/login-requests" to (403 to """{"code":"forbidden","message":"Нет доступа"}""")))
+        val s2 = StaffAppLoginApi(ROOT) { untrusted.open(it) }.login("chief", "pass").staffSession!!
+        assertTrue(StaffMobileApi(ROOT) { untrusted.open(it) }.loginRequests(s2.token).isEmpty())
+    }
 }

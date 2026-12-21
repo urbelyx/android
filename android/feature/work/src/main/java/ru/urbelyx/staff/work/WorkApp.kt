@@ -180,6 +180,10 @@ fun WorkApp(
     var foremanApplications by remember { mutableStateOf<List<ForemanApplication>>(emptyList()) }
     var foremanCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var foremanCountsJob by remember { mutableStateOf<Job?>(null) }
+    // «Вход в панель. Это вы?»: ждущий ответа вход и повод перепроверить (push, возвращение в приложение).
+    var loginRequest by remember { mutableStateOf<ru.urbelyx.staff.network.PanelLoginRequest?>(null) }
+    var loginRequestCheck by remember { mutableStateOf(0) }
+    var loginRequestBusy by remember { mutableStateOf(false) }
     var foremanAssignees by remember { mutableStateOf<List<StaffAssignee>>(emptyList()) }
     var queueFilter by remember { mutableStateOf("active") }
     var reviewReports by remember { mutableStateOf<List<StaffCompletionReport>>(emptyList()) }
@@ -745,6 +749,7 @@ fun WorkApp(
         val applicationId = open.applicationId
         when {
             open.screen == "resident_chat" -> { area = StaffArea.HOME; notice = appContext.getString(R.string.staff_push_resident_chat_hint) }
+            open.screen == "login_request" -> loginRequestCheck++
             open.screen == "application" && applicationId != null && staffSession != null -> {
                 loading = true
                 try { openStaffApplication(applicationId) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
@@ -756,6 +761,30 @@ fun WorkApp(
             }
             else -> area = StaffArea.HOME
         }
+    }
+    fun answerLoginRequest(request: ru.urbelyx.staff.network.PanelLoginRequest, number: String?) {
+        val activeApi = staffApi ?: return
+        val activeToken = token ?: return
+        scope.launch {
+            loginRequestBusy = true
+            try {
+                withContext(Dispatchers.IO) { activeApi.decideLogin(activeToken, request.id, number) }
+                notice = appContext.getString(if (number != null) R.string.staff_login_confirm_approved else R.string.staff_login_confirm_denied)
+            } catch (failure: WorkerApiException) {
+                if (failure.status == 409 || failure.status == 404) notice = appContext.getString(R.string.staff_login_confirm_gone)
+                else applyUnauthorized(failure)
+            } catch (failure: Exception) { applyUnauthorized(failure) }
+            finally { loginRequestBusy = false; loginRequest = null; loginRequestCheck++ }
+        }
+    }
+    // Ждущие входы в панель: после входа, по push «Вход в панель» и при каждом возвращении в приложение.
+    // Ядро отвечает только доверенному телефону (иначе пусто). Ошибки сети не мешают работе — проверим в следующий раз.
+    LaunchedEffect(staffSession?.id, readinessRefreshKey, loginRequestCheck) {
+        val activeApi = staffApi ?: return@LaunchedEffect
+        val activeToken = token ?: return@LaunchedEffect
+        if (staffSession == null) { loginRequest = null; return@LaunchedEffect }
+        val pending = runCatching { withContext(Dispatchers.IO) { activeApi.loginRequests(activeToken) } }.getOrNull() ?: return@LaunchedEffect
+        loginRequest = pending.firstOrNull()
     }
     // Открытая заявка исполнителя переживает пересоздание экрана: поворот, смену темы и шрифта, выгрузку приложения
     // системой (на недорогих телефонах — пока открыта камера). Раньше после этого открывался список: сотрудник терял
@@ -1057,6 +1086,10 @@ fun WorkApp(
                                         else StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status ?: (failure as? StaffAppLoginException)?.status, failure)
                                 } finally { loading = false; messengerWait = null }
                                                         }
+                }
+                loginRequest?.let { request ->
+                    if (session != null && staffSession != null) LoginConfirmDialog(request, busy = loginRequestBusy,
+                        onPick = { number -> answerLoginRequest(request, number) }, onDeny = { answerLoginRequest(request, null) })
                 }
                 when {
                     session == null && restoringSession -> Box(Modifier.fillMaxSize().background(ru.urbelyx.staff.design.ui.staffPalette.canvas).testTag("session_restoring"), contentAlignment = Alignment.Center) {

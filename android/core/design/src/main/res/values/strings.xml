@@ -280,4 +280,12 @@
     <string name="staff_push_ready_unavailable">Не удалось подключить мгновенные уведомления: нужны сервисы Google или установленный RuStore. Новая работа проверяется раз в 15 минут.</string>
     <string name="staff_push_ready_waiting">Мгновенные уведомления подключатся после входа. До этого новая работа проверяется раз в 15 минут.</string>
     <string name="staff_push_ready_not_in_build">В этой сборке мгновенных уведомлений нет. Новая работа проверяется раз в 15 минут.</string>
+    <!-- Подтверждение входа в панель на доверенном телефоне (ядро: /me/login-requests) -->
+    <string name="staff_login_confirm_title">Вход в панель</string>
+    <string name="staff_login_confirm_where">Это вы входите? %1$s</string>
+    <string name="staff_login_confirm_pick">Нажмите число, которое видно в панели</string>
+    <string name="staff_login_confirm_deny">Нет, это не я</string>
+    <string name="staff_login_confirm_approved">Вход в панель подтверждён</string>
+    <string name="staff_login_confirm_denied">Вход в панель отклонён</string>
+    <string name="staff_login_confirm_gone">Этот вход уже не ждёт ответа</string>
 </resources>
