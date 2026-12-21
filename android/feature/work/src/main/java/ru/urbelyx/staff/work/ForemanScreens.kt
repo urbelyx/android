@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -353,11 +354,11 @@ private fun ForemanApplicationCard(application: ForemanApplication, onClick: () 
     )
 }
 
-/** Кнопка действия внутри карточки очереди: на всю ширину карточки, 40 dp. */
+/** Кнопка действия внутри карточки очереди: на всю ширину, видимая высота 40 dp (растёт при крупном шрифте); зону нажатия до 48 dp добирает сама кнопка Material. */
 @Composable
 private fun CardButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, primary: Boolean, tag: String, onClick: () -> Unit) {
     val p = staffPalette
-    androidx.compose.material3.Button(onClick = onClick, Modifier.fillMaxWidth().height(40.dp).testTag(tag), shape = RoundedCornerShape(10.dp),
+    androidx.compose.material3.Button(onClick = onClick, Modifier.fillMaxWidth().heightIn(min = 40.dp).testTag(tag), shape = RoundedCornerShape(10.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
         colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = if (primary) p.accent else p.surface, contentColor = if (primary) p.onAccent else p.ink)) {
         androidx.compose.material3.Icon(icon, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
