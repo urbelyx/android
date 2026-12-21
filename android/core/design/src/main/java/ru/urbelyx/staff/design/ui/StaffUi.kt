@@ -296,6 +296,7 @@ private fun BarButton(icon: ImageVector, label: String, modifier: Modifier, onCl
  * Вкладки-фильтры: одна строка с подчёркиванием, при нехватке места листаются вбок (не переносятся).
  * Число — тем же цветом, но приглушённее; подчёркивание ровно под подписью.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun FilterTabs(items: List<Pair<String, Int?>>, selected: Int, tags: List<String>? = null, reserveCounts: Boolean = false, onSelect: (Int) -> Unit = {}) {
     Column(Modifier.fillMaxWidth().background(p.surface)) {
