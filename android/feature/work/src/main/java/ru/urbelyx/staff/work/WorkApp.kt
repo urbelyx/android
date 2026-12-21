@@ -66,6 +66,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -176,6 +179,7 @@ fun WorkApp(
     var foremanDepartmentId by remember { mutableStateOf<Long?>(null) }
     var foremanApplications by remember { mutableStateOf<List<ForemanApplication>>(emptyList()) }
     var foremanCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var foremanCountsJob by remember { mutableStateOf<Job?>(null) }
     var foremanAssignees by remember { mutableStateOf<List<StaffAssignee>>(emptyList()) }
     var queueFilter by remember { mutableStateOf("active") }
     var reviewReports by remember { mutableStateOf<List<StaffCompletionReport>>(emptyList()) }
@@ -285,8 +289,21 @@ fun WorkApp(
         val filter = queueFilter
         foremanApplications = withContext(Dispatchers.IO) { activeApi.queue(activeToken, departmentId, filter) }
         foremanListScope = "$departmentId:$filter"
-        // Числа всех вкладок сразу; их сбой очередь не ломает.
-        if (staffSession?.capabilities?.contains("queue.read") == true) foremanCounts = runCatching { withContext(Dispatchers.IO) { activeApi.queueCounts(activeToken, departmentId) } }.getOrDefault(foremanCounts)
+        // Числа всех вкладок — отдельно от списка и все 4 запроса разом: обновление списка и открытие карточки их не ждут,
+        // сбой чисел очередь не ломает. Пришли для другого участка или после выхода — не показываем.
+        if (staffSession?.capabilities?.contains("queue.read") == true) {
+            foremanCountsJob?.cancel()
+            foremanCountsJob = scope.launch {
+                // Одним запросом /tasks/counts; ядро старее 0.27.0 — по запросу на вкладку, все разом.
+                val counts = runCatching {
+                    withContext(Dispatchers.IO) { activeApi.queueCountsAtOnce(activeToken, departmentId) } ?: coroutineScope {
+                        activeApi.queueFilters.map { f -> async(Dispatchers.IO) { f to activeApi.queueCount(activeToken, departmentId, f) } }.awaitAll()
+                            .mapNotNull { (f, n) -> n?.let { f to it } }.toMap()
+                    }
+                }.getOrNull() ?: return@launch
+                if (token == activeToken && foremanDepartmentId == departmentId) foremanCounts = counts
+            }
+        }
         cacheKey?.let { key -> runCatching { withContext(Dispatchers.IO) {
             offlineRepository.staffLists.saveDepartments(key, fetched)
             offlineRepository.staffLists.saveQueue(key, departmentId, filter, foremanApplications)
@@ -562,7 +579,10 @@ fun WorkApp(
             }
         }
     }
-    LaunchedEffect(api, baseUrl) {
+    // Пока поднимается сохранённый вход, экран входа не показываем: иначе на запуске мелькают пустые поля
+    // с крутилкой, будто выкинуло из учётной записи.
+    var restoringSession by remember { mutableStateOf(vault.hasSaved()) }
+    LaunchedEffect(api, baseUrl) { try {
         val existingToken = vault.read()
         if (existingToken != null && api != null && vault.readBaseUrl() == baseUrl.trim().trimEnd('/')) {
             loading = true
@@ -614,7 +634,7 @@ fun WorkApp(
         } else if (existingToken != null && api == null) {
             error = appContext.getString(R.string.staff_session_saved)
         }
-    }
+    } finally { restoringSession = false } }
     // Права сотрудника меняют в настройках ролей Core: при каждом возвращении в приложение перечитываем GET /me,
     // чтобы новые разделы меню появились (а снятые пропали) без ручного обновления списка и без новой версии APK.
     LaunchedEffect(readinessRefreshKey) {
@@ -1039,6 +1059,9 @@ fun WorkApp(
                                                         }
                 }
                 when {
+                    session == null && restoringSession -> Box(Modifier.fillMaxSize().background(ru.urbelyx.staff.design.ui.staffPalette.canvas).testTag("session_restoring"), contentAlignment = Alignment.Center) {
+                        androidx.compose.material3.CircularProgressIndicator(color = ru.urbelyx.staff.design.ui.staffPalette.accent)
+                    }
                     session == null -> LoginScreen(
                         loading = loading,
                         error = error,

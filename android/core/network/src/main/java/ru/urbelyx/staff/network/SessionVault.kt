@@ -14,6 +14,9 @@ import javax.crypto.spec.GCMParameterSpec
 class SessionVault(context: Context) {
     private val preferences = context.getSharedPreferences("mobile_session", Context.MODE_PRIVATE)
 
+    /** Есть ли сохранённый вход — без расшифровки, можно в первом кадре. */
+    fun hasSaved(): Boolean = preferences.contains("token") && preferences.contains("iv")
+
     fun read(): String? = runCatching {
         val iv = preferences.getString("iv", null) ?: return null
         val encrypted = preferences.getString("token", null) ?: return null

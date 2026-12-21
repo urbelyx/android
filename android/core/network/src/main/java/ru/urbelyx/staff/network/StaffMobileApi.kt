@@ -200,12 +200,26 @@ class StaffMobileApi(
      * Числа всех вкладок очереди сразу, теми же отборами, что и сами списки (по `total` ядра):
      * иначе число у вкладки появлялось только после нажатия на неё.
      */
-    fun queueCounts(token: String, departmentId: Long): Map<String, Int> {
-        val service = people.serviceUuid(token, departmentId)
-        return QUEUE_FILTERS.associateWith { filter ->
-            http.json("GET", "/tasks" + queueQuery(service, filter, 1), token).optInt("total", -1)
-        }.filterValues { it >= 0 }
+    fun queueCounts(token: String, departmentId: Long): Map<String, Int> =
+        queueFilters.associateWith { queueCount(token, departmentId, it) }.filterValues { it != null }.mapValues { it.value!! }
+
+    /** Число одной вкладки очереди (`total` ядра); null — ядро числа не дало. Вкладки можно спрашивать параллельно. */
+    fun queueCount(token: String, departmentId: Long, filter: String): Int? =
+        http.json("GET", "/tasks" + queueQuery(people.serviceUuid(token, departmentId), filter, 1), token).optInt("total", -1).takeIf { it >= 0 }
+
+    /**
+     * Все 4 числа одним запросом GET /tasks/counts (договор 0.27.0: поля new и escalated).
+     * null — ядро старее и этих полей не отдаёт; тогда спрашивать по вкладке ([queueCount]).
+     */
+    fun queueCountsAtOnce(token: String, departmentId: Long): Map<String, Int>? {
+        val c = http.json("GET", "/tasks/counts?serviceId=${CoreHttp.q(people.serviceUuid(token, departmentId))}", token)
+        if (!c.has("new") || !c.has("escalated")) return null
+        val done = c.optInt("awaitingConfirm")
+        return mapOf("active" to c.optInt("open") + done, "new" to c.optInt("new"), "urgent" to c.optInt("escalated"), "awaiting_review" to done)
     }
+
+    /** Вкладки очереди мастера. */
+    val queueFilters: List<String> get() = QUEUE_FILTERS
 
     private fun queueQuery(service: String, filter: String, limit: Int): String {
         val open = "&status=new&status=assigned&status=in_progress&status=done"
