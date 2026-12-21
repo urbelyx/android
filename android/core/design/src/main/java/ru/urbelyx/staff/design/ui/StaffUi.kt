@@ -266,13 +266,13 @@ fun NetworkChip(offline: Boolean, pending: Int, failed: Int = 0, onClick: (() ->
 }
 
 /**
- * Под цветной шапкой значки строки состояния (часы, сеть, заряд) — светлые; тёмные на бирюзовой полосе почти не видны.
- * Пока шапка на экране; потом прежний вид возвращается (экран входа светлый — там значки тёмные).
+ * Цвет значков строки состояния (часы, сеть, заряд), пока экран показан; потом возвращается прежний.
+ * Под бирюзовой шапкой — светлые. Экран поверх шапки (ПИН) задаёт свои по теме: последний показанный главнее.
  */
 @Composable
-private fun LightStatusBarIcons() {
+fun StatusBarIcons(lightIcons: Boolean) {
     val view = androidx.compose.ui.platform.LocalView.current
-    androidx.compose.runtime.DisposableEffect(view) {
+    androidx.compose.runtime.DisposableEffect(view, lightIcons) {
         var context = view.context
         while (context is android.content.ContextWrapper && context !is android.app.Activity) context = context.baseContext
         val window = (context as? android.app.Activity)?.window
@@ -281,13 +281,16 @@ private fun LightStatusBarIcons() {
             val controller = window.insetsController
             val light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
             val before = (controller?.systemBarsAppearance ?: 0) and light
-            controller?.setSystemBarsAppearance(0, light)
+            controller?.setSystemBarsAppearance(if (lightIcons) 0 else light, light)
             ({ controller?.setSystemBarsAppearance(before, light) })
         } else {
             @Suppress("DEPRECATION") val flag = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
             @Suppress("DEPRECATION") val before = window.decorView.systemUiVisibility and flag
-            @Suppress("DEPRECATION") run { window.decorView.systemUiVisibility = window.decorView.systemUiVisibility and flag.inv() }
-            ({ @Suppress("DEPRECATION") run { window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or before } })
+            @Suppress("DEPRECATION") run {
+                val v = window.decorView.systemUiVisibility
+                window.decorView.systemUiVisibility = if (lightIcons) v and flag.inv() else v or flag
+            }
+            ({ @Suppress("DEPRECATION") run { window.decorView.systemUiVisibility = (window.decorView.systemUiVisibility and flag.inv()) or before } })
         }
         onDispose { restore() }
     }
@@ -297,7 +300,7 @@ private fun LightStatusBarIcons() {
 fun TopBar(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null, backTag: String = "detail_back",
            onMenu: (() -> Unit)? = null, windowInsets: WindowInsets = WindowInsets.statusBars, trailing: @Composable () -> Unit = {}) {
     val onBar = p.onBar
-    LightStatusBarIcons()
+    StatusBarIcons(lightIcons = true)
     // targetSdk 35: на Android 15 окно рисуется под строкой состояния. Цвет полосы уходит под неё, а кнопки и заголовок —
     // ниже, иначе «Назад» и «Меню» оказываются под часами и нажимаются только нижним краем.
     Row(Modifier.fillMaxWidth().background(p.bar).windowInsetsPadding(windowInsets)

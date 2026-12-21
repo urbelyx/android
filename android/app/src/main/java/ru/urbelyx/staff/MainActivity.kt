@@ -338,8 +338,10 @@ class MainActivity : FragmentActivity() {
 
 @Composable
 private fun LocalLockScreen(onUnlock: () -> Unit) = ru.urbelyx.staff.design.ui.StaffUiTheme(dark = androidx.compose.foundation.isSystemInDarkTheme()) {
-    // Цвета из палитры: в тёмной теме экран ПИН тоже тёмный, а не белый.
+    // Цвета из палитры: в тёмной теме экран ПИН тоже тёмный, а не белый. Он лежит поверх шапки очереди,
+    // поэтому значки строки состояния задаёт сам: иначе остаются светлыми и на светлом фоне не видны.
     val palette = ru.urbelyx.staff.design.ui.staffPalette
+    ru.urbelyx.staff.design.ui.StatusBarIcons(lightIcons = androidx.compose.foundation.isSystemInDarkTheme())
     Surface(Modifier.fillMaxSize(), color = palette.canvas) {
         Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
             Text(stringResource(DesignR.string.staff_local_lock_title), color = palette.ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -354,6 +356,7 @@ private fun LocalLockScreen(onUnlock: () -> Unit) = ru.urbelyx.staff.design.ui.S
 @Composable
 private fun StartupStorageScreen(message: String) = ru.urbelyx.staff.design.ui.StaffUiTheme(dark = androidx.compose.foundation.isSystemInDarkTheme()) {
     val palette = ru.urbelyx.staff.design.ui.staffPalette
+    ru.urbelyx.staff.design.ui.StatusBarIcons(lightIcons = androidx.compose.foundation.isSystemInDarkTheme())
     Surface(Modifier.fillMaxSize(), color = palette.canvas) {
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             Text(message, color = palette.ink)
