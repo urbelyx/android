@@ -189,8 +189,9 @@ class CoreStaffTest {
     fun debtsSectionLooksLikeTheOldOneOverCorePremises() {
         val director = CoreStub.me("tasks.view" to "org", "debts.view" to "org")
         val core = CoreStub(mapOf(
-            "POST /auth/login" to (200 to """{"token":"c-1","expiresAt":"x","mustChangePassword":false,"mustSetUpSecondFactor":false}"""),
+            "POST /auth/login" to (200 to """{"token":"c-debts","expiresAt":"x","mustChangePassword":false,"mustSetUpSecondFactor":false}"""),
             "GET /me" to (200 to director),
+            "GET /services" to (200 to """{"items":[{"id":"${CoreStub.SERVICE}","title":"ЖЭУ-1"}]}"""),
             "GET /debts/premises" to (200 to """{"period":"2026-11","total":2,"items":[
                 {"houseId":"h1","address":"Ленина, 5","premise":"12","serviceName":"ЖЭУ-1","amount":15234.5,"months":14,"powerOffSince":"2026-10-03"},
                 {"houseId":null,"address":"","premise":null,"serviceName":null,"amount":800,"months":3,"powerOffSince":null}]}"""),
