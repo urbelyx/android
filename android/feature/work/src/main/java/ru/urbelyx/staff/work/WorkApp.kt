@@ -66,6 +66,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -176,6 +179,7 @@ fun WorkApp(
     var foremanDepartmentId by remember { mutableStateOf<Long?>(null) }
     var foremanApplications by remember { mutableStateOf<List<ForemanApplication>>(emptyList()) }
     var foremanCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var foremanCountsJob by remember { mutableStateOf<Job?>(null) }
     var foremanAssignees by remember { mutableStateOf<List<StaffAssignee>>(emptyList()) }
     var queueFilter by remember { mutableStateOf("active") }
     var reviewReports by remember { mutableStateOf<List<StaffCompletionReport>>(emptyList()) }
@@ -285,8 +289,19 @@ fun WorkApp(
         val filter = queueFilter
         foremanApplications = withContext(Dispatchers.IO) { activeApi.queue(activeToken, departmentId, filter) }
         foremanListScope = "$departmentId:$filter"
-        // Числа всех вкладок сразу; их сбой очередь не ломает.
-        if (staffSession?.capabilities?.contains("queue.read") == true) foremanCounts = runCatching { withContext(Dispatchers.IO) { activeApi.queueCounts(activeToken, departmentId) } }.getOrDefault(foremanCounts)
+        // Числа всех вкладок — отдельно от списка и все 4 запроса разом: обновление списка и открытие карточки их не ждут,
+        // сбой чисел очередь не ломает. Пришли для другого участка или после выхода — не показываем.
+        if (staffSession?.capabilities?.contains("queue.read") == true) {
+            foremanCountsJob?.cancel()
+            foremanCountsJob = scope.launch {
+                val counts = runCatching {
+                    coroutineScope {
+                        activeApi.queueFilters.map { f -> async(Dispatchers.IO) { f to activeApi.queueCount(activeToken, departmentId, f) } }.awaitAll()
+                    }
+                }.getOrNull() ?: return@launch
+                if (token == activeToken && foremanDepartmentId == departmentId) foremanCounts = counts.mapNotNull { (f, n) -> n?.let { f to it } }.toMap()
+            }
+        }
         cacheKey?.let { key -> runCatching { withContext(Dispatchers.IO) {
             offlineRepository.staffLists.saveDepartments(key, fetched)
             offlineRepository.staffLists.saveQueue(key, departmentId, filter, foremanApplications)

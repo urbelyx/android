@@ -200,12 +200,15 @@ class StaffMobileApi(
      * Числа всех вкладок очереди сразу, теми же отборами, что и сами списки (по `total` ядра):
      * иначе число у вкладки появлялось только после нажатия на неё.
      */
-    fun queueCounts(token: String, departmentId: Long): Map<String, Int> {
-        val service = people.serviceUuid(token, departmentId)
-        return QUEUE_FILTERS.associateWith { filter ->
-            http.json("GET", "/tasks" + queueQuery(service, filter, 1), token).optInt("total", -1)
-        }.filterValues { it >= 0 }
-    }
+    fun queueCounts(token: String, departmentId: Long): Map<String, Int> =
+        queueFilters.associateWith { queueCount(token, departmentId, it) }.filterValues { it != null }.mapValues { it.value!! }
+
+    /** Число одной вкладки очереди (`total` ядра); null — ядро числа не дало. Вкладки можно спрашивать параллельно. */
+    fun queueCount(token: String, departmentId: Long, filter: String): Int? =
+        http.json("GET", "/tasks" + queueQuery(people.serviceUuid(token, departmentId), filter, 1), token).optInt("total", -1).takeIf { it >= 0 }
+
+    /** Вкладки очереди мастера. */
+    val queueFilters: List<String> get() = QUEUE_FILTERS
 
     private fun queueQuery(service: String, filter: String, limit: Int): String {
         val open = "&status=new&status=assigned&status=in_progress&status=done"
