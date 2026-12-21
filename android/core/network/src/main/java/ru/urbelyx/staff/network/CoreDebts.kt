@@ -9,15 +9,21 @@ import java.util.concurrent.ConcurrentHashMap
  * Раздел «Должники» старого приложения (универсальный экран по описанию) поверх нового ядра:
  * GET /debts/premises (договор 0.18.0, право debts.view). Вид раздела — как в старом ядре (stek-debts/mobile.js):
  * адрес с квартирой, «Долг … ₽ · N месяцев», участок, метка «Свет отключён».
- * В ядре у помещения нет своего номера и отдельной карточки: карточку собираем из строки списка, которую уже показали.
+ * Карточка — GET /debts/premises/{id}; у строки без номера помещения — из уже показанной строки списка.
  */
 internal class CoreDebts(private val http: CoreHttp) {
 
     fun page(token: String, query: String, filter: String, offset: Int): SectionPage {
         val current = FILTERS.firstOrNull { it.id == filter }?.id ?: FILTERS.first().id
+        // Отборы как в старом разделе (договор 0.28.0): power=off — свет отключён, в том числе без долга.
         val params = buildList {
-            add("minMonths" to if (current == "debtors") "3" else "1")
-            add("sort" to "amount")
+            when (current) {
+                "debtors" -> add("minMonths" to "3")
+                "power" -> add("power" to "off")
+                "fresh" -> { add("newDays" to "7"); add("minMonths" to "1") }
+                else -> add("minMonths" to "1")
+            }
+            add("sort" to if (current == "fresh") "seen" else "amount")
             add("limit" to PAGE.toString())
             if (offset > 0) add("offset" to offset.toString())
             if (query.isNotBlank()) add("q" to query.trim().take(100))
@@ -40,12 +46,18 @@ internal class CoreDebts(private val http: CoreHttp) {
         )
     }
 
-    fun detail(itemId: String): SectionDetail {
-        val row = seen[itemId] ?: throw WorkerApiException(404, "Запись устарела. Обновите список.", "not_found")
+    /** Карточка: у помещения с постоянным номером — GET /debts/premises/{id} (0.28.0); без номера — строка из списка. */
+    fun detail(token: String, itemId: String): SectionDetail {
+        val premiseId = itemId.removePrefix(PREMISE).takeIf { itemId.startsWith(PREMISE) && SAFE_ID.matches(it) }
+        val row = if (premiseId != null) http.json("GET", "/debts/premises/${CoreHttp.q(premiseId)}", token)
+        else seen[itemId] ?: throw WorkerApiException(404, "Запись устарела. Обновите список.", "not_found")
         return SectionDetail(place(row), row.coreText("serviceName"), powerBadge(row), listOfNotNull(
             SectionField("Долг", money(row.optDouble("amount"))),
             SectionField("Не платит", months(row.optInt("months"))),
             row.coreText("powerOffSince")?.let { SectionField("Свет отключён с", ruDate(it)) },
+            row.coreText("entrance")?.let { SectionField("Подъезд", it) },
+            row.coreText("floor")?.let { SectionField("Этаж", it) },
+            row.coreText("firstSeenAt")?.let { SectionField("В реестре с", ruDate(it)) },
         ))
     }
 
@@ -54,12 +66,17 @@ internal class CoreDebts(private val http: CoreHttp) {
         /** Показанные строки (на время работы приложения): из них собирается карточка. */
         private val seen = ConcurrentHashMap<String, JSONObject>()
         private const val PAGE = 50
-        /** «Свет отключён» и «Новые за неделю» старого раздела ядро пока не отбирает — заказано треду ядра. */
-        private val FILTERS = listOf(SectionFilter("debtors", "От 3 месяцев"), SectionFilter("all", "Все"))
+        /** Вкладки старого раздела (stek-debts/mobile.js). Счета первых снимков «в реестре» с 11.12 — раньше истории нет. */
+        private val FILTERS = listOf(
+            SectionFilter("debtors", "От 3 месяцев"), SectionFilter("power", "Свет отключён"),
+            SectionFilter("fresh", "Новые за неделю"), SectionFilter("all", "Все"),
+        )
+        private const val PREMISE = "p"
+        private val SAFE_ID = Regex("^[A-Za-z0-9_-]{1,100}$")
 
-        /** Номер строки: у помещения в ядре своего номера нет; дом + квартира устойчивы между страницами. */
-        internal fun idOf(row: JSONObject): String =
-            "d" + Integer.toHexString(listOf(row.optString("houseId"), row.optString("address"), row.optString("premise")).joinToString("|").hashCode())
+        /** Номер строки: постоянный номер помещения из ядра; если его нет — дом + квартира (карточка из списка). */
+        internal fun idOf(row: JSONObject): String = row.coreText("id")?.takeIf { SAFE_ID.matches(it) }?.let { PREMISE + it }
+            ?: ("d" + Integer.toHexString(listOf(row.optString("houseId"), row.optString("address"), row.optString("premise")).joinToString("|").hashCode()))
 
         internal fun place(row: JSONObject): String =
             listOfNotNull(row.coreText("address")?.takeIf { it.isNotBlank() } ?: "Дом не найден в реестре", row.coreText("premise")?.let { "кв. $it" }).joinToString(", ")

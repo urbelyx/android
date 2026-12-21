@@ -307,7 +307,7 @@ class StaffMobileApi(
     }
 
     fun sectionItem(token: String, sectionId: String, itemId: String): SectionDetail = when (sectionId) {
-        CoreDebts.ID -> debts.detail(itemId)
+        CoreDebts.ID -> debts.detail(token, itemId)
         else -> throw WorkerApiException(404, "Раздел недоступен.", "not_found")
     }
 }
