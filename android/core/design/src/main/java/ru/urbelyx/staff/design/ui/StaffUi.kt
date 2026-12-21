@@ -458,14 +458,15 @@ fun BottomNav(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit = {})
     }
 }
 
-/** Unread or pending counter: a round red circle, wider only for two digits. */
+/** Счётчик: всегда ровный красный круг 20 dp без обводки (вид 19.11); длинное число пишется мельче, круг не вытягивается. */
 @Composable
 fun CountBadge(count: Int, modifier: Modifier = Modifier) {
     val text = if (count > 99) "99+" else "$count"
+    val size = when (text.length) { 1 -> 11.sp; 2 -> 10.sp; else -> 8.sp }
     Box(
-        modifier.height(20.dp).widthIn(min = 20.dp).clip(CircleShape).background(Color(0xFFD93025)).padding(horizontal = if (text.length > 1) 5.dp else 0.dp),
+        modifier.size(20.dp).clip(CircleShape).background(Color(0xFFD93025)),
         contentAlignment = Alignment.Center,
-    ) { Text(text, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, lineHeight = 11.sp) }
+    ) { Text(text, color = Color.White, fontSize = size, fontWeight = FontWeight.Bold, lineHeight = size, maxLines = 1, softWrap = false) }
 }
 
 /** The main action of the screen always stays on the first screen, at the thumb. */
