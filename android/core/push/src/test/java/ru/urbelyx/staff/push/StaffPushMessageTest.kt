@@ -69,4 +69,21 @@ class StaffPushMessageTest {
         assertTrue(StaffPushConfig("1:2:android:3", "key", "project", "123").firebaseConfigured)
         assertTrue(StaffPushConfig(ruStoreProjectId = "rs-1").ruStoreConfigured)
     }
+
+    /** Ровно то, что шлёт ядро: server/src/modules/push/service/kinds.ts, pushData. */
+    @Test fun corePushOpensTheTaskByItsNumber() {
+        fun core(kind: String) = mapOf("type" to kind, "channel" to kind, "screen" to "task", "title" to "Новая заявка №577", "body" to "Канализация",
+            "lockText" to "Новая заявка", "taskId" to "0b5e1c1e-7a5b-4d55-9a3e-5b7d0f4a1c22", "number" to "577", "sentAt" to "2026-12-21T06:00:00.000Z")
+        val assigned = StaffPushMessage.parse(core("assigned"))!!
+        assertEquals("application", assigned.screen)
+        assertEquals(577L, assigned.applicationId)
+        assertEquals(StaffPushChannel.ASSIGNED, assigned.channel)
+        assertEquals("assigned:577", assigned.pollingKey)
+        val returned = StaffPushMessage.parse(core("returned"))!!
+        assertEquals(StaffPushChannel.REPORT_RETURNED, returned.channel)
+        assertEquals("returned:577", returned.pollingKey)
+        assertEquals("review:577", StaffPushMessage.parse(core("review"))!!.pollingKey)
+        assertEquals(StaffPushChannel.INCIDENT, StaffPushMessage.parse(core("emergency"))!!.channel)
+        assertEquals("application", StaffPushMessage.parse(core("escalated"))!!.screen)
+    }
 }

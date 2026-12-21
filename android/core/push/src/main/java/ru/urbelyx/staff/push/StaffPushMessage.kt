@@ -41,16 +41,26 @@ data class StaffPushMessage(
         private val SCREENS = setOf("application", "resident_chat", "home", "none")
         private val REQUEST_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
 
+        /**
+         * Новое ядро (server/src/modules/push/service/kinds.ts) называет виды и экраны по-своему и шлёт номер задачи
+         * в `number` (он же номер заявки в приложении, CoreTasks), а не `applicationId`. Приводим к словам приложения.
+         */
+        private val CORE_TYPES = mapOf("returned" to "report_returned", "review" to "report_review", "emergency" to "incident")
+        private val CORE_SCREENS = mapOf("task" to "application", "devices" to "home")
+
         /** null — сообщение не от Core или повреждено: такое не показываем. */
         fun parse(data: Map<String, String>): StaffPushMessage? {
-            val type = data["type"]?.trim().orEmpty()
-            if (!Regex("^[a-z_]{2,40}$").matches(type)) return null
-            val applicationId = data["applicationId"]?.toLongOrNull()?.takeIf { it > 0 }
+            val rawType = data["type"]?.trim().orEmpty()
+            if (!Regex("^[a-z_]{2,40}$").matches(rawType)) return null
+            val type = CORE_TYPES[rawType] ?: rawType
+            val applicationId = (data["applicationId"] ?: data["number"])?.toLongOrNull()?.takeIf { it > 0 }
+            val channelId = data["channel"]?.let { CORE_TYPES[it] ?: it }
+            val screen = data["screen"]?.let { CORE_SCREENS[it] ?: it }
             return StaffPushMessage(
                 type = type,
                 // Сервер может направить вид в общий канал (сообщение из чата → «Ответы жителей»); неизвестный канал — по виду.
-                channel = StaffPushChannel.entries.firstOrNull { it.id == data["channel"] && it != StaffPushChannel.OTHER } ?: StaffPushChannel.forType(type),
-                screen = data["screen"]?.takeIf { it in SCREENS } ?: if (applicationId != null) "application" else "home",
+                channel = StaffPushChannel.entries.firstOrNull { it.id == channelId && it != StaffPushChannel.OTHER } ?: StaffPushChannel.forType(type),
+                screen = screen?.takeIf { it in SCREENS } ?: if (applicationId != null) "application" else "home",
                 title = clean(data["title"], 120).ifBlank { "Urbelyx Про" },
                 body = clean(data["body"], 200),
                 lockText = clean(data["lockText"], 80).ifBlank { "Новое рабочее событие" },
