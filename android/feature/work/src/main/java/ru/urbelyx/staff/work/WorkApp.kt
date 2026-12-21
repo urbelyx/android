@@ -579,7 +579,10 @@ fun WorkApp(
             }
         }
     }
-    LaunchedEffect(api, baseUrl) {
+    // Пока поднимается сохранённый вход, экран входа не показываем: иначе на запуске мелькают пустые поля
+    // с крутилкой, будто выкинуло из учётной записи.
+    var restoringSession by remember { mutableStateOf(vault.hasSaved()) }
+    LaunchedEffect(api, baseUrl) { try {
         val existingToken = vault.read()
         if (existingToken != null && api != null && vault.readBaseUrl() == baseUrl.trim().trimEnd('/')) {
             loading = true
@@ -631,7 +634,7 @@ fun WorkApp(
         } else if (existingToken != null && api == null) {
             error = appContext.getString(R.string.staff_session_saved)
         }
-    }
+    } finally { restoringSession = false } }
     // Права сотрудника меняют в настройках ролей Core: при каждом возвращении в приложение перечитываем GET /me,
     // чтобы новые разделы меню появились (а снятые пропали) без ручного обновления списка и без новой версии APK.
     LaunchedEffect(readinessRefreshKey) {
@@ -1056,6 +1059,9 @@ fun WorkApp(
                                                         }
                 }
                 when {
+                    session == null && restoringSession -> Box(Modifier.fillMaxSize().background(ru.urbelyx.staff.design.ui.staffPalette.canvas).testTag("session_restoring"), contentAlignment = Alignment.Center) {
+                        androidx.compose.material3.CircularProgressIndicator(color = ru.urbelyx.staff.design.ui.staffPalette.accent)
+                    }
                     session == null -> LoginScreen(
                         loading = loading,
                         error = error,
