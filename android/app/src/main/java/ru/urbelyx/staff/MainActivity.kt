@@ -147,6 +147,7 @@ class MainActivity : FragmentActivity() {
                         onSessionStarted = { requestNotificationsOnce() },
                         pushOpen = pushOpen,
                         onPushOpenHandled = { pushOpen = null },
+                        appLocked = appLocked,
                         onOpenPrototype = {
                             if (BuildConfig.DEBUG) startActivity(Intent().setClassName(packageName, "ru.urbelyx.staff.DebugDemoActivity"))
                         },

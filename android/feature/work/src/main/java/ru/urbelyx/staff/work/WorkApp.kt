@@ -140,6 +140,8 @@ fun WorkApp(
     /** Нажатое уведомление: что открыть после входа (core:push). */
     pushOpen: ru.urbelyx.staff.push.StaffPushOpen? = null,
     onPushOpenHandled: () -> Unit = {},
+    /** Открыт экран блокировки приложения (ПИН/отпечаток): подтверждение входа в панель до разблокировки не показываем. */
+    appLocked: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val appContext = LocalContext.current.applicationContext
@@ -745,9 +747,11 @@ fun WorkApp(
     LaunchedEffect(pushOpen, session?.login, staffSession?.id) {
         val open = pushOpen ?: return@LaunchedEffect
         if (session == null || token == null) return@LaunchedEffect
+        // Сначала забираем уведомление, потом открываем в scope экрана: pushOpen — ключ этого эффекта, и после
+        // onPushOpenHandled() эффект перезапускается и отменял бы свою же загрузку (отмена показывалась как ошибка).
         onPushOpenHandled()
         val applicationId = open.applicationId
-        when {
+        scope.launch { when {
             open.screen == "resident_chat" -> { area = StaffArea.HOME; notice = appContext.getString(R.string.staff_push_resident_chat_hint) }
             open.screen == "login_request" -> loginRequestCheck++
             open.screen == "application" && applicationId != null && staffSession != null -> {
@@ -760,7 +764,7 @@ fun WorkApp(
                 if (known != null) openWorkerTask(known) else area = StaffArea.WORK
             }
             else -> area = StaffArea.HOME
-        }
+        } }
     }
     fun answerLoginRequest(request: ru.urbelyx.staff.network.PanelLoginRequest, number: String?) {
         val activeApi = staffApi ?: return
@@ -1088,7 +1092,8 @@ fun WorkApp(
                                                         }
                 }
                 loginRequest?.let { request ->
-                    if (session != null && staffSession != null) LoginConfirmDialog(request, busy = loginRequestBusy,
+                    // Окно — отдельное окно системы и легло бы поверх экрана блокировки: пока приложение заблокировано, не показываем.
+                    if (session != null && staffSession != null && !appLocked) LoginConfirmDialog(request, busy = loginRequestBusy,
                         onPick = { number -> answerLoginRequest(request, number) }, onDeny = { answerLoginRequest(request, null) })
                 }
                 when {
