@@ -356,7 +356,7 @@ fun FilterTabs(items: List<Pair<String, Int?>>, selected: Int, tags: List<String
                 Column((tags?.getOrNull(index)?.let { Modifier.testTag(it) } ?: Modifier)
                     .onPlaced { val x = it.positionInParent().x.toInt(); bounds[index] = x..(x + it.size.width) }
                     .clickable { onSelect(index) }.padding(horizontal = 8.dp).width(IntrinsicSize.Max)) {
-                    Row(Modifier.padding(top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(top = 14.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         // Ширина подписи всегда по полужирному начертанию: при выборе вкладки соседние не сдвигаются.
                         Box(contentAlignment = Alignment.CenterStart) {
                             Text(label, color = Color.Transparent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
@@ -388,7 +388,7 @@ fun SummaryTiles(tiles: List<Tile>) {
             val c = tile.tone?.let { toneColor(it) } ?: p.ink
             Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp)) {
                 Text(tile.value, color = c, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text(tile.label, color = p.muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tile.label, color = p.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

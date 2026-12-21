@@ -1418,7 +1418,7 @@ private fun RowMetrics(first: Pair<String, Int>, second: Pair<String, Int>) {
         listOf(first, second).forEach { (label, value) ->
             Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp)) {
                 Text(value.toString(), color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text(label, color = p.muted, fontSize = 11.sp, maxLines = 1)
+                Text(label, color = p.muted, fontSize = 12.sp, maxLines = 1)
             }
         }
     }
