@@ -35,8 +35,13 @@ internal object CoreSessions {
             if (grants.containsKey("tasks.confirm")) add("application.completion_review")
             if (grants.containsKey("tasks.resolve")) add("application.exception_close")
             if (grants.containsKey("people.manage")) add("workers.manage")
+            // Ответ жителю (POST /tasks/{id}/resident-reply): право tasks.assign и включённая галочка организации.
+            if (grants.containsKey("tasks.assign") && feature(me, "residentReplies")) add("application.resident_reply")
         }
     }
+
+    /** Галочки организации из `GET /me` → `features` (договор 0.25.1). Нет поля — выключено. */
+    fun feature(me: JSONObject, name: String): Boolean = me.optJSONObject("features")?.optBoolean(name, false) == true
 
     /** Разделы: «Исполнители» — при праве смотреть сотрудников. */
     fun modules(me: JSONObject): List<StaffModule> {
@@ -45,6 +50,8 @@ internal object CoreSessions {
             if (grants.containsKey("people.view") || grants.containsKey("people.manage")) {
                 add(StaffModule("workers", 1, buildSet { add("workers.read"); if (grants.containsKey("people.manage")) add("workers.manage") }))
             }
+            // Подсказки ИИ (GET /ai/suggestions, решение — tasks.assign): галочка организации aiSuggestions.
+            if (grants.containsKey("tasks.assign") && feature(me, "aiSuggestions")) add(StaffModule("ai", 1, setOf("ai.read")))
         }
     }
 }
