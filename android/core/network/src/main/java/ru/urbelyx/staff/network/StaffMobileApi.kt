@@ -103,6 +103,7 @@ class StaffMobileApi(
     private val tasks = CoreTasks(http)
     private val people = CorePeople(http, tasks)
     private val debts = CoreDebts(http)
+    private val talk = CoreResidentTalk(http, tasks)
 
     fun login(login: String, password: String, totp: String, deviceLabel: String = "Urbelyx Staff Android"): StaffMobileSession {
         val api = StaffAppLoginApi(baseUrl, appVersionName, onAppUpdate, openConnection)
@@ -299,6 +300,14 @@ class StaffMobileApi(
         http.json("POST", "/tasks/${tasks.ref(token, applicationId).id}/resident-reply", token, JSONObject().put("text", text), operationId)
         return false
     }
+
+    /** Переписка с жителем по заявке; null — её нет. */
+    fun residentTalk(token: String, applicationId: Long): ResidentTalk? = talk.load(token, applicationId)
+
+    fun residentPhoto(token: String, applicationId: Long, photoId: String, small: Boolean): ByteArray = talk.photo(token, applicationId, photoId, small)
+
+    /** «Прочитано»: отвечать нечего, заявка больше не ждёт ответа жителю. */
+    fun markResidentRead(token: String, applicationId: Long) = talk.markRead(token, applicationId)
 
     /** Разделы старого приложения «по описанию с сервера»; новое ядро даёт данные, вид собираем здесь (CoreDebts). */
     fun sectionView(token: String, sectionId: String, query: String = "", filter: String = "", offset: Int = 0): SectionPage = when (sectionId) {

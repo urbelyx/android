@@ -21,6 +21,9 @@ internal object CoreReports {
         "note" -> "Промежуточный отчёт"
         "photo_added" -> "Добавлено фото"
         "photo_removed" -> "Убрано фото"
+        "resident_reply" -> "Ответ жителю"
+        "resident_message" -> "Житель написал по заявке"
+        "resident_rated" -> "Житель оценил работу"
         else -> "Изменена"
     }
 

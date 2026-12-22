@@ -82,6 +82,8 @@ fun DetailScreen(
     cleanupCameraCapture: (Uri) -> Unit,
     /** Снимок, который камера записала для этой заявки и который ещё не прикреплён (в том числе после выгрузки приложения). */
     takePendingCameraCapture: (Long) -> Uri? = { null },
+    /** Переписка с жителем; null — её нет, пустого места в карточке не остаётся. */
+    residentTalk: (@Composable () -> Unit)? = null,
 ) {
     val task = details.application
     val context = LocalContext.current
@@ -159,6 +161,7 @@ fun DetailScreen(
                 if (details.attachments.isNotEmpty()) InfoField("Фото", stringResource(R.string.staff_photos_in_application, details.attachments.size))
             }
         }
+        if (residentTalk != null) item(key = "resident_talk") { residentTalk() }
         if (task.departmentPhone.isNotBlank()) item {
             SecondaryButton("Позвонить в ЖЭУ · ${task.departmentPhone}", onClick = {
                 runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:${task.departmentPhone}"))) }

@@ -26,6 +26,8 @@ data class WorkerApplication(
     val fieldWork: FieldWork? = null,
     /** Что исправить: причина, с которой отчёт вернули на доработку (Core отдаёт только для возвращённого отчёта). */
     val completionReviewNote: String = "",
+    /** Заявка пришла из чата жителя: у неё может быть переписка. У сохранённой на телефоне копии — всегда «нет». */
+    val residentReachable: Boolean = false,
 )
 
 data class WorkerAttachment(val id: Long, val url: String, val clientOperationId: String? = null)
@@ -44,6 +46,7 @@ class WorkerApi(
 ) {
     private val http = CoreHttp(baseUrl, appVersionName, { update -> onAppUpdate?.invoke(update) }, openConnection)
     private val tasks = CoreTasks(http)
+    private val talk = CoreResidentTalk(http, tasks)
 
     fun login(login: String, password: String, deviceLabel: String = "Urbelyx Staff Android"): WorkerSession {
         val result = StaffAppLoginApi(baseUrl, appVersionName, onAppUpdate, openConnection).login(login, password)
@@ -87,6 +90,11 @@ class WorkerApi(
             },
         )
     }
+
+    /** Переписка с жителем по заявке; null — её нет. Исполнитель только читает. */
+    fun residentTalk(token: String, id: Long): ResidentTalk? = talk.load(token, id)
+
+    fun residentPhoto(token: String, id: Long, photoId: String, small: Boolean): ByteArray = talk.photo(token, id, photoId, small)
 
     fun start(token: String, id: Long, operationId: String): WorkerApplication =
         CoreTasks.toWorker(tasks.act(token, id, "start", JSONObject(), operationId))
