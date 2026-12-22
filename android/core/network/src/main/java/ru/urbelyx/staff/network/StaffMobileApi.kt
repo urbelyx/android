@@ -103,6 +103,7 @@ class StaffMobileApi(
     private val tasks = CoreTasks(http)
     private val people = CorePeople(http, tasks)
     private val debts = CoreDebts(http)
+    private val archive = CoreArchive(http, tasks)
     private val talk = CoreResidentTalk(http, tasks)
 
     fun login(login: String, password: String, totp: String, deviceLabel: String = "Urbelyx Staff Android"): StaffMobileSession {
@@ -332,11 +333,13 @@ class StaffMobileApi(
     /** Разделы старого приложения «по описанию с сервера»; новое ядро даёт данные, вид собираем здесь (CoreDebts). */
     fun sectionView(token: String, sectionId: String, query: String = "", filter: String = "", offset: Int = 0): SectionPage = when (sectionId) {
         CoreDebts.ID -> debts.page(token, query, filter, offset)
+        CoreArchive.ID -> archive.page(token, query, offset)
         else -> throw WorkerApiException(404, "Раздел недоступен.", "not_found")
     }
 
     fun sectionItem(token: String, sectionId: String, itemId: String): SectionDetail = when (sectionId) {
         CoreDebts.ID -> debts.detail(token, itemId)
+        CoreArchive.ID -> archive.detail(token, itemId)
         else -> throw WorkerApiException(404, "Раздел недоступен.", "not_found")
     }
 }
