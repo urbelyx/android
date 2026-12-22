@@ -557,9 +557,13 @@ fun WorkApp(
         try {
             val key = staffProfileKey ?: offlineRepository.staffProfileKey(baseUrl, profile.id).also { staffProfileKey = it }
             val knownOperationId = pendingAssignmentId
-            durable = withContext(Dispatchers.IO) { offlineRepository.resumeStaffAssignment(key, selectedApplication.id, assigneeId, knownOperationId) }
+            durable = withContext(Dispatchers.IO) {
+                offlineRepository.resumeStaffAssignment(key, selectedApplication.id, assigneeId, knownOperationId, activeApi.seenVersion(selectedApplication.id))
+            }
             pendingAssignmentId = durable!!.operationId; pendingAssignmentApplicationId = selectedApplication.id; pendingAssigneeId = assigneeId
-            val updated = withContext(Dispatchers.IO) { activeApi.assign(activeToken, selectedApplication.id, assigneeId, durable!!.operationId) }
+            val updated = withContext(Dispatchers.IO) {
+                activeApi.assign(activeToken, selectedApplication.id, assigneeId, durable!!.operationId, offlineRepository.staffAssignmentSeenVersion(durable!!.operationId))
+            }
             withContext(Dispatchers.IO) { offlineRepository.confirmStaffAssignment(durable!!) }
             pendingAssignmentId = null; pendingAssignmentApplicationId = null; pendingAssigneeId = null
             foremanSelected = updated; notice = appContext.getString(R.string.staff_assignment_confirmed)

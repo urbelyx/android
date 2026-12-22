@@ -30,6 +30,7 @@ class WorkerOfflineRepository(
     override suspend fun pendingCommands(profileKey: String) = dao.pendingStaffCommands(profileKey)
     override suspend fun clearCommand(command: PendingStaffCommandEntity) { dao.clearPendingStaffCommand(command.operationId) }
     override suspend fun failCommand(command: PendingStaffCommandEntity, reason: String) { dao.updatePendingStaffCommandError(command.operationId, reason.take(500)) }
+    override suspend fun seenVersion(operationId: String): Int? = dao.metadata(SEEN_VERSION + operationId)?.toIntOrNull()
 
     /** Сохранить команду раздела до отправки; ключ повтора создаётся здесь и не меняется при повторах. */
     suspend fun queueStaffCommand(profileKey: String, method: String, path: String, body: String, label: String): PendingStaffCommandEntity {
@@ -77,7 +78,7 @@ class WorkerOfflineRepository(
     suspend fun pendingStaffAssignment(profileKey: String, applicationId: Long): PendingStaffAssignmentEntity? =
         dao.pendingStaffAssignment(profileKey, applicationId)
 
-    suspend fun beginStaffAssignment(profileKey: String, applicationId: Long, assigneeUserId: Long): PendingStaffAssignmentEntity {
+    suspend fun beginStaffAssignment(profileKey: String, applicationId: Long, assigneeUserId: Long, seenVersion: Int? = null): PendingStaffAssignmentEntity {
         require(profileKey.isNotBlank() && applicationId > 0 && assigneeUserId > 0)
         val operation = PendingStaffAssignmentEntity(
             profileKey = profileKey,
@@ -88,6 +89,10 @@ class WorkerOfflineRepository(
         )
         val stored = dao.beginPendingStaffAssignment(operation)
         require(stored.assigneeUserId == assigneeUserId) { "Предыдущее назначение ещё требует сверки" }
+        // Версию запоминаем только для нового назначения: у уже сохранённого остаётся версия первого нажатия.
+        if (stored.operationId == operation.operationId && seenVersion != null) {
+            dao.saveMetadata(OfflineMetadataEntity(SEEN_VERSION + stored.operationId, seenVersion.toString()))
+        }
         return stored
     }
 
@@ -96,8 +101,10 @@ class WorkerOfflineRepository(
      * delivered and cleared it in the meantime; a fresh key would then make Core record a second assignment.
      * So the remembered key is reused: Core answers a repeated key with the stored result.
      */
-    suspend fun resumeStaffAssignment(profileKey: String, applicationId: Long, assigneeUserId: Long, knownOperationId: String?): PendingStaffAssignmentEntity {
-        if (knownOperationId.isNullOrBlank()) return beginStaffAssignment(profileKey, applicationId, assigneeUserId)
+    suspend fun resumeStaffAssignment(
+        profileKey: String, applicationId: Long, assigneeUserId: Long, knownOperationId: String?, seenVersion: Int? = null,
+    ): PendingStaffAssignmentEntity {
+        if (knownOperationId.isNullOrBlank()) return beginStaffAssignment(profileKey, applicationId, assigneeUserId, seenVersion)
         val stored = dao.pendingStaffAssignment(profileKey, applicationId)
         if (stored != null) {
             require(stored.assigneeUserId == assigneeUserId) { "Предыдущее назначение ещё требует сверки" }
@@ -107,7 +114,11 @@ class WorkerOfflineRepository(
             operationId = knownOperationId, createdAt = System.currentTimeMillis())
     }
 
+    /** Версия, с которой уйдёт сохранённое назначение (для отправки с экрана тем же ключом). */
+    suspend fun staffAssignmentSeenVersion(operationId: String): Int? = seenVersion(operationId)
+
     suspend fun confirmStaffAssignment(operation: PendingStaffAssignmentEntity) {
+        dao.deleteMetadata(SEEN_VERSION + operation.operationId)
         dao.clearPendingStaffAssignment(operation.profileKey, operation.applicationId, operation.operationId)
     }
 
@@ -369,6 +380,8 @@ class WorkerOfflineRepository(
         if (prerequisite != null || application.status in setOf("new", "needs_clarification")) "in_progress" else application.status
 
     companion object {
+        /** Ключ в offline_metadata: версия заявки, которую видел человек при назначении (по ключу операции). */
+        private const val SEEN_VERSION = "seen_version:"
         const val KIND_START = "START"
         const val KIND_PROGRESS = "PROGRESS"
         const val KIND_PHOTO = "PHOTO"

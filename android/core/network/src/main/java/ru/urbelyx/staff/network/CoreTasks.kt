@@ -26,9 +26,11 @@ internal class CoreTasks(private val http: CoreHttp) {
     }
 
     /** Действие над задачей с версией, которую видел человек: если задачу уже изменили, ядро ответит 409. */
-    fun act(token: String, number: Long, action: String, body: JSONObject, operationId: String?): JSONObject {
+    fun act(token: String, number: Long, action: String, body: JSONObject, operationId: String?, seenVersion: Int? = null): JSONObject {
         val ref = ref(token, number)
-        body.put("expectedVersion", ref.version)
+        // Команда из очереди без сети уходит с версией, которую человек видел, а не с прочитанной перед отправкой:
+        // иначе чужое изменение за это время молча перезаписалось бы.
+        body.put("expectedVersion", seenVersion ?: ref.version)
         return http.json("POST", "/tasks/${ref.id}/$action", token, body, operationId).also { CoreIds.remember(it) }
     }
 

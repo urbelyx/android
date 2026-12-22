@@ -10,6 +10,7 @@ import ru.urbelyx.staff.network.CoreStub.Companion.SERVICE
 import ru.urbelyx.staff.network.CoreStub.Companion.TASK
 
 class CoreStaffTest {
+    private val NOTE = "66666666-6666-4666-8666-666666666661"
     private val chief = CoreStub.me(
         "self.view" to "own", "tasks.view" to "service", "tasks.assign" to "service", "tasks.confirm" to "service",
         "tasks.resolve" to "service", "people.view" to "service", "people.manage" to "service",
@@ -52,10 +53,12 @@ class CoreStaffTest {
         val core = stub(mapOf(
             "POST /tasks/$TASK/confirm" to (200 to CoreStub.task("closed")),
             "POST /tasks/$TASK/return" to (200 to CoreStub.task("assigned", ""","returnReason":"Нет фото"""")),
+            "GET /tasks/$TASK/notes" to (200 to """{"items":[{"id":"$NOTE","kind":"complete","text":"Готово","createdAt":"2030-01-01T01:00:00Z"}]}"""),
         ))
         val api = StaffMobileApi(ROOT) { core.open(it) }
-        assertEquals("closed", api.reviewCompletion("c-3", 41, 1, "accept", "", "k1").status)
-        assertEquals("needs_clarification", api.reviewCompletion("c-3", 41, 1, "return", "Нет фото", "k2").status)
+        val report = CoreIds.number(NOTE)
+        assertEquals("closed", api.reviewCompletion("c-3", 41, report, "accept", "", "k1").status)
+        assertEquals("needs_clarification", api.reviewCompletion("c-3", 41, report, "return", "Нет фото", "k2").status)
         val returned = core.calls.single { it.url.path.endsWith("/return") }
         assertEquals("Нет фото", JSONObject(returned.text()).getString("reason"))
         assertEquals("k2", returned.getRequestProperty("Idempotency-Key"))
@@ -236,5 +239,54 @@ class CoreStaffTest {
         assertTrue(core.paths().contains("GET /debts/premises/pr-77"))
         assertEquals("2", card.fields.single { it.label == "Подъезд" }.value)
         assertEquals("11.12.2026", card.fields.single { it.label == "В реестре с" }.value)
+    }
+
+    @Test
+    fun offlineDecisionGoesOnlyForTheReportThePersonSaw() {
+        val newer = "66666666-6666-4666-8666-666666666669"
+        val core = stub(mapOf(
+            "GET /tasks/$TASK/notes" to (200 to """{"items":[
+                {"id":"$NOTE","kind":"complete","text":"Первый","createdAt":"2030-01-01T01:00:00Z"},
+                {"id":"$newer","kind":"complete","text":"Второй","createdAt":"2030-01-01T03:00:00Z"}]}"""),
+            "POST /tasks/$TASK/confirm" to (200 to CoreStub.task("closed")),
+        ))
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        api.queue("c-6", CoreIds.number(SERVICE))
+        val stale = runCatching { api.reviewCompletion("c-6", 41, CoreIds.number(NOTE), "accept", "", "k-old") }.exceptionOrNull() as WorkerApiException
+        assertEquals(409, stale.status)
+        assertEquals("stale_report", stale.code)
+        assertTrue(core.calls.none { it.url.path.endsWith("/confirm") })
+        assertEquals("closed", api.reviewCompletion("c-6", 41, CoreIds.number(newer), "accept", "", "k-new").status)
+    }
+
+    @Test
+    fun offlineAssignmentCarriesTheVersionThePersonSaw() {
+        val core = stub(mapOf(
+            "GET /tasks/workload" to (200 to """{"items":[{"personId":"$PERSON","name":"Пётр","position":"worker","onDuty":true,"absent":false,"open":0,"inProgress":0}]}"""),
+            "POST /tasks/$TASK/assign" to (200 to CoreStub.task("assigned", ""","assigneeId":"$PERSON"""")),
+        ))
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        api.me("c-7")
+        val person = api.assignees("c-7", CoreIds.number(SERVICE)).single().id
+        api.queue("c-7", CoreIds.number(SERVICE))
+        assertEquals(3, api.seenVersion(41))
+        api.assign("c-7", 41, person, "k-a", seenVersion = 2)
+        assertEquals(2, JSONObject(core.calls.last().text()).getInt("expectedVersion"))
+        api.assign("c-7", 41, person, "k-b")
+        assertEquals(3, JSONObject(core.calls.last().text()).getInt("expectedVersion"))
+    }
+
+    @Test
+    fun aiDecisionAfterRestartFindsTheSuggestionAgain() {
+        val suggestion = "88888888-8888-4888-8888-888888888888"
+        val core = stub(mapOf(
+            "GET /ai/suggestions" to (200 to """{"items":[{"id":"$suggestion","taskNumber":41,"kind":"work_type","text":"Сменить вид работ?"}]}"""),
+            "POST /ai/suggestions/$suggestion/decision" to (200 to """{"status":"accepted"}"""),
+        ))
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        val number = CoreIds.number(suggestion)
+        CoreIds.clear() // как после перезапуска: сопоставления номеров в памяти нет
+        assertEquals("accepted", api.decideAiSuggestion("c-8", number, accept = true))
+        assertTrue(core.paths().contains("GET /ai/suggestions"))
     }
 }

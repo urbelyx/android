@@ -166,7 +166,9 @@ class StaffMobileApi(
 
     /** Ответ «Да» / «Нет». Возвращает accepted | rejected | outdated; 409 — уже решено кем-то другим. */
     fun decideAiSuggestion(token: String, suggestionId: Long, accept: Boolean): String {
-        val id = CoreIds.uuid(suggestionId) ?: throw WorkerApiException(404, "Подсказка устарела. Обновите список.", "not_found")
+        // После перезапуска приложения (ответ ждал сети в очереди) номер подсказки ещё не сопоставлен — берём список заново.
+        val id = CoreIds.uuid(suggestionId) ?: run { aiSuggestions(token); CoreIds.uuid(suggestionId) }
+            ?: throw WorkerApiException(404, "Подсказка устарела. Обновите список.", "not_found")
         return http.json("POST", "/ai/suggestions/$id/decision", token, JSONObject().put("decision", if (accept) "accept" else "reject")).optString("status")
     }
 
@@ -278,17 +280,35 @@ class StaffMobileApi(
 
     /** Проверка отчёта: accept — подтвердить выполнение, иначе вернуть на доработку с причиной. */
     fun reviewCompletion(token: String, applicationId: Long, reportId: Long, decision: String, note: String, operationId: String): ForemanApplication {
+        ensureReportStillPending(token, applicationId, reportId)
         val task = if (decision == "accept") tasks.act(token, applicationId, "confirm", JSONObject(), operationId)
             else tasks.act(token, applicationId, "return", JSONObject().put("reason", note.ifBlank { "Нужно доделать" }), operationId)
         return CoreTasks.toForeman(task)
     }
 
+    /**
+     * Решение по отчёту относится к тому отчёту, который человек открыл. Если, пока не было сети, работник прислал
+     * новый отчёт, ядро приняло бы решение по нему — отказываем заранее. Повтор уже записанного решения проходит:
+     * принять/вернуть новый отчёт не добавляют, последний остаётся тем же, а ядро по ключу отдаёт первый ответ.
+     */
+    private fun ensureReportStillPending(token: String, applicationId: Long, reportId: Long) {
+        val ref = tasks.ref(token, applicationId)
+        val notes = http.json("GET", "/tasks/${ref.id}/notes", token).optJSONArray("items").objects()
+        val last = notes.filter { it.optString("kind") == "complete" }.maxByOrNull { it.optString("createdAt") }
+        if (last == null || CoreIds.number(last.getString("id")) != reportId) {
+            throw WorkerApiException(409, "Работник прислал новый отчёт, пока не было сети. Откройте заявку и проверьте заново.", "stale_report")
+        }
+    }
+
     fun assignees(token: String, departmentId: Long): List<StaffAssignee> = people.assignees(token, departmentId)
 
-    fun assign(token: String, applicationId: Long, assigneeUserId: Long, operationId: String): ForemanApplication {
+    fun assign(token: String, applicationId: Long, assigneeUserId: Long, operationId: String, seenVersion: Int? = null): ForemanApplication {
         val person = people.uuid(token, assigneeUserId)
-        return CoreTasks.toForeman(tasks.act(token, applicationId, "assign", JSONObject().put("assigneeId", person), operationId))
+        return CoreTasks.toForeman(tasks.act(token, applicationId, "assign", JSONObject().put("assigneeId", person), operationId, seenVersion))
     }
+
+    /** Версия заявки, которую сейчас видит человек (из последнего ответа ядра); null — заявку ещё не загружали. */
+    fun seenVersion(applicationId: Long): Int? = CoreIds.task(applicationId)?.version
 
     /** «Закрыть без отчёта»: в ядре — закрыть без выезда (консультация) с причиной; повтор с тем же ключом не закрывает дважды. */
     fun closeWithoutReport(token: String, applicationId: Long, reason: String, operationId: String): ForemanApplication = CoreTasks.toForeman(
