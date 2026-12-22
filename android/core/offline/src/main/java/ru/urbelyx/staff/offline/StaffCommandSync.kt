@@ -26,6 +26,8 @@ import java.util.concurrent.TimeUnit
 interface StaffSyncGateway {
     fun meUserId(): Long
     fun assign(applicationId: Long, assigneeUserId: Long, operationId: String)
+    /** Назначение с версией заявки, которую видел человек: если её с тех пор изменили, ядро ответит 409. */
+    fun assignSeen(applicationId: Long, assigneeUserId: Long, operationId: String, seenVersion: Int?) = assign(applicationId, assigneeUserId, operationId)
     fun review(applicationId: Long, reportId: Long, decision: String, note: String, operationId: String)
     /** «Да / Нет» по подсказке ИИ. Ответ accepted / rejected / outdated одинаково завершает команду. */
     fun decideAi(suggestionId: Long, accept: Boolean) {}
@@ -46,6 +48,8 @@ interface StaffPendingStore {
     suspend fun pendingCommands(profileKey: String): List<PendingStaffCommandEntity> = emptyList()
     suspend fun clearCommand(command: PendingStaffCommandEntity) {}
     suspend fun failCommand(command: PendingStaffCommandEntity, reason: String) {}
+    /** Версия заявки на момент, когда человек сделал назначение (без сети); null — неизвестна. */
+    suspend fun seenVersion(operationId: String): Int? = null
 }
 
 class StaffCommandProcessor(
@@ -63,7 +67,7 @@ class StaffCommandProcessor(
             return PassResult.RETRY
         }
         for (operation in store.pendingAssignments(profileKey).filter { it.error == null }) {
-            when (val outcome = send { gateway.assign(operation.applicationId, operation.assigneeUserId, operation.operationId) }) {
+            when (val outcome = send { gateway.assignSeen(operation.applicationId, operation.assigneeUserId, operation.operationId, store.seenVersion(operation.operationId)) }) {
                 Outcome.Done -> store.clearAssignment(operation)
                 is Outcome.Refused -> store.failAssignment(operation, outcome.reason)
                 Outcome.Retry -> return PassResult.RETRY
@@ -138,6 +142,9 @@ class StaffCommandSyncWorker(context: Context, params: WorkerParameters) : Corou
         val gateway = object : StaffSyncGateway {
             override fun meUserId() = api.me(token).id
             override fun assign(applicationId: Long, assigneeUserId: Long, operationId: String) { api.assign(token, applicationId, assigneeUserId, operationId) }
+            override fun assignSeen(applicationId: Long, assigneeUserId: Long, operationId: String, seenVersion: Int?) {
+                api.assign(token, applicationId, assigneeUserId, operationId, seenVersion)
+            }
             override fun review(applicationId: Long, reportId: Long, decision: String, note: String, operationId: String) {
                 api.reviewCompletion(token, applicationId, reportId, decision, note, operationId)
             }

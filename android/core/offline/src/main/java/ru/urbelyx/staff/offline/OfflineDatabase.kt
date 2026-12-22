@@ -289,6 +289,9 @@ abstract class OfflineDao {
     @Query("SELECT value FROM offline_metadata WHERE `key` = :key LIMIT 1")
     abstract suspend fun metadata(key: String): String?
 
+    @Query("DELETE FROM offline_metadata WHERE `key` = :key")
+    abstract suspend fun deleteMetadata(key: String)
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     abstract suspend fun insertPendingStaffAssignment(operation: PendingStaffAssignmentEntity): Long
 
