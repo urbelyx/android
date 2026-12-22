@@ -116,42 +116,45 @@ class MainActivity : FragmentActivity() {
             }.onSuccess {
                 val repository = WorkerOfflineRepository(this@MainActivity)
                 setContent {
-                    WorkApp(
-                        serverUrl = BuildConfig.STAFF_SERVER_URL,
-                        apiFactory = { baseUrl -> WorkerApi(baseUrl, appVersionName = BuildConfig.VERSION_NAME) },
-                        vault = vault,
-                        offlineRepository = repository,
-                        appVersionName = BuildConfig.VERSION_NAME,
-                        readUri = { uri -> contentResolver.openInputStream(uri)?.use { input ->
-                            val output = java.io.ByteArrayOutputStream()
-                            val buffer = ByteArray(16 * 1024)
-                            var total = 0
-                            while (total <= 8 * 1024 * 1024) {
-                                val read = input.read(buffer, 0, minOf(buffer.size, 8 * 1024 * 1024 + 1 - total))
-                                if (read < 0) break
-                                output.write(buffer, 0, read)
-                                total += read
-                            }
-                            output.toByteArray()
-                        } },
-                        mimeType = { uri -> contentResolver.getType(uri) },
-                        createCameraCaptureUri = { createCameraCaptureUri(it) },
-                        cleanupCameraCapture = { cleanupCameraCapture(it) },
-                        takePendingCameraCapture = { takePendingCameraCapture(it) },
-                        localLockEnabled = localLockEnabled,
-                        onChangeLocalLock = { enabled -> changeLocalLock(enabled) },
-                        prototypeEnabled = BuildConfig.DEBUG,
-                        readinessRefreshKey = readinessRefreshKey,
-                        onOpenReadinessSetting = { kind -> openReadinessSetting(kind) },
-                        onInstallUpdate = { update -> installUpdate(update) },
-                        onSessionStarted = { requestNotificationsOnce() },
-                        pushOpen = pushOpen,
-                        onPushOpenHandled = { pushOpen = null },
-                        appLocked = appLocked,
-                        onOpenPrototype = {
-                            if (BuildConfig.DEBUG) startActivity(Intent().setClassName(packageName, "ru.urbelyx.staff.DebugDemoActivity"))
-                        },
-                    )
+                    // Пока открыта блокировка, значки строки состояния задаёт только она.
+                    androidx.compose.runtime.CompositionLocalProvider(ru.urbelyx.staff.design.ui.LocalStatusBarIconsEnabled provides !appLocked) {
+                        WorkApp(
+                            serverUrl = BuildConfig.STAFF_SERVER_URL,
+                            apiFactory = { baseUrl -> WorkerApi(baseUrl, appVersionName = BuildConfig.VERSION_NAME) },
+                            vault = vault,
+                            offlineRepository = repository,
+                            appVersionName = BuildConfig.VERSION_NAME,
+                            readUri = { uri -> contentResolver.openInputStream(uri)?.use { input ->
+                                val output = java.io.ByteArrayOutputStream()
+                                val buffer = ByteArray(16 * 1024)
+                                var total = 0
+                                while (total <= 8 * 1024 * 1024) {
+                                    val read = input.read(buffer, 0, minOf(buffer.size, 8 * 1024 * 1024 + 1 - total))
+                                    if (read < 0) break
+                                    output.write(buffer, 0, read)
+                                    total += read
+                                }
+                                output.toByteArray()
+                            } },
+                            mimeType = { uri -> contentResolver.getType(uri) },
+                            createCameraCaptureUri = { createCameraCaptureUri(it) },
+                            cleanupCameraCapture = { cleanupCameraCapture(it) },
+                            takePendingCameraCapture = { takePendingCameraCapture(it) },
+                            localLockEnabled = localLockEnabled,
+                            onChangeLocalLock = { enabled -> changeLocalLock(enabled) },
+                            prototypeEnabled = BuildConfig.DEBUG,
+                            readinessRefreshKey = readinessRefreshKey,
+                            onOpenReadinessSetting = { kind -> openReadinessSetting(kind) },
+                            onInstallUpdate = { update -> installUpdate(update) },
+                            onSessionStarted = { requestNotificationsOnce() },
+                            pushOpen = pushOpen,
+                            onPushOpenHandled = { pushOpen = null },
+                            appLocked = appLocked,
+                            onOpenPrototype = {
+                                if (BuildConfig.DEBUG) startActivity(Intent().setClassName(packageName, "ru.urbelyx.staff.DebugDemoActivity"))
+                            },
+                        )
+                    }
                     if (askNotifications && !appLocked) ru.urbelyx.staff.work.NotificationPermissionDialog(
                         onAllow = { askNotifications = false; notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) },
                         onLater = { askNotifications = false },

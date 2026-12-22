@@ -268,11 +268,18 @@ fun NetworkChip(offline: Boolean, pending: Int, failed: Int = 0, onClick: (() ->
 /**
  * Цвет значков строки состояния (часы, сеть, заряд), пока экран показан; потом возвращается прежний.
  * Под бирюзовой шапкой — светлые. Экран поверх шапки (ПИН) задаёт свои по теме: последний показанный главнее.
+ * Под закрывающим экраном (блокировка приложения) значки не трогаем — [LocalStatusBarIconsEnabled] = false:
+ * после смены темы экран пересоздаётся, шапка под блокировкой рисовалась позже неё и ставила светлые значки на светлый фон.
  */
+/** false — экран сейчас закрыт другим (блокировкой) и цвет значков строки состояния не задаёт. */
+val LocalStatusBarIconsEnabled = androidx.compose.runtime.compositionLocalOf { true }
+
 @Composable
 fun StatusBarIcons(lightIcons: Boolean) {
     val view = androidx.compose.ui.platform.LocalView.current
-    androidx.compose.runtime.DisposableEffect(view, lightIcons) {
+    val enabled = LocalStatusBarIconsEnabled.current
+    androidx.compose.runtime.DisposableEffect(view, lightIcons, enabled) {
+        if (!enabled) return@DisposableEffect onDispose { }
         var context = view.context
         while (context is android.content.ContextWrapper && context !is android.app.Activity) context = context.baseContext
         val window = (context as? android.app.Activity)?.window

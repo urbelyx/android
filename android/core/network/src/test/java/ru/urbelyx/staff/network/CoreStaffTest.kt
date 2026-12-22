@@ -289,4 +289,28 @@ class CoreStaffTest {
         assertEquals("accepted", api.decideAiSuggestion("c-8", number, accept = true))
         assertTrue(core.paths().contains("GET /ai/suggestions"))
     }
+
+    @Test
+    fun archiveSectionListsClosedTasksAndPagesByCoreCursor() {
+        val closed = CoreStub.task("closed", ""","closedAt":"2030-01-02T05:00:00Z","assigneeName":"Пётр","resultNote":"Заменили кран"""")
+        val core = stub(mapOf(
+            "GET /tasks" to (200 to """{"items":[$closed],"total":2,"nextCursor":"c2"}"""),
+            "GET /tasks/$TASK" to (200 to closed),
+        ))
+        val session = StaffAppLoginApi(ROOT) { core.open(it) }.login("chief", "pass").staffSession!!
+        assertEquals("Архив", session.modules.single { it.id == "archive" }.title)
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        val first = api.sectionView(session.token, "archive", "41")
+        assertTrue(core.paths().any { it == "GET /tasks?status=closed&status=cancelled&limit=50&q=41" })
+        assertEquals("№41 · Течь", first.items.single().title)
+        assertEquals(listOf("ЖЭУ-1 · Пётр", "Закрыта 02.01.2030 10:00"), first.items.single().lines)
+        assertEquals(1, first.nextOffset)
+        api.sectionView(session.token, "archive", "41", offset = 1)
+        assertTrue(core.paths().any { it.endsWith("&q=41&cursor=c2") })
+        val card = api.sectionItem(session.token, "archive", "41")
+        assertEquals("Заменили кран", card.fields.single { it.label == "Отчёт" }.value)
+        // Исполнитель (только свои задачи) архива не видит.
+        val worker = org.json.JSONObject(CoreStub.me("tasks.view" to "own", "tasks.complete" to "own"))
+        assertTrue(CoreSessions.modules(worker).none { it.id == "archive" })
+    }
 }

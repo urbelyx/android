@@ -50,6 +50,8 @@ internal object CoreSessions {
             if (grants.containsKey("people.view") || grants.containsKey("people.manage")) {
                 add(StaffModule("workers", 1, buildSet { add("workers.read"); if (grants.containsKey("people.manage")) add("workers.manage") }))
             }
+            // «Архив» (закрытые и отменённые задачи): видят те, кто смотрит задачи службы или всей организации.
+            if (grants["tasks.view"].orEmpty().any { it == "service" || it == "org" }) add(StaffModule(CoreArchive.ID, 1, setOf("application.archive.read"), title = "Архив", icon = "archive", order = 60, screen = "view"))
             // «Должники» (GET /debts/premises): право debts.view; рисуется универсальным экраном раздела (CoreDebts).
             if (grants.containsKey("debts.view")) add(StaffModule(CoreDebts.ID, 1, setOf("debts.read"), title = "Должники", icon = "money", order = 50, screen = "view"))
             // Подсказки ИИ (GET /ai/suggestions, решение — tasks.assign): галочка организации aiSuggestions.
