@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -20,6 +21,7 @@ import ru.urbelyx.staff.design.ui.StaffUiTheme
 import ru.urbelyx.staff.network.ResidentMessage
 import ru.urbelyx.staff.network.ResidentTalk
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Переписка с жителем в карточке: что видно, кому доступно «Прочитано», повтор после ошибки. */
 @RunWith(RobolectricTestRunner::class)
@@ -45,18 +47,20 @@ class ResidentTalkCardTest {
     }
 
     @Test fun failureOffersRetryAndNoChatMakesNoRequest() {
-        var calls = 0
+        val calls = AtomicInteger()
         var id by mutableStateOf<Long?>(null)
         compose.setContent { StaffUiTheme {
-            val state = rememberResidentTalk(id, 0) { if (calls++ == 0) throw IOException("нет связи") else talk }
+            val state = rememberResidentTalk(id, 0) { if (calls.getAndIncrement() == 0) throw IOException("нет связи") else talk }
             if (state.visible) ResidentTalkCard(state, true, { _, _ -> ByteArray(0) }, null)
         } }
         compose.waitForIdle()
-        assertEquals(0, calls)
+        assertEquals(0, calls.get())
         id = 41
-        compose.waitUntil(5_000) { calls == 1 && compose.onAllNodesWithTag("resident_talk").fetchSemanticsNodes().isNotEmpty() }
+        // Обращение к узлам и двигает экран: без него новый id до карточки не дойдёт.
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Повторить").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(1, calls.get())
         compose.onNodeWithText("Повторить").performClick()
-        compose.waitUntil(5_000) { calls == 2 }
-        compose.waitUntil(5_000) { runCatching { compose.onNodeWithText("После шести").assertExists() }.isSuccess }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("После шести").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(2, calls.get())
     }
 }
