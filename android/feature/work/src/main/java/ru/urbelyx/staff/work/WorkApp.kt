@@ -454,10 +454,24 @@ fun WorkApp(
             } finally { busy = false }
         }
     }
+    // Переписка с жителем: загружается вместе с карточкой и заново после ответа или «Прочитано».
+    var residentTalkRefresh by remember { mutableStateOf(0) }
+    val cardTalk = rememberResidentTalk(foremanSelected?.takeIf { it.residentReachable }?.id, residentTalkRefresh) { id ->
+        token?.let { staffApi?.residentTalk(it, id) }
+    }
     val cardExtraActions: (@Composable () -> Unit)? = foremanSelected?.takeIf { opened ->
-        staffSession?.let { extraActionsFor(opened, it.capabilities).let { (close, reply) -> close || reply } } == true
-    }?.let { opened -> @Composable {
+        cardTalk.visible || staffSession?.let { extraActionsFor(opened, it.capabilities).let { (close, reply) -> close || reply } } == true
+    }?.let { opened -> @Composable { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val profile = staffSession
+        if (cardTalk.visible) ResidentTalkCard(
+            state = cardTalk, enabled = !busy && !loading,
+            loadPhoto = { photoId, small -> staffApi!!.residentPhoto(token!!, opened.id, photoId, small) },
+            onRead = if ("application.update" in profile?.capabilities.orEmpty()) ({ runCardAction("read", "") { activeApi, activeToken, id, _ ->
+                withContext(Dispatchers.IO) { activeApi.markResidentRead(activeToken, id) }
+                residentTalkRefresh++
+                "Отмечено прочитанным."
+            } }) else null,
+        )
         if (profile != null) ApplicationExtraActions(
             application = opened, capabilities = profile.capabilities, busy = busy || loading,
             onExceptionClose = { reason -> runCardAction("close", reason) { activeApi, activeToken, id, key ->
@@ -466,10 +480,12 @@ fun WorkApp(
             } },
             onResidentReply = { text -> runCardAction("reply", text) { activeApi, activeToken, id, key ->
                 withContext(Dispatchers.IO) { activeApi.replyToResident(activeToken, id, text, key) }
+                residentTalkRefresh++
                 "Ответ поставлен в очередь отправки жителю."
             } },
         )
-    } }
+    } } }
+    val workerTalk = rememberResidentTalk(selected?.application?.takeIf { it.residentReachable }?.id, 0) { id -> token?.let { api?.residentTalk(it, id) } }
     val sectionFailure: (Exception) -> String = { failure -> StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure) }
     /** Действие универсального раздела; отозванный вход ведёт на экран входа, как везде. */
     fun runSection(block: suspend (StaffMobileApi, String) -> Unit) {
@@ -1375,6 +1391,9 @@ fun WorkApp(
                         createCameraCaptureUri = createCameraCaptureUri,
                         cleanupCameraCapture = cleanupCameraCapture,
                         takePendingCameraCapture = takePendingCameraCapture,
+                        residentTalk = workerTalk.takeIf { it.visible }?.let { talk -> @Composable {
+                            ResidentTalkCard(talk, enabled = true, loadPhoto = { photoId, small -> api!!.residentPhoto(token!!, selected!!.application.id, photoId, small) }, onRead = null)
+                        } },
                     )
                     else -> when (area) {
                         StaffArea.HOME, StaffArea.WORK -> WorkerTasksScreen(

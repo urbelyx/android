@@ -69,6 +69,8 @@ internal class CoreTasks(private val http: CoreHttp) {
         fun description(task: JSONObject): String =
             listOfNotNull(task.coreText("title"), task.coreText("description")).distinct().joinToString("\n")
 
+        private fun fromChat(task: JSONObject) = task.optJSONObject("source")?.optString("kind") == "messenger"
+
         fun toWorker(task: JSONObject): WorkerApplication = WorkerApplication(
             id = task.optLong("number"),
             publicNumber = "№${task.optLong("number")}",
@@ -86,6 +88,7 @@ internal class CoreTasks(private val http: CoreHttp) {
             updatedAt = task.coreText("startedAt") ?: task.coreText("createdAt").orEmpty(),
             fieldWork = FieldWork.fromJson(task.optJSONObject("fieldWork")),
             completionReviewNote = task.coreText("returnReason").orEmpty(),
+            residentReachable = fromChat(task),
         )
 
         fun toForeman(task: JSONObject): ForemanApplication = ForemanApplication(
@@ -105,7 +108,7 @@ internal class CoreTasks(private val http: CoreHttp) {
             assigneeName = task.coreText("assigneeName").orEmpty(),
             completionReportState = reportState(task),
             closureType = if (task.coreText("resolution") != null) "manual_exception" else null,
-            residentReachable = task.optJSONObject("source")?.optString("kind") == "messenger",
+            residentReachable = fromChat(task),
         )
     }
 }
