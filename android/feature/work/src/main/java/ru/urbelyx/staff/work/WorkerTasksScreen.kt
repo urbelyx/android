@@ -30,11 +30,13 @@ import ru.urbelyx.staff.design.ui.Panel
 import ru.urbelyx.staff.design.ui.QuickFilters
 import ru.urbelyx.staff.design.ui.Req
 import ru.urbelyx.staff.design.ui.RequestCard
+import ru.urbelyx.staff.design.ui.SectionTitle
 import ru.urbelyx.staff.design.ui.SummaryTiles
 import ru.urbelyx.staff.design.ui.Tile
 import ru.urbelyx.staff.design.ui.Tone
 import ru.urbelyx.staff.design.ui.staffPalette
 import ru.urbelyx.staff.network.WorkerApplication
+import ru.urbelyx.staff.network.WorkerOffer
 
 /** Status of a worker application in the shared vocabulary of the new look. */
 internal fun workerTone(task: WorkerApplication): Tone = when {
@@ -59,6 +61,12 @@ fun WorkerTasksScreen(
     busy: Boolean,
     error: String?,
     onSelect: (WorkerApplication) -> Unit,
+    offers: List<WorkerOffer> = emptyList(),
+    /** Ответ на это предложение уже отправляется. */
+    offerBusy: String? = null,
+    onAcceptOffer: (WorkerOffer) -> Unit = {},
+    onDeclineOffer: (WorkerOffer) -> Unit = {},
+    notice: String? = null,
     /** Свои отчёты, по которым нужно действие или идёт разбор; null — таких нет. */
     reports: (@Composable () -> Unit)? = null,
 ) {
@@ -84,8 +92,16 @@ fun WorkerTasksScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (error != null) item { Column(Modifier.padding(horizontal = 16.dp)) { ErrorMessage(error) } }
+        if (notice != null) item(key = "notice") { Column(Modifier.padding(horizontal = 16.dp)) { SuccessMessage(notice) } }
+        // Предложения — над заявками при любом фильтре: на них ждут ответа.
+        if (offers.isNotEmpty()) item(key = "offers-title") { OffersHeader(Modifier.padding(horizontal = 16.dp)) }
+        items(offers, key = { "offer-${it.taskId}" }) { offer ->
+            OfferCard(offer, enabled = offerBusy == null, onAccept = { onAcceptOffer(offer) }, onDecline = { onDeclineOffer(offer) },
+                modifier = Modifier.padding(horizontal = 16.dp))
+        }
         if (reports != null) item(key = "reports") { Column(Modifier.padding(horizontal = 16.dp)) { reports() } }
-        if (shown.isEmpty() && staleTasks.isEmpty() && !busy) item {
+        if (offers.isNotEmpty() && shown.isNotEmpty()) item(key = "mine-title") { SectionTitle("Мои заявки", Modifier.padding(horizontal = 16.dp)) }
+        if (shown.isEmpty() && staleTasks.isEmpty() && offers.isEmpty() && !busy) item {
             ru.urbelyx.staff.design.ui.EmptyState(if (tasks.isEmpty()) "Назначенных заявок нет" else "По этому фильтру заявок нет",
                 if (tasks.isEmpty()) "Новые заявки появятся здесь, как только мастер их назначит." else "Выберите «Все», чтобы увидеть остальные.",
                 Modifier.padding(horizontal = 16.dp))

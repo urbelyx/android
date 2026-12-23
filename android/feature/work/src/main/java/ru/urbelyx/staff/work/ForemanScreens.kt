@@ -247,6 +247,13 @@ fun ForemanApplicationScreen(
     }
 }
 
+/** Ядро само подбирает исполнителя: что сказать вместо «Не назначен». */
+private fun dispatchLabel(application: ForemanApplication): Int? = when (application.dispatch) {
+    "waiting_shift" -> R.string.staff_dispatch_waiting_shift
+    "queued", "offering" -> R.string.staff_dispatch_offering
+    else -> null
+}
+
 /** «Исполнитель · имя» as one line (the text E2E tests look for); without an assignee a label and a status pill. */
 @Composable
 internal fun AssigneeLine(application: ForemanApplication) {
@@ -254,7 +261,7 @@ internal fun AssigneeLine(application: ForemanApplication) {
     if (application.assigneeName.isBlank()) {
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.staff_assignee), Modifier.weight(1f), color = p.muted, fontSize = 13.sp)
-            ru.urbelyx.staff.design.ui.StatusPill(stringResource(R.string.staff_assignee_none), Tone.RETURNED, Modifier.testTag("staff_assignee_none"))
+            ru.urbelyx.staff.design.ui.StatusPill(stringResource(dispatchLabel(application) ?: R.string.staff_assignee_none), if (application.dispatch.isEmpty()) Tone.RETURNED else Tone.NEW, Modifier.testTag("staff_assignee_none"))
         }
     } else Text(stringResource(R.string.staff_assignee_label, application.assigneeName),
         Modifier.padding(vertical = 8.dp), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
@@ -348,7 +355,7 @@ private fun ForemanApplicationCard(application: ForemanApplication, onClick: () 
             due = StaffLanguage.deadline(application.dueAt),
             dueSoon = !overdue && foremanTone(application) !in setOf(Tone.DONE, Tone.REVIEW) && StaffLanguage.isDueToday(application.dueAt),
             status = StaffLanguage.status(context, application.status), tone = foremanTone(application), overdue = overdue,
-            assignee = application.assigneeName.ifBlank { "Не назначен" },
+            assignee = application.assigneeName.ifBlank { dispatchLabel(application)?.let { stringResource(it) } ?: "Не назначен" },
             urgent = application.priority in setOf("high", "urgent", "emergency"),
         ),
         modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clickable(onClick = onClick).testTag("foreman_application_${application.id}"),

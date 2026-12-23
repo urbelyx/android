@@ -178,6 +178,7 @@ fun WorkApp(
     var token by remember { mutableStateOf<String?>(null) }
     var applications by remember { mutableStateOf<List<WorkerApplication>>(emptyList()) }
     var staleApplications by remember { mutableStateOf<List<WorkerApplication>>(emptyList()) }
+    val offers = remember { WorkerOffersState() }
     var selected by remember { mutableStateOf<ApplicationDetails?>(null) }
     var foremanSelected by remember { mutableStateOf<ForemanApplication?>(null) }
     var foremanAssigneePickerOpen by remember { mutableStateOf(false) }
@@ -264,6 +265,7 @@ fun WorkApp(
         val activeToken = token ?: throw IllegalStateException(appContext.getString(R.string.staff_error_session))
         val fresh = withContext(Dispatchers.IO) { activeApi.applications(activeToken) }
         applications = fresh
+        offers.refresh(activeApi, activeToken)
         profileKey?.let { key ->
             withContext(Dispatchers.IO) { offlineRepository.saveApplications(key, fresh) }
             restoreCachedAssignments(key)
@@ -277,6 +279,10 @@ fun WorkApp(
             // (подвал, завершённая сессия до повторного входа), уходит сразу, а не через минуты.
             withContext(Dispatchers.IO) { runCatching { WorkerOutboxSyncWorker.sendNow(appContext, key, login) } }
         }
+    }
+    /** Только предложения: пришло уведомление или приложение снова на экране. */
+    suspend fun refreshOffers() {
+        if (session != null && staffSession == null) offers.refresh(api ?: return, token ?: return)
     }
     suspend fun refreshForemanList() {
         val activeApi = staffApi ?: throw IllegalArgumentException(appContext.getString(R.string.staff_no_server_profile))
@@ -648,6 +654,7 @@ fun WorkApp(
     // Вход завершили из панели («Завершить сессию»): push уже очистил сохранённый вход, здесь — сразу экран входа.
     LaunchedEffect(Unit) {
         ru.urbelyx.staff.push.StaffPush.events.collect { event ->
+            if (event is ru.urbelyx.staff.push.StaffPushEvent.OffersChanged) refreshOffers()
             if (event is ru.urbelyx.staff.push.StaffPushEvent.SessionRevoked) withContext(Dispatchers.Main.immediate) {
                 token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap()
                 foremanSelected = null; selected = null; area = StaffArea.HOME
@@ -885,6 +892,7 @@ fun WorkApp(
         scope.launch { when {
             open.screen == "resident_chat" -> { area = StaffArea.HOME; notice = appContext.getString(R.string.staff_push_resident_chat_hint) }
             open.screen == "login_request" -> loginRequestCheck++
+            open.screen == "offers" -> { selected = null; area = StaffArea.HOME; refreshOffers() }
             open.screen == "report" && open.requestId.isNotBlank() -> token?.let { reports.load(it, open.requestId, ::applyUnauthorized) }
             // Сводка и сигнал не о заявке (например, об отключении) открывают раздел «Сигналы».
             open.type == "digest" && staffSession != null -> showSignals(SignalTab.DIGEST)
@@ -904,6 +912,32 @@ fun WorkApp(
             else -> area = StaffArea.HOME
         } }
     }
+    /** Ответ на предложение. Отказ ядра («уже взял другой») показываем его словами и сразу обновляем список. */
+    fun answerOffer(offer: ru.urbelyx.staff.network.WorkerOffer, reason: ru.urbelyx.staff.network.OfferDeclineReason?) {
+        val activeApi = api ?: return
+        val activeToken = token ?: return
+        if (offers.busy != null) return
+        scope.launch {
+            error = null; notice = null
+            try {
+                if (reason == null) {
+                    val mine = offers.accept(activeApi, activeToken, offer)
+                    applications = applications.filterNot { it.id == mine.id } + mine
+                } else offers.decline(activeApi, activeToken, offer, reason)
+                ru.urbelyx.staff.offline.NewWorkCheckWorker.dismissOffer(appContext, offer.number)
+                notice = appContext.getString(if (reason == null) R.string.staff_offer_accepted else R.string.staff_offer_declined, offer.number)
+                // Заявка уже моя: сбой обновления списка этого не отменяет.
+                if (reason == null) runCatching { refreshList() }
+            } catch (failure: IOException) { error = appContext.getString(R.string.staff_offer_offline) }
+            catch (failure: WorkerApiException) {
+                if (failure.status == 409 || failure.status == 404) {
+                    ru.urbelyx.staff.offline.NewWorkCheckWorker.dismissOffer(appContext, offer.number)
+                    refreshOffers(); error = failure.message
+                } else applyUnauthorized(failure)
+            } catch (failure: Exception) { applyUnauthorized(failure) }
+        }
+    }
+    LaunchedEffect(session?.login, readinessRefreshKey) { if (session == null) offers.clear() else refreshOffers() }
     fun answerLoginRequest(request: ru.urbelyx.staff.network.PanelLoginRequest, number: String?) {
         val activeApi = staffApi ?: return
         val activeToken = token ?: return
@@ -1554,7 +1588,12 @@ fun WorkApp(
                             unsentApplicationIds = pendingSummary.items.mapTo(mutableSetOf()) { it.applicationId },
                             busy = loading,
                             error = error,
-                            onSelect = openWorkerTask,
+                            onSelect = { notice = null; openWorkerTask(it) },
+                            offers = offers.items,
+                            offerBusy = offers.busy,
+                            onAcceptOffer = { answerOffer(it, null) },
+                            onDeclineOffer = { offers.declining = it },
+                            notice = notice,
                             reports = listSlot("Отчёты"),
                         )
                         StaffArea.OBJECTS -> UnavailableCoreSection(appContext.getString(R.string.staff_nav_houses), appContext.getString(R.string.staff_houses_detail_unavailable))
@@ -1603,6 +1642,7 @@ fun WorkApp(
         }
         }
         }
+        offers.declining?.let { offer -> OfferDeclineDialog(offer, onPick = { answerOffer(offer, it) }, onBack = { offers.declining = null }) }
         if (foremanAssigneePickerOpen) ForemanAssigneePickerDialog(
             assignees = foremanAssignees,
             selectedAssigneeId = foremanSelected?.assigneeUserId,

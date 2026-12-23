@@ -71,6 +71,10 @@ internal class CoreTasks(private val http: CoreHttp) {
         fun description(task: JSONObject): String =
             listOfNotNull(task.coreText("title"), task.coreText("description")).distinct().joinToString("\n")
 
+        /** Подбор идёт сам: людей зовут, только когда он не справился. */
+        private fun runningDispatch(task: JSONObject): String =
+            task.optJSONObject("dispatch")?.optString("state")?.takeIf { it in setOf("queued", "offering", "waiting_shift") }.orEmpty()
+
         private fun fromChat(task: JSONObject) = task.optJSONObject("source")?.optString("kind") == "messenger"
 
         fun toWorker(task: JSONObject): WorkerApplication = WorkerApplication(
@@ -128,6 +132,7 @@ internal class CoreTasks(private val http: CoreHttp) {
             completionReportState = reportState(task),
             closureType = if (task.coreText("resolution") != null) "manual_exception" else null,
             residentReachable = fromChat(task),
+            dispatch = runningDispatch(task),
         )
     }
 }

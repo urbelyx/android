@@ -288,4 +288,24 @@
     <string name="staff_login_confirm_approved">Вход в панель подтверждён</string>
     <string name="staff_login_confirm_denied">Вход в панель отклонён</string>
     <string name="staff_login_confirm_gone">Этот вход уже не ждёт ответа</string>
+    <!-- Предложенные заявки (ядро: /me/offers) -->
+    <string name="staff_offers_title">Вам предложены</string>
+    <string name="staff_offers_hint">Кто первым примет, того и заявка. Квартира и телефон откроются после принятия.</string>
+    <string name="staff_offer_status">предложена</string>
+    <string name="staff_offer_accept">Принять</string>
+    <string name="staff_offer_decline">Отказаться</string>
+    <string name="staff_offer_accepted">Заявка №%1$d ваша</string>
+    <string name="staff_offer_declined">Вы отказались от заявки №%1$d</string>
+    <string name="staff_offer_offline">Нет связи. Ответить на предложение можно только с интернетом.</string>
+    <string name="staff_offer_why">Почему не можете взять?</string>
+    <string name="staff_offer_why_hint">Заявку сразу предложат другому. Вам её больше не предложат.</string>
+    <string name="staff_offer_busy">Занят на другой заявке</string>
+    <string name="staff_offer_not_mine">Не моя работа</string>
+    <string name="staff_offer_no_parts">Нет материалов или инструмента</string>
+    <string name="staff_offer_shift_ends">Не успею до конца смены</string>
+    <string name="staff_offer_other">Другая причина</string>
+    <string name="staff_offer_back">Назад</string>
+    <!-- Начальнику: исполнителя подбирает ядро -->
+    <string name="staff_dispatch_offering">Предложена исполнителям</string>
+    <string name="staff_dispatch_waiting_shift">Ожидает начала смены</string>
 </resources>

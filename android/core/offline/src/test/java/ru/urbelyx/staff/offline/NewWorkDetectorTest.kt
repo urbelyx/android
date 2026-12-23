@@ -103,6 +103,16 @@ class NewWorkDetectorTest {
         topic = "Засор", address = "ул. Тестовая, 2", description = "", createdAt = "", updatedAt = "", dueAt = "", departmentId = 1, departmentName = "ЖЭУ №1",
         assigneeUserId = assignee, assigneeName = if (assignee == null) "" else "QA Исполнитель", completionReportState = "")
 
+    @Test fun anOfferRingsUnlessItsTimeIsOverAndTheChiefIsNotCalledWhileCoreLooksForAWorker() {
+        val offer = ru.urbelyx.staff.network.WorkerOffer("t", 5, "Течь", "ул. Тестовая, 1", "", expired = false)
+        val item = WorkItems.offers(listOf(offer, offer.copy(number = 6, expired = true))).single()
+        assertEquals("offer:5", item.key)
+        assertEquals("Предложена заявка", item.lockText)
+        assertTrue("ул." !in item.title + item.text)
+        val queue = listOf(staff(1, "new", null).copy(dispatch = "offering"), staff(2, "new", null).copy(dispatch = "waiting_shift"), staff(3, "new", null))
+        assertEquals(listOf("unassigned:3"), WorkItems.unassigned(queue).map { it.key })
+    }
+
     @Test fun workItemsForEachRole() {
         assertEquals("Новая заявка QA-1", WorkItems.worker(listOf(worker(1))).single().title)
         val queue = listOf(staff(10, "new", null), staff(11, "in_progress", 7), staff(12, "awaiting_review", 7), staff(13, "closed", null))
