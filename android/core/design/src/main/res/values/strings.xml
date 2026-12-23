@@ -61,7 +61,7 @@
     <string name="staff_status_cancelled">Отменена</string>
     <string name="staff_status_unknown">Статус уточняется</string>
     <string name="staff_report_pending">Ожидает проверки</string>
-    <string name="staff_report_accepted">Принят диспетчером</string>
+    <string name="staff_report_accepted">Принят</string>
     <string name="staff_report_returned">Возвращён на доработку</string>
     <string name="staff_report_state_line">Отчёт: %1$s</string>
     <string name="staff_priority_urgent">Срочная</string>
@@ -72,7 +72,7 @@
     <string name="staff_my_work">Мои работы</string>
     <string name="staff_refresh">Обновить</string>
     <string name="staff_no_assigned_applications">Назначенных заявок пока нет</string>
-    <string name="staff_no_assigned_hint">Когда диспетчер назначит работу, она появится здесь.</string>
+    <string name="staff_no_assigned_hint">Когда вам назначат работу, она появится здесь.</string>
     <string name="staff_assigned_now">Назначено</string>
     <string name="staff_saved_phone_unverified">Сохранено на телефоне · назначение пока не подтверждено</string>
     <string name="staff_saved_phone_check_connection">Данные сохранены на телефоне. Проверьте назначение при подключении к сети.</string>
@@ -91,7 +91,7 @@
     <string name="staff_start_work">Начать работу</string>
     <string name="staff_progress_message">Сообщение о ходе работ</string>
     <string name="staff_progress_placeholder">Опишите ход работ или укажите, что мешает</string>
-    <string name="staff_send_dispatcher">Отправить диспетчеру</string>
+    <string name="staff_send_dispatcher">Отправить запись</string>
     <string name="staff_completion_result">Результат работы</string>
     <string name="staff_completion_placeholder">Кратко опишите выполненную работу</string>
     <string name="staff_choose_photos">Выбрать фото</string>
@@ -99,8 +99,9 @@
     <string name="staff_camera_unavailable">Не удалось открыть камеру. Выберите фото из галереи.</string>
     <string name="staff_selected_photos">Фото: %1$d шт.</string>
     <string name="staff_photo_upload_note">Фото отправятся вместе с отчётом. Можно добавить до 8 фото.</string>
-    <string name="staff_send_report_for_review">Отправить отчёт диспетчеру</string>
-    <string name="staff_report_does_not_close">Отправка отчёта не закрывает заявку. Решение по результату принимает диспетчер.</string>
+    <string name="staff_send_report_for_review">Отправить отчёт</string>
+    <string name="staff_own_work_done">Отчёт отправлен. Результат проверит другой ответственный: свою работу принять нельзя.</string>
+    <string name="staff_report_does_not_close">Отправка отчёта не закрывает заявку. Результат проверит начальник участка или его заместитель.</string>
     <string name="staff_photos_count">Фото: %1$d</string>
     <string name="staff_view_photo">Посмотреть фото</string>
 
@@ -228,7 +229,7 @@
     <string name="staff_home_heading">Моя смена</string>
     <string name="staff_last_update">Последние изменения</string>
     <string name="staff_no_assigned_work">Назначенных работ нет</string>
-    <string name="staff_assigned_work_hint">Новые заявки появятся после назначения диспетчером.</string>
+    <string name="staff_assigned_work_hint">Новые заявки появятся, когда вам их назначат.</string>
     <string name="staff_open_my_work">Открыть мои работы</string>
     <string name="staff_assigned">Назначено</string>
     <string name="staff_attention">Нужно внимание</string>
@@ -260,8 +261,8 @@
     <string name="staff_today">Сегодня</string>
     <string name="staff_overdue">Просрочено</string>
     <string name="staff_awaiting_review_short">На проверке</string>
-    <string name="staff_report_to_dispatcher">Отправить отчёт диспетчеру</string>
-    <string name="staff_send_progress">Отправить диспетчеру</string>
+    <string name="staff_report_to_dispatcher">Отправить отчёт</string>
+    <string name="staff_send_progress">Отправить запись</string>
     <string name="staff_return_reason_title">Что нужно исправить</string>
     <string name="staff_review_report_title">Отчёт исполнителя</string>
     <string name="staff_application_history">История заявки</string>

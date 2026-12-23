@@ -96,6 +96,7 @@ internal class CoreTasks(private val http: CoreHttp) {
             completionReviewNote = task.coreText("returnReason").orEmpty(),
             residentReachable = fromChat(task),
             seenContent = seen(task),
+            residentPhone = task.coreText("applicantPhone").orEmpty(),
         )
 
         /**
@@ -134,6 +135,8 @@ internal class CoreTasks(private val http: CoreHttp) {
             residentReachable = fromChat(task),
             handover = CoreHandovers.ofApplication(task),
             dispatch = runningDispatch(task),
+            residentPhone = task.coreText("applicantPhone").orEmpty(),
+            fieldWork = FieldWork.fromJson(task.optJSONObject("fieldWork")),
         )
     }
 }

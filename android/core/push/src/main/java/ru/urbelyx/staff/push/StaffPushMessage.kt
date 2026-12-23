@@ -70,6 +70,8 @@ data class StaffPushMessage(
         private val HANDOVER_DECISIONS = setOf("transfer_request", "transfer_dispute")
         /** Просьба и спор — сигналы, их канал («Просрочки и назначения») называет ядро; здесь только сообщения об итоге. */
         private val HANDOVER_CHANNELS = mapOf("handover_moved" to StaffPushChannel.TRANSFER, "handover_kept" to StaffPushChannel.TRANSFER, "handover_emergency" to StaffPushChannel.INCIDENT)
+        /** Запись исполнителя к заявке (видит диспетчер): открывает заявку, звонить ради неё незачем. */
+        private val NOTE_CHANNELS = mapOf("task_note" to StaffPushChannel.REPORT_REVIEW)
         /** Отчёты с телефона — в готовых каналах: новый канал человеку пришлось бы настраивать заново. */
         private val REPORT_CHANNELS = mapOf("report_arrived" to "report_review", "report_review" to "report_review", "report_accepted" to "report_review",
             "report_rejected" to "report_returned", "report_closed" to "assigned", "report_confirm" to "report_returned", "report_review_late" to "report_review")
@@ -89,7 +91,7 @@ data class StaffPushMessage(
             return StaffPushMessage(
                 type = type,
                 // Сервер может направить вид в общий канал (сообщение из чата → «Ответы жителей»); неизвестный канал — по виду.
-                channel = StaffPushChannel.entries.firstOrNull { it.id == channelId && it != StaffPushChannel.OTHER } ?: HANDOVER_CHANNELS[type] ?: StaffPushChannel.forType(type),
+                channel = StaffPushChannel.entries.firstOrNull { it.id == channelId && it != StaffPushChannel.OTHER } ?: HANDOVER_CHANNELS[type] ?: NOTE_CHANNELS[type] ?: StaffPushChannel.forType(type),
                 screen = screen?.takeIf { it in SCREENS } ?: if (applicationId != null) "application" else "home",
                 title = clean(data["title"], 120).ifBlank { "Urbelyx Про" },
                 body = clean(data["body"], 200),

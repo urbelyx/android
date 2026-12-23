@@ -575,10 +575,24 @@ fun WorkApp(
     )
     val cardExtraActions: (@Composable () -> Unit)? = foremanSelected?.takeIf { opened ->
         signals.ofTask.isNotEmpty() || cardTalk.visible || reports.ofTask.isNotEmpty() || opened.handover != null ||
+            opened.residentPhone.isNotBlank() || canWorkOn(opened, staffSession) ||
             canRequestHandover(opened, staffSession?.capabilities.orEmpty()) || staffSession?.let { extraActionsFor(opened, it.capabilities).let { (close, reply) -> close || reply } } == true
     }?.let { opened -> @Composable { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val profile = staffSession
         SignalBlock("Сигналы по заявке", signals.ofTask, signals, signalActions, inCard = true)
+        CallResidentButton(opened.residentPhone)
+        if (canWorkOn(opened, profile)) OwnWorkActions(opened, enabled = !busy && !loading,
+            onStart = { runCardAction("start", "") { activeApi, activeToken, id, key ->
+                withContext(Dispatchers.IO) { activeApi.startOwn(activeToken, id, key) }
+                runCatching { openStaffApplication(id) }
+                "Работа начата."
+            } },
+            onComplete = { text, field -> runCardAction("complete", "$text:$field") { activeApi, activeToken, id, key ->
+                withContext(Dispatchers.IO) { activeApi.completeOwn(activeToken, id, text, field, key) }
+                runCatching { openStaffApplication(id) }
+                appContext.getString(R.string.staff_own_work_done)
+            } },
+        )
         ApplicationHandoverBlock(opened, cardHandover, profile?.capabilities.orEmpty(), enabled = !busy && !loading, handoverActions) { service, reason ->
             runCardAction("handover", "${service.id}:$reason") { activeApi, activeToken, id, key ->
                 handoverRequested(withContext(Dispatchers.IO) { activeApi.requestHandover(activeToken, id, service.id, reason, key) })
@@ -875,7 +889,7 @@ fun WorkApp(
             withContext(Dispatchers.Main.immediate) {
                 traceRoomUiCollector(appContext, "application")
                 if (cached != null && selected?.application?.id == id) {
-                    selected = selected?.copy(application = cached.toApplication())
+                    selected = selected?.copy(application = offlineRepository.withPhone(cached))
                     selectedAssignmentState = cached.assignmentState
                 }
             }
@@ -907,7 +921,7 @@ fun WorkApp(
                                     } catch (failure: IOException) {
                                         val entry = profileKey?.let { withContext(Dispatchers.IO) { offlineRepository.cachedApplicationEntry(it, task.id) } }
                                         if (entry != null) {
-                                            selected = ApplicationDetails(entry.toApplication(), emptyList())
+                                            selected = ApplicationDetails(offlineRepository.withPhone(entry), emptyList())
                                             selectedAssignmentState = entry.assignmentState
                                             offlineMode = true
                                         }
@@ -1407,7 +1421,9 @@ fun WorkApp(
                             aiSuggestions = cardAiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(),
                             onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
                             application = foremanSelected!!, reports = reviewReports, history = reviewHistory, photos = reviewPhotos,
-                            pending = pendingReview, canReview = staffSession?.capabilities?.contains("application.completion_review") == true,
+                            pending = pendingReview,
+                            // Свою работу ядро принять не даст (own_work): кнопок «Принять» и «Вернуть» под ней нет.
+                            canReview = staffSession?.let { "application.completion_review" in it.capabilities && foremanSelected?.assigneeUserId != it.id } == true,
                             loading = busy || loading, error = error, notice = notice,
                             onOpenPhoto = { attachmentId -> scope.launch {
                                 busy = true; error = null

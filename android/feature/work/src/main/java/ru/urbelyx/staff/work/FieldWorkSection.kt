@@ -113,6 +113,6 @@ fun FieldResultForm(
         singleLine = true, enabled = enabled, shape = StaffFieldShape, colors = staffFieldColors(),
     )
     val missing = if (outcome.isBlank()) "Выберите результат" else FieldResult(outcome, meterReading.ifBlank { null }, sealNumber.ifBlank { null }).missing(work)
-    Text(missing ?: "Можно отправлять: отчёт проверит мастер.", Modifier.padding(top = 6.dp).testTag("field_hint"),
+    Text(missing ?: "Можно отправлять: отчёт проверит начальник участка или его заместитель.", Modifier.padding(top = 6.dp).testTag("field_hint"),
         color = if (missing == null) p.success else p.muted, fontSize = 13.sp)
 }

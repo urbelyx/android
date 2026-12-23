@@ -160,6 +160,26 @@ class OfflineReportTest {
         assertNoResidentData()
     }
 
+    @Test fun residentPhoneStaysOnlyWhileTheTaskIsMine() = runBlocking {
+        val key = "resident_phone:$profile:${app.id}"
+        val open = app.copy(residentPhone = "+70000000001")
+        repository.saveApplication(profile, open)
+        assertEquals("+70000000001", repository.cachedApplication(profile, app.id)?.residentPhone)
+        // Передали: номера нет ни на экране, ни в базе телефона.
+        repository.markApplicationRevoked(profile, app.id)
+        assertEquals("", repository.cachedApplication(profile, app.id)?.residentPhone)
+        assertNull(database.dao().metadata(key))
+        // Заявка пропала из списка: то же самое.
+        repository.saveApplications(profile, listOf(open))
+        assertEquals("+70000000001", repository.cachedApplication(profile, app.id)?.residentPhone)
+        repository.saveApplications(profile, emptyList())
+        assertNull(database.dao().metadata(key))
+        // Ядро перестало отдавать номер: сохранённый не остаётся.
+        repository.saveApplication(profile, open)
+        repository.saveApplication(profile, app)
+        assertNull(database.dao().metadata(key))
+    }
+
     @Test fun reportWrittenAfterReassignmentStillFindsItsTask() = runBlocking {
         repository.saveApplication(profile, secret)
         repository.saveApplications(profile, emptyList())

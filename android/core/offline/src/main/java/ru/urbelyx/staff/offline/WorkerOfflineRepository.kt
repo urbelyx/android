@@ -165,14 +165,15 @@ class WorkerOfflineRepository(
     suspend fun saveApplications(profileKey: String, applications: List<WorkerApplication>) {
         database.withTransaction {
             dao.reconcileApplications(profileKey, applications.map { it.toCache(profileKey) })
-            applications.forEach { rememberSeen(profileKey, it) }
+            applications.forEach { remember(profileKey, it) }
             forgetResidents(profileKey)
         }
     }
 
     suspend fun saveApplication(profileKey: String, application: WorkerApplication, assignmentState: String = "ACTIVE") {
+        // Сначала телефон, потом строка: экран перечитывает заявку по изменению строки.
+        remember(profileKey, application)
         dao.saveApplication(application.toCache(profileKey).copy(assignmentState = assignmentState))
-        rememberSeen(profileKey, application)
     }
 
     /**
@@ -183,6 +184,7 @@ class WorkerOfflineRepository(
     private suspend fun forgetResidents(profileKey: String) {
         for (row in dao.cachedApplications(profileKey)) {
             if (row.assignmentState == "ACTIVE") continue
+            dao.deleteMetadata(phoneKey(profileKey, row.applicationId))
             val key = seenKey(profileKey, row.applicationId)
             val seen = dao.metadata(key)
             val stripped = ResidentPrivacy.strip(row, seen)
@@ -195,15 +197,27 @@ class WorkerOfflineRepository(
         }
     }
 
-    /** Содержание заявки, показанное работнику: с ним уйдёт отчёт, чтобы ядро заметило, что изменилось без сети. */
-    private suspend fun rememberSeen(profileKey: String, application: WorkerApplication) {
+    /**
+     * Содержание заявки, показанное работнику: с ним уйдёт отчёт, чтобы ядро заметило, что изменилось без сети.
+     * И телефон жителя: позвонить можно и без интернета. Ядро перестало его отдавать — убираем и с телефона.
+     */
+    private suspend fun remember(profileKey: String, application: WorkerApplication) {
+        val phone = phoneKey(profileKey, application.id)
+        if (application.residentPhone.isBlank()) dao.deleteMetadata(phone) else dao.saveMetadata(OfflineMetadataEntity(phone, application.residentPhone))
         if (application.seenContent.isNotBlank()) dao.saveMetadata(OfflineMetadataEntity(seenKey(profileKey, application.id), application.seenContent))
     }
 
     private fun seenKey(profileKey: String, applicationId: Long) = "$SEEN_CONTENT$profileKey:$applicationId"
 
+    private fun phoneKey(profileKey: String, applicationId: Long) = "$RESIDENT_PHONE$profileKey:$applicationId"
+
     suspend fun cachedApplication(profileKey: String, applicationId: Long): WorkerApplication? =
-        dao.application(profileKey, applicationId)?.toApplication()
+        dao.application(profileKey, applicationId)?.let { withPhone(it) }
+
+    /** Сохранённая заявка вместе с телефоном жителя; у заявки, которой у работника больше нет, телефона нет. */
+    suspend fun withPhone(entry: WorkerApplicationCacheEntity): WorkerApplication = entry.toApplication().copy(
+        residentPhone = if (entry.assignmentState == "ACTIVE") dao.metadata(phoneKey(entry.profileKey, entry.applicationId)).orEmpty() else "",
+    )
 
     suspend fun cachedApplicationEntry(profileKey: String, applicationId: Long): WorkerApplicationCacheEntity? =
         dao.application(profileKey, applicationId)
@@ -386,7 +400,7 @@ class WorkerOfflineRepository(
     suspend fun claim(operationId: String): Boolean = dao.claimOperation(operationId) == 1
     suspend fun operation(operationId: String): WorkerOutboxEntity? = dao.operation(operationId)
     suspend fun acknowledge(operation: WorkerOutboxEntity, application: WorkerApplication, photoId: Long? = null) =
-        dao.acknowledge(operation, application.toCache(operation.profileKey), photoId).also { rememberSeen(operation.profileKey, application) }
+        dao.acknowledge(operation, application.toCache(operation.profileKey), photoId).also { remember(operation.profileKey, application) }
 
     /** Отчёт или его фото на сервере. Карточку обновит следующая загрузка списка: бывшему исполнителю она уже не видна. */
     suspend fun acknowledgeReport(operation: WorkerOutboxEntity) {
@@ -430,6 +444,8 @@ class WorkerOfflineRepository(
         private const val SEEN_VERSION = "seen_version:"
         /** Ключ в offline_metadata: что работник видел в заявке. */
         private const val SEEN_CONTENT = "seen_content:"
+        /** Ключ в offline_metadata: телефон жителя, пока заявка у работника. */
+        private const val RESIDENT_PHONE = "resident_phone:"
         const val KIND_START = "START"
         const val KIND_PROGRESS = "PROGRESS"
         const val KIND_PHOTO = "PHOTO"

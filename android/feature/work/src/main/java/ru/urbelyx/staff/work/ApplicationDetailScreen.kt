@@ -168,6 +168,7 @@ fun DetailScreen(
                 if (details.attachments.isNotEmpty()) InfoField("Фото", stringResource(R.string.staff_photos_in_application, details.attachments.size))
             }
         }
+        if (task.residentPhone.isNotBlank() && !accessRevoked) item(key = "resident_phone") { CallResidentButton(task.residentPhone) }
         if (reports != null) item(key = "task_reports") { reports() }
         if (residentTalk != null) item(key = "resident_talk") { residentTalk() }
         if (task.departmentPhone.isNotBlank()) item {

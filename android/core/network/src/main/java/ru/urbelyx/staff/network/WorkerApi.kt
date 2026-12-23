@@ -30,6 +30,8 @@ data class WorkerApplication(
     val residentReachable: Boolean = false,
     /** Содержание заявки, каким его видит работник (CoreTasks.seen). Пусто — копия сохранена прежней версией приложения. */
     val seenContent: String = "",
+    /** Телефон жителя: ядро отдаёт его, только пока заявка у этого работника. До принятия и после передачи — пусто. */
+    val residentPhone: String = "",
 )
 
 data class WorkerAttachment(val id: Long, val url: String, val clientOperationId: String? = null)

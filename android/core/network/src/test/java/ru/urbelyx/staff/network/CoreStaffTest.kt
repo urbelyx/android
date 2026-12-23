@@ -40,6 +40,30 @@ class CoreStaffTest {
     }
 
     @Test
+    fun masterStartsAndCompletesOwnTaskThroughCoreRoutes() {
+        val master = CoreStub.me("tasks.view" to "service", "tasks.assign" to "service", "tasks.complete" to "service")
+        assertTrue("application.work" in CoreSessions.capabilities(JSONObject(master)))
+        assertTrue("application.work" !in CoreSessions.capabilities(JSONObject(chief)))
+        val mine = ""","assigneeId":"${CoreStub.ME}","assigneeName":"Иван","applicantPhone":"+70000000001""""
+        val core = CoreStub(mapOf(
+            "GET /me" to (200 to master),
+            "GET /tasks" to (200 to """{"items":[${CoreStub.task("assigned", mine)}]}"""),
+            "POST /tasks/$TASK/start" to (200 to CoreStub.task("in_progress", mine)),
+            "POST /tasks/$TASK/complete" to (200 to CoreStub.task("done", mine)),
+        ))
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        val started = api.startOwn("m-1", 41, "s1")
+        assertEquals("in_progress", started.status)
+        assertEquals(api.me("m-1").id, started.assigneeUserId)
+        assertEquals("+70000000001", started.residentPhone)
+        assertEquals("awaiting_review", api.completeOwn("m-1", 41, "Заменил кран", null, "d1").status)
+        val done = core.calls.single { it.url.path.endsWith("/complete") }
+        assertEquals("Заменил кран", JSONObject(done.text()).getString("note"))
+        assertEquals("d1", done.getRequestProperty("Idempotency-Key"))
+        assertEquals(3, JSONObject(done.text()).getInt("expectedVersion"))
+    }
+
+    @Test
     fun workerIsNotStaff() {
         val core = CoreStub(mapOf(
             "POST /auth/login" to (200 to """{"token":"c-2","expiresAt":"x","mustChangePassword":false,"mustSetUpSecondFactor":false}"""),

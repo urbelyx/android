@@ -83,6 +83,10 @@ data class ForemanApplication(
     val handover: ApplicationHandover? = null,
     /** Ядро само подбирает исполнителя: `queued`, `offering` (предложена), `waiting_shift` (ждёт смены). Пусто — назначает человек. */
     val dispatch: String = "",
+    /** Телефон жителя, если ядро его отдало. В сохранённую на телефоне очередь не пишется. */
+    val residentPhone: String = "",
+    /** Задача электромонтёру: без показаний и пломбы ядро не примет «Выполнено». */
+    val fieldWork: FieldWork? = null,
 )
 data class StaffDebtMark(val debtor: Boolean, val powerOff: Boolean, val text: String)
 data class StaffHistoryEvent(val eventType: String, val label: String, val createdAt: String, val staffName: String?, val note: String? = null)
@@ -322,6 +326,16 @@ class StaffMobileApi(
     fun closeWithoutReport(token: String, applicationId: Long, reason: String, operationId: String): ForemanApplication = CoreTasks.toForeman(
         tasks.act(token, applicationId, "resolve", JSONObject().put("kind", "consultation").put("note", reason), operationId),
     )
+
+    /** «Начать работу» по заявке, назначенной на самого сотрудника. */
+    fun startOwn(token: String, applicationId: Long, operationId: String): ForemanApplication =
+        CoreTasks.toForeman(tasks.act(token, applicationId, "start", JSONObject(), operationId))
+
+    /** «Выполнить» свою заявку: дальше её проверяет другой ответственный. */
+    fun completeOwn(token: String, applicationId: Long, result: String, fieldResult: FieldResult?, operationId: String): ForemanApplication {
+        val body = JSONObject().put("note", result).apply { fieldResult?.let { put("fieldResult", it.toJson()) } }
+        return CoreTasks.toForeman(tasks.act(token, applicationId, "complete", body, operationId))
+    }
 
     /** «Ответить жителю»: текст уходит в чат жителя. Повтор с тем же ключом не создаёт второе сообщение. */
     fun replyToResident(token: String, applicationId: Long, text: String, operationId: String): Boolean {

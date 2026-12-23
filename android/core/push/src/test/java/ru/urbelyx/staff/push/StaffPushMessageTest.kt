@@ -102,6 +102,16 @@ class StaffPushMessageTest {
         assertEquals(StaffPushChannel.INCIDENT, core("handover_emergency", "handover_emergency").channel)
     }
 
+    /** Запись исполнителя видит диспетчер: уведомление показывается и открывает заявку. */
+    @Test fun workerNoteOpensTheTask() {
+        val note = StaffPushMessage.parse(mapOf("type" to "task_note", "channel" to "task_note", "screen" to "task", "title" to "Запись по заявке №41",
+            "taskId" to "0b5e1c1e-7a5b-4d55-9a3e-5b7d0f4a1c22", "number" to "41"))!!
+        assertEquals("application", note.screen)
+        assertEquals(41L, note.applicationId)
+        assertEquals(StaffPushChannel.REPORT_REVIEW, note.channel)
+        assertNull(note.pollingKey)
+    }
+
     /** Предложение и его снятие: один номер уведомления, чтобы второе убрало первое. */
     @Test fun offerOpensOffersAndOfferClosedStaysSilent() {
         fun core(kind: String) = StaffPushMessage.parse(mapOf("type" to kind, "channel" to kind, "screen" to "offers", "title" to "Вам предложена заявка №41",
