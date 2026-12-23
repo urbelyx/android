@@ -131,18 +131,28 @@ private fun SignalStateLines(signal: StaffSignal) {
 
 @Composable
 private fun SignalButtons(signal: StaffSignal, busy: Boolean, onAct: (SignalAction) -> Unit) {
-    val p = staffPalette
-    var sure by rememberSaveable(signal.id) { mutableStateOf(false) }
+    // Пока человек думал над вопросом, назвали новую опасность — вопрос снимается: ответ относился к прежней.
+    var asked by rememberSaveable(signal.id, signal.dangerAt) { mutableStateOf("") }
     val tag = { action: SignalAction -> Modifier.testTag("signal_${action.path}_${signal.id}") }
     if (signal.canAccept) PrimaryButton(SignalTexts.accept(signal), onClick = { onAct(SignalAction.ACCEPT) }, enabled = !busy, modifier = tag(SignalAction.ACCEPT))
     if (signal.canConfirm && !signal.confirmed) SecondaryButton("Подтвердить аварию", onClick = { onAct(SignalAction.CONFIRM) }, enabled = !busy, height = 48.dp, modifier = tag(SignalAction.CONFIRM))
     if (signal.canRelease) SecondaryButton("Передать дальше", onClick = { onAct(SignalAction.RELEASE) }, enabled = !busy, height = 48.dp, modifier = tag(SignalAction.RELEASE))
-    if (signal.canConfirm) SecondaryButton("Не авария", onClick = { sure = true }, enabled = !busy, height = 48.dp, modifier = tag(SignalAction.DISMISS))
-    if (sure) AlertDialog(onDismissRequest = { sure = false }, containerColor = p.surface, shape = RoundedCornerShape(24.dp),
-        title = { Text("Снять пометку аварии?", color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold) },
-        text = { Text("Заявка останется и пойдёт обычным порядком.", color = p.ink, fontSize = 15.sp, lineHeight = 21.sp) },
-        confirmButton = { TextButton(onClick = { sure = false; onAct(SignalAction.DISMISS) }, modifier = Modifier.testTag("signal_dismiss_sure")) { Text("Снять пометку") } },
-        dismissButton = { TextButton(onClick = { sure = false }) { Text("Отмена", color = p.ink) } })
+    if (signal.canConfirm) SecondaryButton("Авария устранена", onClick = { asked = SignalAction.RESOLVE.path }, enabled = !busy, height = 48.dp, modifier = tag(SignalAction.RESOLVE))
+    if (signal.canConfirm) SecondaryButton("Не авария", onClick = { asked = SignalAction.DISMISS.path }, enabled = !busy, height = 48.dp, modifier = tag(SignalAction.DISMISS))
+    when (asked) {
+        SignalAction.DISMISS.path -> EndQuestion("dismiss", "Снять пометку аварии?", "Заявка останется и пойдёт обычным порядком.", "Снять пометку", { asked = "" }) { onAct(SignalAction.DISMISS) }
+        SignalAction.RESOLVE.path -> EndQuestion("resolve", "Опасности больше нет?", "Сигнал закончится, после этого работу можно принять. Ремонт может продолжаться.", "Авария устранена", { asked = "" }) { onAct(SignalAction.RESOLVE) }
+    }
+}
+
+@Composable
+private fun EndQuestion(tag: String, title: String, text: String, yes: String, close: () -> Unit, onYes: () -> Unit) {
+    val p = staffPalette
+    AlertDialog(onDismissRequest = close, containerColor = p.surface, shape = RoundedCornerShape(24.dp),
+        title = { Text(title, color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold) },
+        text = { Text(text, color = p.ink, fontSize = 15.sp, lineHeight = 21.sp) },
+        confirmButton = { TextButton(onClick = { close(); onYes() }, modifier = Modifier.testTag("signal_${tag}_sure")) { Text(yes) } },
+        dismissButton = { TextButton(onClick = close) { Text("Отмена", color = p.ink) } })
 }
 
 /** Раздел «Сигналы». Вкладки «Все», «Завершённые» и «Сводка» — по правам; данные всё равно отдаёт или не отдаёт ядро. */

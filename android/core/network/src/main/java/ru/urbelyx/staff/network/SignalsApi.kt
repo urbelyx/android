@@ -35,6 +35,8 @@ data class StaffSignal(
     val canRelease: Boolean,
     val canConfirm: Boolean,
     val recipients: List<SignalRecipient>,
+    /** Когда последний раз назвали новую опасность; пусто — не называли, null — ядро этого ещё не присылает. */
+    val dangerAt: String? = null,
 ) {
     /**
      * Ключ последнего обращения к человеку: повтор того же сигнала — новый ключ, поэтому он звонит снова.
@@ -78,6 +80,7 @@ data class StaffSignal(
                 recipients = json.optJSONArray("recipients").objects().map {
                     SignalRecipient(it.optString("personId"), it.optString("name"), it.optString("reason"), it.coreText("notifiedAt").orEmpty(), it.coreText("sentAt").orEmpty())
                 },
+                dangerAt = if (json.has("dangerAt")) json.coreText("dangerAt").orEmpty() else null,
             )
         }
     }
@@ -104,7 +107,7 @@ data class SignalDigest(val unanswered: SignalDigestPart, val overdue: SignalDig
 }
 
 /** Что можно сделать с сигналом: [path] — последняя часть адреса в договоре. */
-enum class SignalAction(val path: String) { ACCEPT("accept"), RELEASE("release"), CONFIRM("confirm"), DISMISS("dismiss") }
+enum class SignalAction(val path: String) { ACCEPT("accept"), RELEASE("release"), CONFIRM("confirm"), DISMISS("dismiss"), RESOLVE("resolve") }
 
 class SignalsApi(
     baseUrl: String,
@@ -124,8 +127,12 @@ class SignalsApi(
 
     fun digest(token: String): SignalDigest = SignalDigest.fromJson(http.json("GET", "/signals/digest", token))
 
-    fun act(token: String, id: String, action: SignalAction, key: String): StaffSignal =
-        StaffSignal.fromJson(http.json("POST", "/signals/${CoreHttp.q(id)}/${action.path}", token, JSONObject(), key))
+    /** [seenDanger] — [StaffSignal.dangerAt] с карточки человека: назвали новую опасность — ядро откажет, а не закончит аварию вслепую. */
+    fun act(token: String, id: String, action: SignalAction, key: String, seenDanger: String? = null): StaffSignal {
+        val body = JSONObject()
+        if (seenDanger != null && (action == SignalAction.DISMISS || action == SignalAction.RESOLVE)) body.put("dangerAt", seenDanger.ifBlank { JSONObject.NULL })
+        return StaffSignal.fromJson(http.json("POST", "/signals/${CoreHttp.q(id)}/${action.path}", token, body, key))
+    }
 
     /** Ядро старее 0.37.0 отвечает 404 — сигналов просто нет. */
     private fun list(token: String, query: String): List<StaffSignal> = try {
