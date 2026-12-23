@@ -131,6 +131,8 @@ fun ForemanQueueScreen(
     aiSuggestions: List<ru.urbelyx.staff.network.AiSuggestion> = emptyList(), pendingAiIds: Set<Long> = emptySet(), aiEnabled: Boolean = true,
     onAiDecide: (ru.urbelyx.staff.network.AiSuggestion, Boolean) -> Unit = { _, _ -> }, onAiOpen: (ru.urbelyx.staff.network.AiSuggestion) -> Unit = {},
     canAssign: Boolean = false, onAssign: (ForemanApplication) -> Unit = {}, canReview: Boolean = false,
+    /** Просьбы других служб и споры, которые ждут решения этого человека; null — таких нет. */
+    handovers: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val p = staffPalette
@@ -161,6 +163,7 @@ fun ForemanQueueScreen(
                 }
             }
         }
+        if (handovers != null) item(key = "handovers") { Column(Modifier.padding(horizontal = 16.dp)) { handovers() } }
         // Подсказки ИИ-инженера по заявкам подразделений: «Да / Нет» прямо из очереди.
         if (aiSuggestions.isNotEmpty()) item {
             Column(Modifier.padding(horizontal = 16.dp).testTag("ai_suggestions"), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -17,7 +17,7 @@ enum class StaffPushChannel(val id: String, val title: String, val description: 
     UNASSIGNED("unassigned", "Заявки без исполнителя", "Новая заявка в вашем ЖЭУ ждёт назначения", false),
     INCIDENT("incident", "Возможные аварии", "Несколько похожих обращений по одному адресу", true),
     POWER_JOB("power_job", "Задачи электромонтёру", "Отключить или подключить свет по реестру должников", true),
-    TRANSFER("transfer", "Передача заявок", "Заявку передали другому исполнителю", false),
+    TRANSFER("transfer", "Передача заявок", "Заявку передают другому исполнителю или службе", false),
     APP_UPDATE("app_update", "Обновления приложения", "Вышла новая версия Urbelyx Про", false),
     OTHER("other", "Прочие уведомления", "Другие рабочие события", false);
 

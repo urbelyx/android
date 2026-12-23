@@ -46,6 +46,13 @@ data class StaffPushMessage(
          * в `number` (он же номер заявки в приложении, CoreTasks), а не `applicationId`. Приводим к словам приложения.
          */
         private val CORE_TYPES = mapOf("returned" to "report_returned", "review" to "report_review", "emergency" to "incident")
+        /**
+         * Передача между службами. Просьбу и спор решают в списке передач на главном экране: саму заявку
+         * принимающая служба до согласия не видит, поэтому карточку не открываем.
+         */
+        private val HANDOVER_DECISIONS = setOf("transfer_request", "transfer_dispute")
+        private val HANDOVER_CHANNELS = mapOf("transfer_request" to StaffPushChannel.TRANSFER, "transfer_dispute" to StaffPushChannel.TRANSFER,
+            "handover_moved" to StaffPushChannel.TRANSFER, "handover_kept" to StaffPushChannel.TRANSFER, "handover_emergency" to StaffPushChannel.INCIDENT)
         private val CORE_SCREENS = mapOf("task" to "application", "devices" to "home")
 
         /** null — сообщение не от Core или повреждено: такое не показываем. */
@@ -55,11 +62,11 @@ data class StaffPushMessage(
             val type = CORE_TYPES[rawType] ?: rawType
             val applicationId = (data["applicationId"] ?: data["number"])?.toLongOrNull()?.takeIf { it > 0 }
             val channelId = data["channel"]?.let { CORE_TYPES[it] ?: it }
-            val screen = data["screen"]?.let { CORE_SCREENS[it] ?: it }
+            val screen = if (rawType in HANDOVER_DECISIONS) "home" else data["screen"]?.let { CORE_SCREENS[it] ?: it }
             return StaffPushMessage(
                 type = type,
                 // Сервер может направить вид в общий канал (сообщение из чата → «Ответы жителей»); неизвестный канал — по виду.
-                channel = StaffPushChannel.entries.firstOrNull { it.id == channelId && it != StaffPushChannel.OTHER } ?: StaffPushChannel.forType(type),
+                channel = StaffPushChannel.entries.firstOrNull { it.id == channelId && it != StaffPushChannel.OTHER } ?: HANDOVER_CHANNELS[type] ?: StaffPushChannel.forType(type),
                 screen = screen?.takeIf { it in SCREENS } ?: if (applicationId != null) "application" else "home",
                 title = clean(data["title"], 120).ifBlank { "Urbelyx Про" },
                 body = clean(data["body"], 200),

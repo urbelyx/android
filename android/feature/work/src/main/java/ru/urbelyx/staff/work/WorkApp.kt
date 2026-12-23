@@ -176,6 +176,9 @@ fun WorkApp(
     var staleApplications by remember { mutableStateOf<List<WorkerApplication>>(emptyList()) }
     var selected by remember { mutableStateOf<ApplicationDetails?>(null) }
     var foremanSelected by remember { mutableStateOf<ForemanApplication?>(null) }
+    // Передачи между службами, которые ждут решения этого человека (HandoverCards.kt).
+    var handoverInbox by remember { mutableStateOf<List<ru.urbelyx.staff.network.StaffHandover>>(emptyList()) }
+    var handoverNotice by remember { mutableStateOf<String?>(null) }
     var foremanAssigneePickerOpen by remember { mutableStateOf(false) }
     var foremanDepartments by remember { mutableStateOf<List<StaffDepartment>>(emptyList()) }
     var foremanDepartmentId by remember { mutableStateOf<Long?>(null) }
@@ -317,12 +320,14 @@ fun WorkApp(
         staffProfileKey?.let { key -> pendingReviewOperations = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReviews(key) } }
         // Подсказки — дополнение к очереди: их сбой очередь не ломает.
         aiSuggestions = if (staffSession?.hasModule("ai") == true) runCatching { withContext(Dispatchers.IO) { activeApi.aiSuggestions(activeToken) } }.getOrDefault(aiSuggestions) else emptyList()
+        // Передачи между службами — тоже дополнение: их сбой оставляет прежний список.
+        handoverInbox = if (staffSession?.capabilities?.contains("queue.read") == true) runCatching { withContext(Dispatchers.IO) { activeApi.openHandovers(activeToken).filter { it.forMe } } }.getOrDefault(handoverInbox) else emptyList()
         error = null
         offlineMode = false
     }
     fun applyUnauthorized(failure: Exception) {
         if (failure is WorkerApiException && failure.status == 401) {
-            vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap();
+            vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null;
             foremanSelected = null; selected = null; area = StaffArea.HOME; sectionState.close()
             error = appContext.getString(R.string.staff_error_session)
         } else error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure)
@@ -454,15 +459,66 @@ fun WorkApp(
             } finally { busy = false }
         }
     }
+    /**
+     * Ответ на передачу: из списка на главном экране или из карточки. Только при связи — решает ядро, и пока ответ
+     * лежал бы на телефоне, срок вышел бы у другой службы. Ключ операции прежний при повторе после обрыва.
+     */
+    fun runHandover(item: ru.urbelyx.staff.network.StaffHandover, kind: String, payload: String, done: String, call: (StaffMobileApi, String, String) -> Unit) {
+        val activeApi = staffApi ?: return
+        val activeToken = token ?: return
+        if (busy) return
+        val slot = "handover-$kind:${item.id}:$payload"
+        val key = cardActionKeys.getOrPut(slot) { java.util.UUID.randomUUID().toString() }
+        val opened = foremanSelected
+        scope.launch {
+            busy = true; error = null; notice = null; handoverNotice = null
+            var problem: String? = null
+            try {
+                withContext(Dispatchers.IO) { call(activeApi, activeToken, key) }
+                cardActionKeys.remove(slot)
+                if (opened == null) handoverNotice = done else notice = done
+            } catch (failure: WorkerApiException) {
+                if (failure.status in 400..499 && failure.status != 401 && failure.status != 429) cardActionKeys.remove(slot)
+                if (failure.status == 401) { applyUnauthorized(failure); busy = false; return@launch }
+                problem = failure.message
+            } catch (_: IOException) {
+                problem = "Нет связи. Повторите, когда появится интернет: действие не выполнится дважды."
+            } catch (failure: Exception) {
+                busy = false
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                applyUnauthorized(failure); return@launch
+            }
+            // И после отказа: на передачу мог уже ответить другой человек, карточка и список должны это показать.
+            try {
+                if (opened != null) foremanSelected = runCatching { withContext(Dispatchers.IO) { activeApi.application(activeToken, opened.id) } }.getOrDefault(foremanSelected)
+                runCatching { refreshForemanList() }
+                if (problem != null) error = problem
+            } finally { busy = false }
+        }
+    }
+    val handoverActions = HandoverActions(
+        accept = { item -> runHandover(item, "accept", "", "Заявка №${item.number} теперь в вашей службе. Назначьте исполнителя.") { a, t, key -> a.acceptHandover(t, item.id, key) } },
+        decline = { item, reason -> runHandover(item, "decline", reason, "Вы отказались от заявки №${item.number}. Решит диспетчер.") { a, t, key -> a.declineHandover(t, item.id, reason, key) } },
+        withdraw = { item -> runHandover(item, "withdraw", "", "Просьба отозвана, заявка у вашей службы.") { a, t, key -> a.withdrawHandover(t, item.id, key) } },
+        settle = { item, service, reason -> runHandover(item, "settle", "${service.id}:$reason", "Заявку №${item.number} делает ${service.title}.") { a, t, key -> a.settleHandover(t, item.id, service.id, reason, key) } },
+        loadServices = { staffApi!!.handoverServices(token!!) },
+    )
+    LaunchedEffect(handoverNotice) { if (handoverNotice != null) { delay(8_000); handoverNotice = null } }
+    val cardHandover = rememberHandover(foremanSelected?.id, foremanSelected?.handover) { id -> token?.let { staffApi?.handoverOf(it, id) } }
     // Переписка с жителем: загружается вместе с карточкой и заново после ответа или «Прочитано».
     var residentTalkRefresh by remember { mutableStateOf(0) }
     val cardTalk = rememberResidentTalk(foremanSelected?.takeIf { it.residentReachable }?.id, residentTalkRefresh) { id ->
         token?.let { staffApi?.residentTalk(it, id) }
     }
     val cardExtraActions: (@Composable () -> Unit)? = foremanSelected?.takeIf { opened ->
-        cardTalk.visible || staffSession?.let { extraActionsFor(opened, it.capabilities).let { (close, reply) -> close || reply } } == true
+        cardTalk.visible || opened.handover != null || canRequestHandover(opened, staffSession?.capabilities.orEmpty()) || staffSession?.let { extraActionsFor(opened, it.capabilities).let { (close, reply) -> close || reply } } == true
     }?.let { opened -> @Composable { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val profile = staffSession
+        ApplicationHandoverBlock(opened, cardHandover, profile?.capabilities.orEmpty(), enabled = !busy && !loading, handoverActions) { service, reason ->
+            runCardAction("handover", "${service.id}:$reason") { activeApi, activeToken, id, key ->
+                handoverRequested(withContext(Dispatchers.IO) { activeApi.requestHandover(activeToken, id, service.id, reason, key) })
+            }
+        }
         if (cardTalk.visible) ResidentTalkCard(
             state = cardTalk, enabled = !busy && !loading,
             loadPhoto = { photoId, small -> staffApi!!.residentPhoto(token!!, opened.id, photoId, small) },
@@ -774,6 +830,12 @@ fun WorkApp(
         scope.launch { when {
             open.screen == "resident_chat" -> { area = StaffArea.HOME; notice = appContext.getString(R.string.staff_push_resident_chat_hint) }
             open.screen == "login_request" -> loginRequestCheck++
+            // Просьба другой службы или спор: они в списке передач на главном экране, а не в карточке заявки.
+            open.type.startsWith("transfer_") && staffSession != null -> {
+                foremanSelected = null; workersOpen = false; sectionState.close(); area = StaffArea.HOME
+                loading = true
+                try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
+            }
             open.screen == "application" && applicationId != null && staffSession != null -> {
                 loading = true
                 try { openStaffApplication(applicationId) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
@@ -1001,7 +1063,7 @@ fun WorkApp(
                                 busy = true
                                 try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, token!!, if (staffSession != null) "staff" else "worker", appVersionName); if (staffSession != null) staffApi?.logout(token!!) else api?.logout(token!!) } } catch (_: Exception) { }
                                 staffProfileKey?.let { key -> runCatching { withContext(Dispatchers.IO) { offlineRepository.staffLists.clear(key) } } }
-                                vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); selected = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
+                                vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null; selected = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
                             }
                         }, enabled = !busy, modifier = Modifier.testTag("logout")) { Text(stringResource(R.string.staff_sign_out), color = ru.urbelyx.staff.design.ui.staffPalette.onBar, fontWeight = FontWeight.SemiBold) }
                     }
@@ -1279,6 +1341,7 @@ fun WorkApp(
                             aiSuggestions = aiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(), aiEnabled = !busy,
                             onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
                             onAiOpen = { suggestion -> scope.launch { loading = true; error = null; try { openStaffApplication(suggestion.applicationId) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
+                            handovers = if (handoverInbox.isEmpty() && handoverNotice == null) null else ({ HandoverInbox(handoverInbox, !busy && !loading, handoverNotice, handoverActions) }),
                             onOpenPendingReview = { operation -> scope.launch { loading = true; error = null; try { openStaffApplication(operation.applicationId) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
                             onFilter = { value -> queueFilter = value; scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
                             onRefresh = { scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
@@ -1314,7 +1377,7 @@ fun WorkApp(
                                 busy = true
                                 try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, token!!, "staff", appVersionName); staffApi?.logout(token!!) } } catch (_: Exception) { }
                                 staffProfileKey?.let { key -> runCatching { withContext(Dispatchers.IO) { offlineRepository.staffLists.clear(key) } } }
-                                vault.clear(); token = null; session = null; staffSession = null; foremanApplications = emptyList(); foremanCounts = emptyMap(); foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
+                                vault.clear(); token = null; session = null; staffSession = null; foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
                             }
                         })
                     }

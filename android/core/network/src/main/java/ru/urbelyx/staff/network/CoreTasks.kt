@@ -111,6 +111,7 @@ internal class CoreTasks(private val http: CoreHttp) {
             completionReportState = reportState(task),
             closureType = if (task.coreText("resolution") != null) "manual_exception" else null,
             residentReachable = fromChat(task),
+            handover = CoreHandovers.ofApplication(task),
         )
     }
 }

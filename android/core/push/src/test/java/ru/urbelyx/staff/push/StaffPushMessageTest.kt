@@ -86,4 +86,19 @@ class StaffPushMessageTest {
         assertEquals(StaffPushChannel.INCIDENT, StaffPushMessage.parse(core("emergency"))!!.channel)
         assertEquals("application", StaffPushMessage.parse(core("escalated"))!!.screen)
     }
+
+    /** Просьба и спор ведут к списку передач: заявку чужой службы ядро до согласия не покажет. */
+    @Test fun handoverPushesOpenTheListAndUseTheTransferChannel() {
+        fun core(type: String, channel: String) = StaffPushMessage.parse(mapOf("type" to type, "channel" to channel, "screen" to "task", "title" to "Вам передают заявку №41",
+            "taskId" to "0b5e1c1e-7a5b-4d55-9a3e-5b7d0f4a1c22", "number" to "41"))!!
+        listOf("transfer_request", "transfer_dispute").forEach { type ->
+            assertEquals("home", core(type, "escalated").screen)
+            assertEquals(type, core(type, "escalated").type)
+        }
+        listOf("handover_moved", "handover_kept").forEach { type ->
+            assertEquals("application", core(type, type).screen)
+            assertEquals(StaffPushChannel.TRANSFER, core(type, type).channel)
+        }
+        assertEquals(StaffPushChannel.INCIDENT, core("handover_emergency", "handover_emergency").channel)
+    }
 }

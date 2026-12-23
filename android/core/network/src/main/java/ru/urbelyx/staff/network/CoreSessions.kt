@@ -35,6 +35,8 @@ internal object CoreSessions {
             if (grants.containsKey("tasks.confirm")) add("application.completion_review")
             if (grants.containsKey("tasks.resolve")) add("application.exception_close")
             if (grants.containsKey("people.manage")) add("workers.manage")
+            // Просит о передаче начальник службы или заместитель. Диспетчер (вся организация) не просит, а решает споры.
+            if ("service" in grants["tasks.handover"].orEmpty()) add("application.handover")
             // Ответ жителю (POST /tasks/{id}/resident-reply): право tasks.assign и включённая галочка организации.
             if (grants.containsKey("tasks.assign") && feature(me, "residentReplies")) add("application.resident_reply")
         }

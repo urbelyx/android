@@ -79,6 +79,8 @@ data class ForemanApplication(
     val closureType: String? = null,
     /** У заявки есть чат жителя, куда можно ответить (сам адрес чата сервер не отдаёт). */
     val residentReachable: Boolean = false,
+    /** Открытая передача в другую службу; null — её нет. До согласия заявка остаётся у прежней службы. */
+    val handover: ApplicationHandover? = null,
 )
 data class StaffDebtMark(val debtor: Boolean, val powerOff: Boolean, val text: String)
 data class StaffHistoryEvent(val eventType: String, val label: String, val createdAt: String, val staffName: String?, val note: String? = null)
@@ -105,6 +107,7 @@ class StaffMobileApi(
     private val debts = CoreDebts(http)
     private val archive = CoreArchive(http, tasks)
     private val talk = CoreResidentTalk(http, tasks)
+    private val handovers = CoreHandovers(http, tasks)
 
     fun login(login: String, password: String, totp: String, deviceLabel: String = "Urbelyx Staff Android"): StaffMobileSession {
         val api = StaffAppLoginApi(baseUrl, appVersionName, onAppUpdate, openConnection)
@@ -329,6 +332,26 @@ class StaffMobileApi(
 
     /** «Прочитано»: отвечать нечего, заявка больше не ждёт ответа жителю. */
     fun markResidentRead(token: String, applicationId: Long) = talk.markRead(token, applicationId)
+
+    /** Открытые передачи между службами: диспетчеру все, начальнику и заместителю — от своей службы и к ней. */
+    fun openHandovers(token: String): List<StaffHandover> = handovers.open(token)
+
+    fun handoverOf(token: String, applicationId: Long): StaffHandover? = handovers.ofTask(token, applicationId)
+
+    fun handoverServices(token: String): List<HandoverService> = handovers.services(token)
+
+    fun requestHandover(token: String, applicationId: Long, serviceId: String, reason: String, operationId: String): StaffHandover =
+        handovers.request(token, applicationId, serviceId, reason, operationId)
+
+    fun acceptHandover(token: String, id: String, operationId: String): StaffHandover = handovers.accept(token, id, operationId)
+
+    fun declineHandover(token: String, id: String, reason: String, operationId: String): StaffHandover = handovers.decline(token, id, reason, operationId)
+
+    fun withdrawHandover(token: String, id: String, operationId: String): StaffHandover = handovers.withdraw(token, id, operationId)
+
+    /** Решение диспетчера: какая служба делает заявку. Согласия службы оно не ждёт. */
+    fun settleHandover(token: String, id: String, serviceId: String, reason: String, operationId: String): StaffHandover =
+        handovers.settle(token, id, serviceId, reason, operationId)
 
     /** Разделы старого приложения «по описанию с сервера»; новое ядро даёт данные, вид собираем здесь (CoreDebts). */
     fun sectionView(token: String, sectionId: String, query: String = "", filter: String = "", offset: Int = 0): SectionPage = when (sectionId) {
