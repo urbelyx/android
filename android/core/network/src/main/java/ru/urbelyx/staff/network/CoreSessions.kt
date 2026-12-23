@@ -34,7 +34,7 @@ internal object CoreSessions {
             // Сводка директора (GET /signals/digest): просмотр заявок по всей организации.
             if ("org" in grants["tasks.view"].orEmpty()) add("signals.digest")
             if (grants.containsKey("tasks.assign")) add("application.update")
-            // Мастер и начальник делают и свои заявки: «Начать» и «Выполнить» у назначенной на них.
+            // Мастер делает и свои заявки: «Начать» и «Выполнить» у назначенной на него.
             if (grants.containsKey("tasks.complete")) add("application.work")
             if (grants.containsKey("tasks.confirm")) add("application.completion_review")
             if (grants.containsKey("tasks.resolve")) add("application.exception_close")

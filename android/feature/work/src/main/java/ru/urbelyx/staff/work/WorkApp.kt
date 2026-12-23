@@ -715,7 +715,9 @@ fun WorkApp(
                     durable?.let { withContext(Dispatchers.IO) { offlineRepository.confirmStaffAssignment(it) } }
                     pendingAssignmentId = null; pendingAssignmentApplicationId = null; pendingAssigneeId = null
                 }
-                error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure, resultMayBeUnknown = durable != null)
+                // «Начальника исполнителем не назначить»: общее «заявку изменили» здесь сбило бы с толку, у ядра готовое объяснение.
+                error = if (failure is WorkerApiException && failure.code in setOf("not_performer", "not_in_service")) failure.message
+                    else StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure, resultMayBeUnknown = durable != null)
             }
         } finally { busy = false }
     }
