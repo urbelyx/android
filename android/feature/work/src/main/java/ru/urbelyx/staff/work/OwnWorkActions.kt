@@ -5,11 +5,9 @@ import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,10 +19,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.urbelyx.staff.design.R
+import ru.urbelyx.staff.design.ui.Panel
 import ru.urbelyx.staff.design.ui.PrimaryButton
 import ru.urbelyx.staff.design.ui.SecondaryButton
 import ru.urbelyx.staff.design.ui.StaffTextField
@@ -67,30 +65,25 @@ internal fun OwnWorkActions(application: ForemanApplication, enabled: Boolean, o
         work?.let { FieldWorkInfo(it) }
         if (work?.cancelled != true) {
             if (application.status in NOT_STARTED) PrimaryButton(stringResource(R.string.staff_start_work), onClick = onStart, enabled = enabled, modifier = Modifier.testTag("own_work_start"))
-            SecondaryButton("Выполнить", onClick = { finishing = true }, enabled = enabled, modifier = Modifier.testTag("own_work_complete"), height = 52.dp)
+            if (!finishing) SecondaryButton("Выполнить", onClick = { finishing = true }, enabled = enabled, modifier = Modifier.testTag("own_work_complete"), height = 52.dp)
         }
     }
     if (!finishing) return
     val field = outcome.takeIf { work != null && it.isNotBlank() }?.let { FieldResult(it, meter.ifBlank { null }, seal.ifBlank { null }) }
     val ready = if (work != null) field != null && field.missing(work) == null else result.trim().length >= RESULT_MIN
-    AlertDialog(
-        onDismissRequest = { finishing = false },
-        title = { Text("Работа выполнена?") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (work != null) FieldResultForm(work, outcome, meter, seal, enabled = enabled,
-                    onOutcome = { outcome = it }, onMeterReading = { meter = it }, onSealNumber = { seal = it })
-                StaffTextField(result, { result = it.take(RESULT_MAX) }, if (work != null) "Комментарий (необязательно)" else "Что сделано", singleLine = false, minLines = 3,
-                    modifier = Modifier.testTag("own_work_result"))
-                Text(stringResource(R.string.staff_report_does_not_close), color = p.muted, fontSize = 13.sp)
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
+    // Прямо в карточке, а не окном: клавиатура не закрывает адрес и описание, случайное касание мимо не прячет набранное.
+    Panel {
+        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (work != null) FieldResultForm(work, outcome, meter, seal, enabled = enabled,
+                onOutcome = { outcome = it }, onMeterReading = { meter = it }, onSealNumber = { seal = it })
+            StaffTextField(result, { result = it.take(RESULT_MAX) }, if (work != null) "Комментарий (необязательно)" else "Что сделано", singleLine = false, minLines = 3,
+                modifier = Modifier.testTag("own_work_result"))
+            Text(stringResource(R.string.staff_report_does_not_close), color = p.muted, fontSize = 13.sp)
+            PrimaryButton("Отправить отчёт", onClick = {
                 finishing = false
                 onComplete(if (work != null && field != null) fieldReportText(work, field, result) else result.trim(), field)
-            }, enabled = enabled && ready, modifier = Modifier.testTag("own_work_confirm")) { Text("Отправить отчёт", fontWeight = FontWeight.SemiBold) }
-        },
-        dismissButton = { TextButton(onClick = { finishing = false }) { Text("Отмена") } },
-    )
+            }, enabled = enabled && ready, modifier = Modifier.testTag("own_work_confirm"))
+            TextButton(onClick = { finishing = false }) { Text("Отмена", color = p.muted) }
+        }
+    }
 }

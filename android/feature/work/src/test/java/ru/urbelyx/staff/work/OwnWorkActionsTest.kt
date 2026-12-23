@@ -1,5 +1,6 @@
 package ru.urbelyx.staff.work
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -40,7 +41,7 @@ class OwnWorkActionsTest {
     @Test fun startThenReportWhatWasDone() {
         val done = mutableListOf<String>()
         var started = 0
-        compose.setContent { StaffUiTheme(dark = false) { OwnWorkActions(app("new"), enabled = true, onStart = { started++ }, onComplete = { text, _ -> done += text }) } }
+        compose.setContent { StaffUiTheme(dark = false) { Column { OwnWorkActions(app("new"), enabled = true, onStart = { started++ }, onComplete = { text, _ -> done += text }) } } }
         compose.onNodeWithTag("own_work_start").performClick()
         assertEquals(1, started)
         compose.onNodeWithTag("own_work_complete").performClick()
