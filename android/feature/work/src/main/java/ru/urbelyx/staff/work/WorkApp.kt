@@ -376,7 +376,8 @@ fun WorkApp(
         pendingReview = operation
         try {
             val updated = withContext(Dispatchers.IO) {
-                activeApi.reviewCompletion(activeToken, operation.applicationId, operation.reportId, operation.decision, operation.note, operation.operationId)
+                activeApi.reviewCompletion(activeToken, operation.applicationId, operation.reportId, operation.decision, operation.note, operation.operationId,
+                    offlineRepository.seenVersion(operation.operationId))
             }
             foremanSelected = updated
             withContext(Dispatchers.IO) { offlineRepository.confirmCompletionReview(operation) }
@@ -393,14 +394,13 @@ fun WorkApp(
             }
             else if (failure is WorkerApiException && failure.status == 409) {
                 try {
-                    val current = withContext(Dispatchers.IO) { activeApi.application(activeToken, operation.applicationId) }
-                    foremanSelected = current
-                    if (current.status != "awaiting_review") {
-                        withContext(Dispatchers.IO) { offlineRepository.confirmCompletionReview(operation) }
-                        pendingReview = null
-                        pendingReviewOperations = pendingReviewOperations.filterNot { it.operationId == operation.operationId }
-                        notice = appContext.getString(R.string.staff_application_changed)
-                    } else error = appContext.getString(R.string.staff_report_changed)
+                    // Решение относилось к прежней карточке. Оно не выполнено и повторять его нельзя: человек решает заново по свежим данным.
+                    withContext(Dispatchers.IO) { offlineRepository.confirmCompletionReview(operation) }
+                    pendingReview = null
+                    pendingReviewOperations = pendingReviewOperations.filterNot { it.operationId == operation.operationId }
+                    openStaffApplication(operation.applicationId)
+                    if (foremanSelected?.status != "awaiting_review") notice = appContext.getString(R.string.staff_application_changed)
+                    else error = appContext.getString(R.string.staff_report_changed)
                 } catch (refreshFailure: Exception) { error = StaffLanguage.error(appContext, (refreshFailure as? WorkerApiException)?.status, refreshFailure) }
             } else {
                 withContext(Dispatchers.IO) { offlineRepository.failCompletionReview(operation, "review-failed") }
@@ -1348,14 +1348,14 @@ fun WorkApp(
                             onAccept = { report -> scope.launch { try {
                                 val profile = staffSession ?: throw IllegalStateException("Сессия недоступна")
                                 val key = staffProfileKey ?: offlineRepository.staffProfileKey(baseUrl, profile.id).also { staffProfileKey = it }
-                                val operation = withContext(Dispatchers.IO) { offlineRepository.beginCompletionReview(key, foremanSelected!!.id, report.id, "accept", "") }
+                                val operation = withContext(Dispatchers.IO) { offlineRepository.beginCompletionReview(key, foremanSelected!!.id, report.id, "accept", "", foremanSelected!!.version) }
                                 pendingReviewOperations = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReviews(key) }
                                 executeReview(operation)
                             } catch (failure: Exception) { error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure) } } },
                             onReturn = { report, reason -> scope.launch { try {
                                 val profile = staffSession ?: throw IllegalStateException("Сессия недоступна")
                                 val key = staffProfileKey ?: offlineRepository.staffProfileKey(baseUrl, profile.id).also { staffProfileKey = it }
-                                val operation = withContext(Dispatchers.IO) { offlineRepository.beginCompletionReview(key, foremanSelected!!.id, report.id, "return", reason) }
+                                val operation = withContext(Dispatchers.IO) { offlineRepository.beginCompletionReview(key, foremanSelected!!.id, report.id, "return", reason, foremanSelected!!.version) }
                                 pendingReviewOperations = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReviews(key) }
                                 executeReview(operation)
                             } catch (failure: Exception) { error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure) } } },

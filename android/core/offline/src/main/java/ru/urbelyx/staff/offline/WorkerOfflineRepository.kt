@@ -129,18 +129,25 @@ class WorkerOfflineRepository(
 
     suspend fun pendingCompletionReviews(profileKey: String): List<PendingCompletionReviewEntity> = dao.pendingCompletionReviews(profileKey)
 
-    suspend fun beginCompletionReview(profileKey: String, applicationId: Long, reportId: Long, decision: String, note: String): PendingCompletionReviewEntity {
+    suspend fun beginCompletionReview(profileKey: String, applicationId: Long, reportId: Long, decision: String, note: String, seenVersion: Int? = null): PendingCompletionReviewEntity {
         require(profileKey.isNotBlank() && applicationId > 0 && reportId > 0 && decision in setOf("accept", "return"))
         val normalized = note.trim().take(MAX_RETURN_REASON)
         require(decision != "return" || normalized.length >= 3)
-        return dao.beginPendingCompletionReview(PendingCompletionReviewEntity(
+        val operationId = UUID.randomUUID().toString()
+        val stored = dao.beginPendingCompletionReview(PendingCompletionReviewEntity(
             profileKey = profileKey, applicationId = applicationId, reportId = reportId,
-            decision = decision, note = normalized, operationId = UUID.randomUUID().toString(),
+            decision = decision, note = normalized, operationId = operationId,
             createdAt = System.currentTimeMillis(), error = null,
         ))
+        // У уже сохранённого решения остаётся версия первого нажатия — как у назначения.
+        if (stored.operationId == operationId && seenVersion != null) {
+            dao.saveMetadata(OfflineMetadataEntity(SEEN_VERSION + operationId, seenVersion.toString()))
+        }
+        return stored
     }
 
     suspend fun confirmCompletionReview(operation: PendingCompletionReviewEntity) {
+        dao.deleteMetadata(SEEN_VERSION + operation.operationId)
         dao.clearPendingCompletionReview(operation.profileKey, operation.applicationId, operation.operationId)
     }
 

@@ -133,6 +133,7 @@ internal class CoreTasks(private val http: CoreHttp) {
             closureType = if (task.coreText("resolution") != null) "manual_exception" else null,
             residentReachable = fromChat(task),
             dispatch = runningDispatch(task),
+            version = task.optInt("version", 0).takeIf { it > 0 },
         )
     }
 }

@@ -179,7 +179,7 @@
     <string name="staff_report_accepted_notice">Отчёт принят. Заявка закрыта.</string>
     <string name="staff_report_returned_notice">Отчёт возвращён исполнителю на доработку.</string>
     <string name="staff_application_changed">Заявка изменилась. Данные обновлены.</string>
-    <string name="staff_report_changed">Отчёт изменился. Обновите заявку и проверьте его ещё раз.</string>
+    <string name="staff_report_changed">Заявка изменилась, пока вы её смотрели. Проверьте данные и решите ещё раз.</string>
     <string name="staff_assignment_unknown">Не удалось подтвердить назначение. Обновите заявку перед повтором.</string>
     <string name="staff_assignment_changed">Назначение изменилось. Обновите заявку.</string>
     <string name="staff_review_pending_title">Проверяем результат</string>
