@@ -118,7 +118,7 @@ internal fun ReportScreen(
     when (dialog) {
         ReportDialog.OTHER_WORK -> TextDialog("Что вы сделали?", "Отчёт уйдёт на разбор начальнику. Заявка останется открытой.", "Отправить", 2000, { dialog = null }) { act(ReportAction.OtherWork(it)) }
         ReportDialog.OPINION -> TextDialog("Заключение", "Его увидит начальник, когда будет решать. Заявку заключение не закрывает.", "Сохранить", 1000, { dialog = null }) { act(ReportAction.Opinion(it)) }
-        ReportDialog.REJECT -> TextDialog("Почему отчёт не принят?", "Работник увидит причину и сможет прислать исправленный отчёт.", "Не принимать", 500, { dialog = null }) { act(ReportAction.Reject(it)) }
+        ReportDialog.REJECT -> TextDialog("Почему отчёт не принят?", ReportTexts.rejectHint(report), "Не принимать", 500, { dialog = null }) { act(ReportAction.Reject(it)) }
         ReportDialog.ACCEPT -> AcceptDialog(report, { dialog = null }) { act(ReportAction.Accept(it)) }
         null -> Unit
     }
@@ -135,8 +135,11 @@ private fun ReportTop(report: TaskReport, own: Boolean) {
         }
         if (!own) Text(listOf(report.authorName, report.serviceName).filter { it.isNotBlank() }.joinToString(" · "), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         if (report.waiting && report.holdReason.isNotBlank()) StaffMessage(ReportTexts.hold(report.holdReason), StatusTone.WARNING)
-        if (report.state == "uploading") StaffMessage("Пришло фото: ${report.photoIds.size} из ${report.photosExpected}. Принять отчёт можно, когда придут все.", StatusTone.INFO)
+        val received = ReportTexts.received(report)
+        if (received.isNotBlank()) StaffMessage(received, if (report.photoIds.size < report.photosExpected) StatusTone.WARNING else StatusTone.INFO)
+        else if (report.state == "uploading" && report.authorOffAt.isBlank()) StaffMessage("Пришло фото: ${report.photoIds.size} из ${report.photosExpected}. Принять отчёт можно, когда придут все.", StatusTone.INFO)
         if (report.state == "rejected") StaffMessage("Не принят. ${report.decisionNote}", StatusTone.WARNING)
+        if (report.state == "recheck") StaffMessage(listOf("Назначена повторная проверка", report.decisionNote).filter { it.isNotBlank() }.joinToString(". "), StatusTone.INFO)
         if (report.state == "accepted") StaffMessage(listOf("Отчёт принят", report.decidedByName).filter { it.isNotBlank() }.joinToString(" · "), StatusTone.SUCCESS)
     }
 }
