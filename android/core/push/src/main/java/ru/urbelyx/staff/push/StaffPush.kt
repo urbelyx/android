@@ -36,8 +36,13 @@ data class StaffPushConfig(
 /** Состояние мгновенных уведомлений для экрана «Готовность приложения». */
 enum class StaffPushStatus { NOT_IN_BUILD, NOT_REGISTERED, ACTIVE, SERVER_OFF, UNAVAILABLE }
 
-/** Событие для открытого приложения: вход завершили из панели — сразу выйти. */
-sealed interface StaffPushEvent { data object SessionRevoked : StaffPushEvent }
+/** Событие для открытого приложения. */
+sealed interface StaffPushEvent {
+    /** Вход завершили из панели — сразу выйти. */
+    data object SessionRevoked : StaffPushEvent
+    /** Предложили заявку или сняли предложение — обновить список на экране. */
+    data object OffersChanged : StaffPushEvent
+}
 
 /**
  * Мгновенные уведомления: получение токена (FCM, если есть Google-сервисы, иначе RuStore), отправка его в Core после
@@ -119,6 +124,12 @@ object StaffPush {
             return
         }
         if (vault.read() == null) return // вышли из приложения — уведомления о работе не показываем
+        if (message.isOfferClosed) {
+            message.applicationId?.let { NewWorkCheckWorker.dismissOffer(app, it) }
+            mutableEvents.tryEmit(StaffPushEvent.OffersChanged)
+            return
+        }
+        if (message.type == StaffPushMessage.TYPE_OFFER) mutableEvents.tryEmit(StaffPushEvent.OffersChanged)
         message.pollingKey?.let { NewWorkCheckWorker.markDelivered(app, it) }
         StaffPushNotifier.show(app, message)
     }

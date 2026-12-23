@@ -62,6 +62,9 @@ class CoreStaffTest {
         val returned = core.calls.single { it.url.path.endsWith("/return") }
         assertEquals("Нет фото", JSONObject(returned.text()).getString("reason"))
         assertEquals("k2", returned.getRequestProperty("Idempotency-Key"))
+        val empty = runCatching { api.reviewCompletion("c-3", 41, report, "return", "  ", "k3") }.exceptionOrNull() as WorkerApiException
+        assertEquals("reason_required", empty.code)
+        assertEquals(1, core.calls.count { it.url.path.endsWith("/return") })
     }
 
     @Test
@@ -288,6 +291,16 @@ class CoreStaffTest {
         CoreIds.clear() // как после перезапуска: сопоставления номеров в памяти нет
         assertEquals("accepted", api.decideAiSuggestion("c-8", number, accept = true))
         assertTrue(core.paths().contains("GET /ai/suggestions"))
+    }
+
+    @Test
+    fun archiveShowsContactsAndReferralAsSeparateResults() {
+        fun closed(extra: String) = JSONObject("""{"id":"$TASK","number":41,"version":2,"status":"closed","title":"Течь","address":{"text":"ул. Учебная, 1"},$extra}""")
+        assertEquals("Предоставлены контакты", CoreArchive.badge(closed(""""resolution":"contacts_given"""")).text)
+        assertEquals("Передано другой организации", CoreArchive.badge(closed(""""resolution":"passed_to_partner"""")).text)
+        assertEquals("Закрыта без выезда", CoreArchive.badge(closed(""""resolution":"consultation"""")).text)
+        // Ремонтом не считается: отчёт не «принят».
+        assertEquals("", CoreTasks.reportState(closed(""""resolution":"contacts_given"""")))
     }
 
     @Test
