@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import org.json.JSONObject
 import ru.urbelyx.staff.network.FieldResult
+import ru.urbelyx.staff.network.NewTaskReport
 import ru.urbelyx.staff.network.WorkerApplication
 import java.net.URI
 import java.security.MessageDigest
@@ -129,7 +131,7 @@ class WorkerOfflineRepository(
 
     suspend fun beginCompletionReview(profileKey: String, applicationId: Long, reportId: Long, decision: String, note: String): PendingCompletionReviewEntity {
         require(profileKey.isNotBlank() && applicationId > 0 && reportId > 0 && decision in setOf("accept", "return"))
-        val normalized = note.trim().take(2000)
+        val normalized = note.trim().take(MAX_RETURN_REASON)
         require(decision != "return" || normalized.length >= 3)
         return dao.beginPendingCompletionReview(PendingCompletionReviewEntity(
             profileKey = profileKey, applicationId = applicationId, reportId = reportId,
@@ -162,11 +164,20 @@ class WorkerOfflineRepository(
 
     suspend fun saveApplications(profileKey: String, applications: List<WorkerApplication>) {
         dao.reconcileApplications(profileKey, applications.map { it.toCache(profileKey) })
+        applications.forEach { rememberSeen(profileKey, it) }
     }
 
     suspend fun saveApplication(profileKey: String, application: WorkerApplication) {
         dao.saveApplication(application.toCache(profileKey))
+        rememberSeen(profileKey, application)
     }
+
+    /** Содержание заявки, показанное работнику: с ним уйдёт отчёт, чтобы ядро заметило, что изменилось без сети. */
+    private suspend fun rememberSeen(profileKey: String, application: WorkerApplication) {
+        if (application.seenContent.isNotBlank()) dao.saveMetadata(OfflineMetadataEntity(seenKey(profileKey, application.id), application.seenContent))
+    }
+
+    private fun seenKey(profileKey: String, applicationId: Long) = "$SEEN_CONTENT$profileKey:$applicationId"
 
     suspend fun cachedApplication(profileKey: String, applicationId: Long): WorkerApplication? =
         dao.application(profileKey, applicationId)?.toApplication()
@@ -201,7 +212,8 @@ class WorkerOfflineRepository(
     suspend fun addDraftAttachment(profileKey: String, applicationId: Long, mimeType: String, bytes: ByteArray): WorkerAttachmentEntity {
         require(mimeType in SUPPORTED_IMAGE_TYPES) { "Формат фотографии не поддерживается" }
         require(bytes.size in 1..MAX_PHOTO_BYTES) { "Размер фотографии должен быть не более 8 МБ" }
-        require(dao.draftAttachments(profileKey, applicationId).size < MAX_PHOTOS_PER_APPLICATION) { "К заявке можно приложить не более 8 фотографий" }
+        // Уже отправленные снимки не мешают приложить новые к исправленному отчёту.
+        require(dao.draftAttachments(profileKey, applicationId).count { it.state !in setOf("REMOTE_READY", "IMPORT_FAILED") } < MAX_PHOTOS_PER_APPLICATION) { "К заявке можно приложить не более 8 фотографий" }
         val id = UUID.randomUUID().toString()
         val row = WorkerAttachmentEntity(
             attachmentId = id,
@@ -282,65 +294,64 @@ class WorkerOfflineRepository(
         return op
     }
 
-    suspend fun enqueueCompletion(profileKey: String, application: WorkerApplication, result: String, fieldResult: FieldResult? = null): WorkerOutboxEntity {
+    /**
+     * Отчёт о выполнении. Уходит первым, его фото — следом: сервер сохранит отчёт, даже если заявку изменили, передали или
+     * отменили. «Начать работу» перед отчётом не нужно: ядро принимает отчёт и по назначенной заявке. [performedAt] — «Когда выполнено», указывает работник. [keepPhotoIds] — фото прежней, отклонённой версии,
+     * они уже на сервере.
+     */
+    suspend fun enqueueCompletion(
+        profileKey: String, application: WorkerApplication, result: String, fieldResult: FieldResult? = null,
+        performedAt: Long = System.currentTimeMillis(), keepPhotoIds: List<String> = emptyList(),
+    ): WorkerOutboxEntity {
         val normalized = result.trim().take(2000)
         require(normalized.length >= 5) { "Результат должен содержать не менее 5 символов" }
         application.fieldWork?.takeIf { !it.cancelled }?.let { work ->
             val missing = if (fieldResult == null) "Выберите результат и укажите показания счётчика" else fieldResult.missing(work)
             require(missing == null) { missing.orEmpty() }
         }
-        val payload = CompletionPayload.encode(normalized, fieldResult)
-        dao.unresolvedOperation(profileKey, application.id, KIND_COMPLETE)?.let { existing ->
-            require(existing.payload == payload) { "Уже есть отчёт в очереди; сначала дождитесь сверки его результата" }
-            return existing
-        }
         val now = System.currentTimeMillis()
-        val prerequisite = ensureStart(profileKey, application, now)
-        val existingIds = (dao.unresolvedOperationIds(profileKey, application.id) + listOfNotNull(prerequisite?.operationId)).distinct()
-        val draft = dao.draft(profileKey, application.id)
-        val nextDraft = WorkerDraftEntity(profileKey, application.id, draft?.progressText.orEmpty(), normalized, (draft?.revision ?: 0) + 1, now)
         val attachments = dao.draftAttachments(profileKey, application.id)
-        require(attachments.none { it.state in setOf("PREPARING", "IMPORT_FAILED") }) {
-            "Сначала восстановите или повторно выберите фото с ошибкой импорта"
+        require(attachments.none { it.state == "PREPARING" }) { "Фото ещё сохраняется. Подождите несколько секунд и отправьте снова" }
+        // Снимок, который не удалось сохранить, не держит отчёт: файла нет, экран просит снять его ещё раз.
+        val photos = attachments.filter { it.state !in setOf("REMOTE_READY", "IMPORT_FAILED") }
+        // Фото прежней версии, уже дошедшие до сервера, входят и в новую. Заявку вернули на доработку — это новый отчёт с новыми фото.
+        val sentBefore = if (application.completionReportState == "returned") emptyList() else {
+            val previous = dao.lastReportPayload(profileKey, application.id)?.let(QueuedReport::decode)?.photoIds.orEmpty()
+            val sent = attachments.filter { it.state == "REMOTE_READY" }.map { it.attachmentId }.toSet()
+            previous.filter { it in sent }
         }
-        val photoOperations = attachments.mapNotNull { attachment ->
-            if (attachment.state == "REMOTE_READY") return@mapNotNull null
-            val existing = attachment.operationId?.let { dao.operation(it) }
-            if (existing != null) {
-                require(existing.state !in setOf(STATE_BLOCKED, STATE_RECONCILE, STATE_CONFLICT, STATE_BLOCKED_AUTH)) {
-                    "Фото требует сверки; сохранённые байты и отчёт оставлены на устройстве"
-                }
-                Triple(attachment.copy(state = "QUEUED", error = null), existing, false)
-            } else {
-                val operationId = UUID.randomUUID().toString()
-                Triple(attachment.copy(state = "QUEUED", operationId = operationId, error = null), WorkerOutboxEntity(
-                    operationId = operationId, profileKey = profileKey, applicationId = application.id,
-                    kind = KIND_PHOTO, payload = "", expectedStatus = effectiveStatus(application, prerequisite),
-                    attachmentId = attachment.attachmentId, state = STATE_PENDING, createdAt = now + 1,
-                    attempts = 0, error = null,
-                ), true)
-            }
-        }
+        val content = dao.metadata(seenKey(profileKey, application.id))?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val report = NewTaskReport(
+            id = UUID.randomUUID().toString(), taskId = content?.optString("taskId").orEmpty(), text = normalized, fieldResult = fieldResult,
+            photoIds = (photos.map { it.attachmentId } + sentBefore + keepPhotoIds).distinct().take(MAX_PHOTOS_PER_REPORT),
+            seen = content?.optJSONObject("seen")?.toString().orEmpty(), performedAt = performedAt.coerceAtMost(now), composedAt = now,
+        )
+        val waiting = dao.unresolvedOperation(profileKey, application.id, KIND_COMPLETE)
+        if (waiting != null && waiting.state in setOf(STATE_PENDING, STATE_SENDING, STATE_UNKNOWN) &&
+            QueuedReport.decode(waiting.payload)?.let { QueuedReport.same(it, report) } == true) return waiting
         val completion = WorkerOutboxEntity(
             operationId = UUID.randomUUID().toString(), profileKey = profileKey, applicationId = application.id,
-            kind = KIND_COMPLETE, payload = payload, expectedStatus = effectiveStatus(application, prerequisite),
-            attachmentId = null, state = STATE_PENDING, createdAt = now + 2, attempts = 0, error = null,
+            kind = KIND_COMPLETE, payload = QueuedReport.encode(report), expectedStatus = application.status,
+            attachmentId = null, state = STATE_PENDING, createdAt = now + 1, attempts = 0, error = null,
         )
-        val finalDependencies = mutableListOf<WorkerOutboxDependencyEntity>()
-        existingIds.forEach { finalDependencies += WorkerOutboxDependencyEntity(completion.operationId, it) }
-        photoOperations.forEach { (_, photoOp, isNew) ->
-            if (isNew) existingIds.forEach { finalDependencies += WorkerOutboxDependencyEntity(photoOp.operationId, it) }
-            finalDependencies += WorkerOutboxDependencyEntity(completion.operationId, photoOp.operationId)
+        val photoOperations = photos.filter { it.attachmentId in report.photoIds }.map { attachment ->
+            attachment to WorkerOutboxEntity(
+                operationId = UUID.randomUUID().toString(), profileKey = profileKey, applicationId = application.id,
+                kind = KIND_PHOTO, payload = report.id, expectedStatus = completion.expectedStatus,
+                attachmentId = attachment.attachmentId, state = STATE_PENDING, createdAt = now + 2, attempts = 0, error = null,
+            )
         }
+        val draft = dao.draft(profileKey, application.id)
         database.withTransaction {
-            dao.saveDraft(nextDraft)
-            prerequisite?.let { dao.insertOperation(it) }
-            photoOperations.forEach { (attachment, photoOp, isNew) ->
-                dao.queueAttachment(attachment.attachmentId, attachment.state, photoOp.operationId, null)
-                if (isNew) dao.insertOperation(photoOp)
-            }
+            dao.saveDraft(WorkerDraftEntity(profileKey, application.id, draft?.progressText.orEmpty(), normalized, (draft?.revision ?: 0) + 1, now))
+            // Прежняя неотправленная версия отчёта заменяется новой вместе со своими фото.
+            waiting?.let { dao.cancelReport(profileKey, application.id, it.operationId) }
             dao.insertOperation(completion)
-            if (finalDependencies.isNotEmpty()) dao.insertDependencies(finalDependencies.distinct())
+            photoOperations.forEach { (attachment, operation) ->
+                dao.queueAttachment(attachment.attachmentId, "QUEUED", operation.operationId, null)
+                dao.insertOperation(operation)
+            }
+            if (photoOperations.isNotEmpty()) dao.insertDependencies(photoOperations.map { WorkerOutboxDependencyEntity(it.second.operationId, completion.operationId) })
         }
         return completion
     }
@@ -350,7 +361,14 @@ class WorkerOfflineRepository(
     suspend fun claim(operationId: String): Boolean = dao.claimOperation(operationId) == 1
     suspend fun operation(operationId: String): WorkerOutboxEntity? = dao.operation(operationId)
     suspend fun acknowledge(operation: WorkerOutboxEntity, application: WorkerApplication, photoId: Long? = null) =
-        dao.acknowledge(operation, application.toCache(operation.profileKey), photoId)
+        dao.acknowledge(operation, application.toCache(operation.profileKey), photoId).also { rememberSeen(operation.profileKey, application) }
+
+    /** Отчёт или его фото на сервере. Карточку обновит следующая загрузка списка: бывшему исполнителю она уже не видна. */
+    suspend fun acknowledgeReport(operation: WorkerOutboxEntity) {
+        dao.updateOperation(operation.operationId, STATE_ACKED, operation.attempts, null)
+        operation.attachmentId?.let { dao.updateAttachment(it, "REMOTE_READY", null, null) }
+        if (operation.kind == KIND_COMPLETE) dao.cancelRefusedStart(operation.profileKey, operation.applicationId)
+    }
 
     suspend fun updateState(operation: WorkerOutboxEntity, state: String, error: String?) =
         dao.updateOperation(operation.operationId, state, operation.attempts, error)
@@ -382,6 +400,8 @@ class WorkerOfflineRepository(
     companion object {
         /** Ключ в offline_metadata: версия заявки, которую видел человек при назначении (по ключу операции). */
         private const val SEEN_VERSION = "seen_version:"
+        /** Ключ в offline_metadata: что работник видел в заявке. */
+        private const val SEEN_CONTENT = "seen_content:"
         const val KIND_START = "START"
         const val KIND_PROGRESS = "PROGRESS"
         const val KIND_PHOTO = "PHOTO"
@@ -396,8 +416,12 @@ class WorkerOfflineRepository(
         const val STATE_BLOCKED_AUTH = "BLOCKED_AUTH"
         const val STATE_BLOCKED_AUTH_UNKNOWN = "BLOCKED_AUTH_UNKNOWN"
         const val CACHE_ACTIVE_TTL_MILLIS = 24 * 60 * 60 * 1000L
+        /** Предел причины возврата в договоре ядра (`TaskReturn.reason`): длиннее ядро не примет. */
+        const val MAX_RETURN_REASON = 500
         const val MAX_PHOTO_BYTES = 8 * 1024 * 1024
         const val MAX_PHOTOS_PER_APPLICATION = 8
+        /** Предел `photoIds` в договоре ядра. */
+        const val MAX_PHOTOS_PER_REPORT = 10
         val SUPPORTED_IMAGE_TYPES = setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/avif")
 
         private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }

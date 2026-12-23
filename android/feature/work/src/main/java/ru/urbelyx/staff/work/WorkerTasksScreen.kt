@@ -67,6 +67,8 @@ fun WorkerTasksScreen(
     onAcceptOffer: (WorkerOffer) -> Unit = {},
     onDeclineOffer: (WorkerOffer) -> Unit = {},
     notice: String? = null,
+    /** Свои отчёты, по которым нужно действие или идёт разбор; null — таких нет. */
+    reports: (@Composable () -> Unit)? = null,
 ) {
     val p = staffPalette
     var filter by rememberSaveable { mutableIntStateOf(WorkerFilter.ALL.ordinal) }
@@ -97,6 +99,7 @@ fun WorkerTasksScreen(
             OfferCard(offer, enabled = offerBusy == null, onAccept = { onAcceptOffer(offer) }, onDecline = { onDeclineOffer(offer) },
                 modifier = Modifier.padding(horizontal = 16.dp))
         }
+        if (reports != null) item(key = "reports") { Column(Modifier.padding(horizontal = 16.dp)) { reports() } }
         if (offers.isNotEmpty() && shown.isNotEmpty()) item(key = "mine-title") { SectionTitle("Мои заявки", Modifier.padding(horizontal = 16.dp)) }
         if (shown.isEmpty() && staleTasks.isEmpty() && offers.isEmpty() && !busy) item {
             ru.urbelyx.staff.design.ui.EmptyState(if (tasks.isEmpty()) "Назначенных заявок нет" else "По этому фильтру заявок нет",

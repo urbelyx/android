@@ -28,6 +28,8 @@ data class WorkerApplication(
     val completionReviewNote: String = "",
     /** Заявка пришла из чата жителя: у неё может быть переписка. У сохранённой на телефоне копии — всегда «нет». */
     val residentReachable: Boolean = false,
+    /** Содержание заявки, каким его видит работник (CoreTasks.seen). Пусто — копия сохранена прежней версией приложения. */
+    val seenContent: String = "",
 )
 
 data class WorkerAttachment(val id: Long, val url: String, val clientOperationId: String? = null)

@@ -95,7 +95,24 @@ internal class CoreTasks(private val http: CoreHttp) {
             fieldWork = FieldWork.fromJson(task.optJSONObject("fieldWork")),
             completionReviewNote = task.coreText("returnReason").orEmpty(),
             residentReachable = fromChat(task),
+            seenContent = seen(task),
         )
+
+        /**
+         * Что человек видит в заявке: уходит с отчётом, чтобы ядро само заметило изменения (TaskSeen договора).
+         * `taskId` — для отправки: бывшему исполнителю ядро заявку по номеру уже не покажет.
+         */
+        fun seen(task: JSONObject): String {
+            val address = task.optJSONObject("address")
+            val content = JSONObject()
+                .put("title", task.optString("title"))
+                .put("workTypeId", task.coreText("workTypeId") ?: JSONObject.NULL)
+                .put("workTypeTitle", task.coreText("workTypeTitle") ?: JSONObject.NULL)
+                .put("address", JSONObject().put("text", address?.coreText("text").orEmpty())
+                    .put("premise", address?.coreText("premise") ?: JSONObject.NULL).put("entrance", address?.coreText("entrance") ?: JSONObject.NULL))
+                .put("description", task.coreText("description") ?: JSONObject.NULL)
+            return JSONObject().put("taskId", task.getString("id")).put("seen", content).toString()
+        }
 
         fun toForeman(task: JSONObject): ForemanApplication = ForemanApplication(
             id = task.optLong("number"),
