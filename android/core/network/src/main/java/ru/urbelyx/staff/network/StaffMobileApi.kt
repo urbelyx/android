@@ -79,6 +79,8 @@ data class ForemanApplication(
     val closureType: String? = null,
     /** У заявки есть чат жителя, куда можно ответить (сам адрес чата сервер не отдаёт). */
     val residentReachable: Boolean = false,
+    /** Ядро само подбирает исполнителя: `queued`, `offering` (предложена), `waiting_shift` (ждёт смены). Пусто — назначает человек. */
+    val dispatch: String = "",
 )
 data class StaffDebtMark(val debtor: Boolean, val powerOff: Boolean, val text: String)
 data class StaffHistoryEvent(val eventType: String, val label: String, val createdAt: String, val staffName: String?, val note: String? = null)
@@ -281,9 +283,11 @@ class StaffMobileApi(
 
     /** Проверка отчёта: accept — подтвердить выполнение, иначе вернуть на доработку с причиной. */
     fun reviewCompletion(token: String, applicationId: Long, reportId: Long, decision: String, note: String, operationId: String): ForemanApplication {
+        // Работник должен знать, что исправить: придуманную за проверяющего причину не отправляем.
+        if (decision != "accept" && note.isBlank()) throw WorkerApiException(400, "Укажите, что нужно исправить.", "reason_required")
         ensureReportStillPending(token, applicationId, reportId)
         val task = if (decision == "accept") tasks.act(token, applicationId, "confirm", JSONObject(), operationId)
-            else tasks.act(token, applicationId, "return", JSONObject().put("reason", note.ifBlank { "Нужно доделать" }), operationId)
+            else tasks.act(token, applicationId, "return", JSONObject().put("reason", note.trim()), operationId)
         return CoreTasks.toForeman(task)
     }
 

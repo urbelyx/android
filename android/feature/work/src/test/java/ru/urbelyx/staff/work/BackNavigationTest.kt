@@ -10,8 +10,8 @@ class BackNavigationTest {
     private fun step(
         signedIn: Boolean = true, syncSheetOpen: Boolean = false, menuOpen: Boolean = false, showReadiness: Boolean = false,
         area: StaffArea = StaffArea.WORK, staffApplicationOpen: Boolean = false, workersOpen: Boolean = false,
-        workerCardOpen: Boolean = false, workerTaskOpen: Boolean = false, sectionOpen: Boolean = false, sectionCardOpen: Boolean = false,
-    ) = backStep(signedIn, syncSheetOpen, menuOpen, showReadiness, area, staffApplicationOpen, workersOpen, workerCardOpen, workerTaskOpen, sectionOpen, sectionCardOpen)
+        workerCardOpen: Boolean = false, workerTaskOpen: Boolean = false, sectionOpen: Boolean = false, sectionCardOpen: Boolean = false, reportOpen: Boolean = false,
+    ) = backStep(signedIn, syncSheetOpen, menuOpen, showReadiness, area, staffApplicationOpen, workersOpen, workerCardOpen, workerTaskOpen, sectionOpen, sectionCardOpen, reportOpen)
 
     @Test fun mainListAndLoginLeaveTheApp() {
         assertNull(step())
@@ -25,6 +25,8 @@ class BackNavigationTest {
         assertEquals(BackStep.CLOSE_SYNC_SHEET, step(syncSheetOpen = true, workerTaskOpen = true, menuOpen = true))
         assertEquals(BackStep.CLOSE_MENU, step(menuOpen = true, workerTaskOpen = true))
     }
+
+    @Test fun reportClosesBeforeTheCardUnderIt() = assertEquals(BackStep.CLOSE_REPORT, step(reportOpen = true, workerTaskOpen = true, staffApplicationOpen = true))
 
     @Test fun staffScreensStepBackOneLevel() {
         assertEquals(BackStep.CLOSE_STAFF_APPLICATION, step(staffApplicationOpen = true, workersOpen = true))

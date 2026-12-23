@@ -167,7 +167,7 @@ fun AdsReviewScreen(
     if (showReturn) AlertDialog(
         onDismissRequest = { showReturn = false }, containerColor = p.surface, shape = RoundedCornerShape(24.dp),
         title = { Text(stringResource(R.string.staff_return_report_title), color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold) },
-        text = { OutlinedTextField(value = returnReason, onValueChange = { returnReason = it.take(2000) }, label = { Text(stringResource(R.string.staff_return_reason_label)) }, supportingText = { Text(stringResource(R.string.staff_return_reason_min)) }, modifier = Modifier.fillMaxWidth().testTag("ads_return_reason"),
+        text = { OutlinedTextField(value = returnReason, onValueChange = { returnReason = it.take(ru.urbelyx.staff.offline.WorkerOfflineRepository.MAX_RETURN_REASON) }, label = { Text(stringResource(R.string.staff_return_reason_label)) }, supportingText = { Text(stringResource(R.string.staff_return_reason_min)) }, modifier = Modifier.fillMaxWidth().testTag("ads_return_reason"),
             shape = ru.urbelyx.staff.design.ui.StaffFieldShape, colors = ru.urbelyx.staff.design.ui.staffFieldColors(), minLines = 2) },
         confirmButton = { TextButton(onClick = { val report = selectedForDecision ?: return@TextButton; showReturn = false; onReturn(report, returnReason) }, enabled = returnReason.trim().length >= 3 && !loading, modifier = Modifier.testTag("ads_confirm_return")) { Text(stringResource(R.string.staff_return_for_revision)) } },
         dismissButton = { TextButton(onClick = { showReturn = false }) { Text(stringResource(R.string.staff_cancel), color = p.ink) } },
