@@ -196,7 +196,7 @@ abstract class OfflineDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun saveApplications(applications: List<WorkerApplicationCacheEntity>)
 
-    @Query("UPDATE worker_application_cache SET assignmentState = 'STALE' WHERE profileKey = :profileKey")
+    @Query("UPDATE worker_application_cache SET assignmentState = 'STALE' WHERE profileKey = :profileKey AND assignmentState != 'REVOKED'")
     abstract suspend fun markApplicationsStale(profileKey: String)
 
     @Transaction
@@ -447,6 +447,13 @@ abstract class OfflineDao {
     /** Отчёт уже на сервере: отклонённое «начать работу» по этой заявке больше ничего не значит. */
     @Query("UPDATE worker_outbox SET state = 'CANCELLED', error = NULL WHERE profileKey = :profileKey AND applicationId = :applicationId AND kind = 'START' AND state IN ('CONFLICT', 'RECONCILE_REQUIRED', 'BLOCKED')")
     abstract suspend fun cancelRefusedStart(profileKey: String, applicationId: Long)
+
+    /** Отчёты, которые в прежнем виде больше не уйдут: приняты, отменены или отклонены сервером. */
+    @Query("SELECT * FROM worker_outbox WHERE profileKey = :profileKey AND kind = 'COMPLETE' AND state IN ('ACKED', 'CANCELLED', 'CONFLICT')")
+    abstract suspend fun finishedReports(profileKey: String): List<WorkerOutboxEntity>
+
+    @Query("UPDATE worker_outbox SET payload = :payload WHERE operationId = :operationId")
+    abstract suspend fun updatePayload(operationId: String, payload: String)
 
     @Query("SELECT payload FROM worker_outbox WHERE profileKey = :profileKey AND applicationId = :applicationId AND kind = 'COMPLETE' ORDER BY createdAt DESC LIMIT 1")
     abstract suspend fun lastReportPayload(profileKey: String, applicationId: Long): String?

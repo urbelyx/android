@@ -163,13 +163,36 @@ class WorkerOfflineRepository(
     suspend fun latestProfileForServer(baseUrl: String): WorkerProfileEntity? = dao.latestProfileForServer(baseUrl.trim().trimEnd('/'))
 
     suspend fun saveApplications(profileKey: String, applications: List<WorkerApplication>) {
-        dao.reconcileApplications(profileKey, applications.map { it.toCache(profileKey) })
-        applications.forEach { rememberSeen(profileKey, it) }
+        database.withTransaction {
+            dao.reconcileApplications(profileKey, applications.map { it.toCache(profileKey) })
+            applications.forEach { rememberSeen(profileKey, it) }
+            forgetResidents(profileKey)
+        }
     }
 
-    suspend fun saveApplication(profileKey: String, application: WorkerApplication) {
-        dao.saveApplication(application.toCache(profileKey))
+    suspend fun saveApplication(profileKey: String, application: WorkerApplication, assignmentState: String = "ACTIVE") {
+        dao.saveApplication(application.toCache(profileKey).copy(assignmentState = assignmentState))
         rememberSeen(profileKey, application)
+    }
+
+    /**
+     * Убрать данные жителя из всех заявок, которых у работника больше нет (передали, закрыли, отменили), и из отчётов,
+     * которые уже на сервере. Неотправленный отчёт не трогаем: он обязан уйти тем же содержимым, что и в первый раз.
+     * Проходит по всем строкам, а не только по новым: чистит и то, что сохранила прежняя версия приложения.
+     */
+    private suspend fun forgetResidents(profileKey: String) {
+        for (row in dao.cachedApplications(profileKey)) {
+            if (row.assignmentState == "ACTIVE") continue
+            val key = seenKey(profileKey, row.applicationId)
+            val seen = dao.metadata(key)
+            val stripped = ResidentPrivacy.strip(row, seen)
+            if (stripped != row) dao.saveApplication(stripped)
+            if (seen != null) ResidentPrivacy.stripSeen(seen).let { if (it != seen) dao.saveMetadata(OfflineMetadataEntity(key, it)) }
+        }
+        for (report in dao.finishedReports(profileKey)) {
+            val payload = ResidentPrivacy.stripReport(report.payload)
+            if (payload != report.payload) dao.updatePayload(report.operationId, payload)
+        }
     }
 
     /** Содержание заявки, показанное работнику: с ним уйдёт отчёт, чтобы ядро заметило, что изменилось без сети. */
@@ -254,8 +277,10 @@ class WorkerOfflineRepository(
         }
     }
 
-    suspend fun markApplicationRevoked(profileKey: String, applicationId: Long) =
+    suspend fun markApplicationRevoked(profileKey: String, applicationId: Long) = database.withTransaction {
         dao.markApplicationRevokedAndReconcile(profileKey, applicationId)
+        forgetResidents(profileKey)
+    }
 
     suspend fun enqueueProgress(profileKey: String, application: WorkerApplication, report: String): WorkerOutboxEntity {
         val normalized = report.trim().take(2000)
@@ -367,7 +392,10 @@ class WorkerOfflineRepository(
     suspend fun acknowledgeReport(operation: WorkerOutboxEntity) {
         dao.updateOperation(operation.operationId, STATE_ACKED, operation.attempts, null)
         operation.attachmentId?.let { dao.updateAttachment(it, "REMOTE_READY", null, null) }
-        if (operation.kind == KIND_COMPLETE) dao.cancelRefusedStart(operation.profileKey, operation.applicationId)
+        if (operation.kind == KIND_COMPLETE) {
+            dao.updatePayload(operation.operationId, ResidentPrivacy.stripReport(operation.payload))
+            dao.cancelRefusedStart(operation.profileKey, operation.applicationId)
+        }
     }
 
     suspend fun updateState(operation: WorkerOutboxEntity, state: String, error: String?) =

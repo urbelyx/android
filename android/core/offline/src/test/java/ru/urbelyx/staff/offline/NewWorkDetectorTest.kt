@@ -28,6 +28,12 @@ class NewWorkDetectorTest {
         assertEquals(listOf("review:5"), NewWorkDetector.detect(gone.seen, listOf(item("review:5"))).toNotify.map { it.key })
     }
 
+    @Test fun onlyWorkersOwnTasksThatLeftAreClearedFromShade() {
+        val before = setOf("assigned:1", "assigned:2", "returned:3", "review:5")
+        assertEquals(setOf("assigned:2", "returned:3"), NewWorkDetector.gone(before, setOf("assigned:1")))
+        assertEquals(emptySet<String>(), NewWorkDetector.gone(null, setOf("assigned:1")))
+    }
+
     @Test fun duplicatesRingOnce() {
         assertEquals(1, NewWorkDetector.detect(emptySet(), listOf(item("unassigned:7"), item("unassigned:7"))).toNotify.size)
     }
@@ -73,8 +79,8 @@ class NewWorkDetectorTest {
         assigneeUserId = assignee, assigneeName = if (assignee == null) "" else "QA Исполнитель", completionReportState = "")
 
     @Test fun anOfferRingsUnlessItsTimeIsOverAndTheChiefIsNotCalledWhileCoreLooksForAWorker() {
-        val offer = ru.urbelyx.staff.network.WorkerOffer("t", 5, "Течь", "ул. Тестовая, 1", "", expired = false)
-        val item = WorkItems.offers(listOf(offer, offer.copy(number = 6, expired = true))).single()
+        val offer = ru.urbelyx.staff.network.WorkerOffer("o", "t", 5, "Течь", "ул. Тестовая, 1", "", expired = false)
+        val item = WorkItems.offers(listOf(offer, offer.copy(number = 6, expired = true), offer.copy(id = "", number = 7, version = 1))).single()
         assertEquals("offer:5", item.key)
         assertEquals("Предложена заявка", item.lockText)
         assertTrue("ул." !in item.title + item.text)

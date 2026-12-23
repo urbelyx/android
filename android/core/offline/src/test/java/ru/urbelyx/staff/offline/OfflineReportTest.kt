@@ -129,6 +129,87 @@ class OfflineReportTest {
         assertTrue(core.reports.single().seen.contains("Учебная"))
     }
 
+    private val secretSeen = """{"taskId":"11111111-1111-4111-8111-111111111111","seen":{"title":"Течь у Петровой","workTypeTitle":"Течь","address":{"text":"ул. Учебная, 1","premise":"77","entrance":"3"},"description":"Петрова просит срочно"}}"""
+    private val secret = app.copy(
+        topic = "Течь у Петровой", address = "ул. Учебная, 1, подъезд 3, кв. 77", description = "Петрова просит срочно",
+        completionReviewNote = "Петрова не согласна", completionResult = "Сделано у Петровой", seenContent = secretSeen,
+    )
+
+    /** Всё, что лежит в базе телефона по заявкам: карточки, запомненное содержание, очередь отчётов. */
+    private suspend fun stored() = listOf(
+        database.dao().allApplications(), database.dao().metadata("seen_content:$profile:${app.id}"), database.dao().allOperations().map { it.payload },
+    ).toString()
+
+    private suspend fun assertNoResidentData() = stored().let { text ->
+        listOf("Петров", "кв. 77", "premise", "подъезд").forEach { assertTrue("осталось «$it»: $text", it !in text) }
+    }
+
+    @Test fun reassignedTaskKeepsReportButLosesResidentData() = runBlocking {
+        repository.saveApplication(profile, secret)
+        photo(1)
+        repository.enqueueCompletion(profile, secret, "Заменил кран")
+        repository.markApplicationRevoked(profile, app.id)
+        val row = repository.cachedApplicationEntry(profile, app.id)!!
+        assertEquals(listOf("REVOKED", "Течь", "ул. Учебная, 1", ""), listOf(row.assignmentState, row.topic, row.address, row.description))
+        assertEquals("Заменил кран", repository.draft(profile, app.id)?.completionText)
+        // Отчёт составлен до передачи: уходит ровно тем, чем был, со снимком, а после ответа сервера копии нет и в очереди.
+        val core = FakeCore(app).apply { taskGone = true }
+        assertEquals(PassResult.COMPLETE, run(core))
+        assertEquals("Петрова просит срочно", org.json.JSONObject(core.reports.single().seen).getString("description"))
+        assertEquals(2, core.log.size)
+        assertNoResidentData()
+    }
+
+    @Test fun reportWrittenAfterReassignmentStillFindsItsTask() = runBlocking {
+        repository.saveApplication(profile, secret)
+        repository.saveApplications(profile, emptyList())
+        assertNoResidentData()
+        val core = FakeCore(app).apply { taskGone = true }
+        repository.enqueueCompletion(profile, repository.cachedApplication(profile, app.id)!!, "Заменил кран")
+        run(core)
+        assertEquals("11111111-1111-4111-8111-111111111111", core.reports.single().taskId)
+        assertEquals("", core.reports.single().seen)
+    }
+
+    @Test fun taskThatCameBackIsShownInFullAgain() = runBlocking {
+        repository.saveApplication(profile, secret)
+        repository.markApplicationRevoked(profile, app.id)
+        repository.saveApplications(profile, emptyList())
+        assertEquals("REVOKED", repository.cachedApplicationEntry(profile, app.id)?.assignmentState)
+        repository.saveApplications(profile, listOf(secret))
+        val row = repository.cachedApplicationEntry(profile, app.id)!!
+        assertEquals(listOf("ACTIVE", secret.address), listOf(row.assignmentState, row.address))
+        assertEquals(secretSeen, database.dao().metadata("seen_content:$profile:${app.id}"))
+    }
+
+    @Test fun dataLeftByPreviousAppVersionIsRemovedOnNextRefresh() = runBlocking {
+        database.dao().saveApplication(secret.toCache(profile).copy(assignmentState = "STALE"))
+        database.dao().deleteMetadata("seen_content:$profile:${app.id}")
+        repository.saveApplications(profile, emptyList())
+        assertNoResidentData()
+        assertEquals("Заявка", repository.cachedApplicationEntry(profile, app.id)?.topic)
+    }
+
+    @Test fun electricianKeepsResultFormWithoutDebtorData() = runBlocking {
+        val work = ru.urbelyx.staff.network.FieldWork("cutoff", "Отключить", "Петрова", 9_876.0, 5, null, null, null, null, false, true, true,
+            ru.urbelyx.staff.network.FieldWork.DEFAULT_OUTCOMES, null)
+        repository.saveApplication(profile, secret.copy(fieldWork = work))
+        repository.markApplicationRevoked(profile, app.id)
+        assertNoResidentData()
+        val left = repository.cachedApplication(profile, app.id)!!.fieldWork!!
+        assertNull(left.debt)
+        assertTrue(left.requiresSealNumber)
+    }
+
+    @Test fun onlyStreetAndHouseRemain() {
+        mapOf(
+            "ул. Учебная, 1, подъезд 3, кв. 77" to "ул. Учебная, 1", "ул. Учебная, 12а кв 5" to "ул. Учебная, 12а",
+            "ул. Учебная 12, 2 подъезд, 3 этаж" to "ул. Учебная 12", "ул. Учебная, 5-12" to "ул. Учебная, 5",
+            "ул. Учебная, 5, домофон 12, тел. +7 900" to "ул. Учебная, 5", "п. Учебный, ул. Подгорная, 7/1" to "п. Учебный, ул. Подгорная, 7/1",
+            "" to "",
+        ).forEach { (full, short) -> assertEquals(short, ResidentPrivacy.streetAndHouse(full)) }
+    }
+
     @Test fun reportOfPreviousAppVersionIsStillReadAsText() {
         assertNull(QueuedReport.decode("Заменил кран."))
         assertNull(QueuedReport.decode("{не разобрать"))

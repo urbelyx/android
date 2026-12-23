@@ -63,45 +63,47 @@ class WorkerOffersState {
     suspend fun refresh(api: WorkerApi, token: String) {
         val fresh = withContext(Dispatchers.IO) { runCatching { api.offers(token) }.getOrNull() } ?: return
         items = fresh
-        if (fresh.none { it.taskId == declining?.taskId }) declining = null
+        // Заявку изменили: предложение уже другое, причину отказа от прежнего не отправляем.
+        if (fresh.none { it.key == declining?.key }) declining = null
     }
 
     suspend fun accept(api: WorkerApi, token: String, offer: WorkerOffer): WorkerApplication = answering(offer) {
-        withContext(Dispatchers.IO) { api.acceptOffer(token, offer.taskId, newOperationId()) }.also { drop(offer) }
+        withContext(Dispatchers.IO) { api.acceptOffer(token, offer, newOperationId()) }.also { drop(offer) }
     }
 
     suspend fun decline(api: WorkerApi, token: String, offer: WorkerOffer, reason: OfferDeclineReason) = answering(offer) {
-        items = withContext(Dispatchers.IO) { api.declineOffer(token, offer.taskId, reason, newOperationId()) }
+        items = withContext(Dispatchers.IO) { api.declineOffer(token, offer, reason, newOperationId()) }
     }
 
     private fun drop(offer: WorkerOffer) { items = items.filterNot { it.taskId == offer.taskId } }
 
     private suspend fun <T> answering(offer: WorkerOffer, send: suspend () -> T): T {
-        busy = offer.taskId
+        busy = offer.key
         declining = null
         try { return send() } finally { busy = null }
     }
 }
 
 @Composable
-internal fun OffersHeader(modifier: Modifier = Modifier) = Column(modifier) {
-    SectionTitle(stringResource(R.string.staff_offers_title))
-    Text(stringResource(R.string.staff_offers_hint), color = staffPalette.muted, fontSize = 14.sp, lineHeight = 20.sp)
+internal fun OffersHeader(modifier: Modifier = Modifier, free: Boolean = false) = Column(modifier) {
+    SectionTitle(stringResource(if (free) R.string.staff_free_title else R.string.staff_offers_title))
+    Text(stringResource(if (free) R.string.staff_free_hint else R.string.staff_offers_hint), color = staffPalette.muted, fontSize = 14.sp, lineHeight = 20.sp)
 }
 
-/** Та же карточка заявки, что в списке, с двумя ответами. При крупном шрифте кнопки встают друг под другом. */
+/** Та же карточка заявки, что в списке, с двумя ответами; у свободной ответ один — взять. При крупном шрифте кнопки встают друг под другом. */
 @Composable
 internal fun OfferCard(offer: WorkerOffer, enabled: Boolean, onAccept: () -> Unit, onDecline: () -> Unit, modifier: Modifier = Modifier) {
     val overdue = StaffLanguage.isOverdue(offer.dueAt)
     RequestCard(
         Req(number = "№${offer.number}", topic = offer.topic, address = offer.address.ifBlank { "Адрес уточняется" },
-            due = StaffLanguage.deadline(offer.dueAt), status = stringResource(R.string.staff_offer_status), tone = Tone.NEW,
-            overdue = overdue, dueSoon = !overdue && StaffLanguage.isDueToday(offer.dueAt)),
+            due = StaffLanguage.deadline(offer.dueAt), status = stringResource(if (offer.free) R.string.staff_free_status else R.string.staff_offer_status), tone = Tone.NEW,
+            overdue = overdue, dueSoon = !overdue && StaffLanguage.isDueToday(offer.dueAt), urgent = offer.urgent, work = offer.work),
         modifier = modifier.fillMaxWidth().testTag("offer_${offer.number}"),
         action = {
-            val accept = @Composable { m: Modifier -> PrimaryButton(stringResource(R.string.staff_offer_accept), onAccept, m.testTag("offer_accept_${offer.number}"), enabled) }
+            val accept = @Composable { m: Modifier -> PrimaryButton(stringResource(if (offer.free) R.string.staff_free_take else R.string.staff_offer_accept), onAccept, m.testTag("offer_accept_${offer.number}"), enabled) }
             val decline = @Composable { m: Modifier -> SecondaryButton(stringResource(R.string.staff_offer_decline), onDecline, m.testTag("offer_decline_${offer.number}"), enabled) }
-            if (LocalDensity.current.fontScale > 1.1f) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { accept(Modifier); decline(Modifier) }
+            if (offer.free) accept(Modifier)
+            else if (LocalDensity.current.fontScale > 1.1f) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { accept(Modifier); decline(Modifier) }
             else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { decline(Modifier.weight(1f)); accept(Modifier.weight(1f)) }
         },
     )

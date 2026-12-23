@@ -58,8 +58,10 @@ class WorkerOffersTest {
         savedZone?.let(TimeZone::setDefault)
     }
 
-    private val leak = WorkerOffer("t-41", 1401, "Течь из стояка", "ул. Учебная, 5", "2026-12-23T18:00:00+05:00", expired = false)
-    private val drain = WorkerOffer("t-42", 1402, "Засор канализации", "", "2026-12-25T12:00:00+05:00", expired = false)
+    private val leak = WorkerOffer("o-41", "t-41", 1401, "Течь: протекает стояк", "ул. Учебная, 5", "2026-12-23T18:00:00+05:00", work = "Сантехник · сложность: обычная")
+    private val drain = WorkerOffer("o-42", "t-42", 1402, "Засор канализации", "", "2026-12-25T12:00:00+05:00", work = "Сантехник · сложность: сложная")
+    private val free = WorkerOffer("", "t-43", 1403, "Не работает освещение в подъезде", "ул. Учебная, 7", "2026-12-24T12:00:00+05:00",
+        work = "Электрик · сложность: простая", urgent = true, version = 3)
     private val mine = WorkerApplication(id = 1390, publicNumber = "№1390", topic = "Замена крана", priority = "normal", status = "in_progress", address = "ул. Учебная, 9, кв. 4",
         description = "", dueAt = "2026-12-24T12:00:00+05:00", departmentName = "ЖЭУ №1", departmentPhone = "", completionReportState = "", completionResult = "", createdAt = "", updatedAt = "")
 
@@ -75,6 +77,25 @@ class WorkerOffersTest {
         TopBar("Мои заявки", "Иванов И. · ЖЭУ №1", onMenu = {}) { NetworkChip(offline = false, pending = 0) }
         WorkerTasksScreen(tasks = listOf(mine), staleTasks = emptyList(), unsentApplicationIds = emptySet(), busy = false, error = null, onSelect = {},
             offers = listOf(leak, drain), offerBusy = busy, onAcceptOffer = onAccept, onDeclineOffer = onDecline)
+    }
+
+    @Composable private fun Free(tasks: List<WorkerApplication> = listOf(mine), onAccept: (WorkerOffer) -> Unit = {}) =
+        WorkerTasksScreen(tasks = tasks, staleTasks = emptyList(), unsentApplicationIds = emptySet(), busy = false, error = null, onSelect = {},
+            offers = listOf(free), onAcceptOffer = onAccept)
+
+    @Test fun freeLight() { show { Free() }; shot("free") }
+    @Test fun freeDark() { show(dark = true) { Free() }; shot("free_dark") }
+    @Test fun freeHugeFont() { show(fontScale = 2f) { Free(tasks = emptyList()) }; shot("free_font200") }
+
+    @Test fun aFreeRequestHasOneAnswerAndIsNotCalledAnOffer() {
+        val taken = mutableListOf<Int?>()
+        show { Free(onAccept = { taken += it.version }) }
+        compose.onNodeWithTag("offer_accept_1403").performScrollTo().performClick()
+        assertEquals(listOf<Int?>(3), taken)
+        compose.onNodeWithTag("offer_decline_1403").assertDoesNotExist()
+        compose.onNodeWithText("Вам предложены").assertDoesNotExist()
+        compose.onNodeWithTag("worker_filter_urgent").performClick()
+        compose.onNodeWithTag("offer_accept_1403").assertDoesNotExist()
     }
 
     @Test fun homeLight() { show { Home() }; shot("home") }
@@ -99,7 +120,7 @@ class WorkerOffersTest {
     }
 
     @Test fun whileAnAnswerIsSentNothingCanBePressedTwice() {
-        show { Home(busy = "t-41") }
+        show { Home(busy = "o-41") }
         compose.onNodeWithTag("offer_accept_1401").assertIsNotEnabled()
         compose.onNodeWithTag("offer_decline_1401").assertIsNotEnabled()
     }

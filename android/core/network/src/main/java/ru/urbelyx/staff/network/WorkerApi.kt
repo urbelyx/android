@@ -82,16 +82,16 @@ class WorkerApi(
         return tasks.list(token, query).map(CoreTasks::toWorker)
     }
 
-    /** Заявки, которые мне предложили и на которые я ещё не ответил. */
+    /** Заявки, которые мне предложили и на которые я ещё не ответил, и свободные, которые я могу взять сам. */
     fun offers(token: String): List<WorkerOffer> = offers.list(token)
 
     /** Принять: кто первым — за тем заявка. Уже взял другой — 409 с понятным текстом ядра. */
-    fun acceptOffer(token: String, taskId: String, operationId: String): WorkerApplication =
-        CoreTasks.toWorker(offers.accept(token, taskId, operationId))
+    fun acceptOffer(token: String, offer: WorkerOffer, operationId: String): WorkerApplication =
+        CoreTasks.toWorker(offers.accept(token, offer, operationId))
 
     /** Отказаться; ответ — предложения, которые остались. */
-    fun declineOffer(token: String, taskId: String, reason: OfferDeclineReason, operationId: String): List<WorkerOffer> =
-        offers.decline(token, taskId, reason, operationId)
+    fun declineOffer(token: String, offer: WorkerOffer, reason: OfferDeclineReason, operationId: String): List<WorkerOffer> =
+        offers.decline(token, offer, reason, operationId)
 
     fun application(token: String, id: Long): ApplicationDetails {
         val task = tasks.get(token, id)
