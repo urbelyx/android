@@ -94,20 +94,28 @@ fun WorkerTasksScreen(
         if (error != null) item { Column(Modifier.padding(horizontal = 16.dp)) { ErrorMessage(error) } }
         if (notice != null) item(key = "notice") { Column(Modifier.padding(horizontal = 16.dp)) { SuccessMessage(notice) } }
         // Предложения — над заявками при любом фильтре: на них ждут ответа.
-        if (offers.isNotEmpty()) item(key = "offers-title") { OffersHeader(Modifier.padding(horizontal = 16.dp)) }
-        items(offers, key = { "offer-${it.taskId}" }) { offer ->
+        val (free, offered) = offers.partition { it.free }
+        if (offered.isNotEmpty()) item(key = "offers-title") { OffersHeader(Modifier.padding(horizontal = 16.dp)) }
+        items(offered, key = { "offer-${it.key}" }) { offer ->
             OfferCard(offer, enabled = offerBusy == null, onAccept = { onAcceptOffer(offer) }, onDecline = { onDeclineOffer(offer) },
                 modifier = Modifier.padding(horizontal = 16.dp))
         }
         if (reports != null) item(key = "reports") { Column(Modifier.padding(horizontal = 16.dp)) { reports() } }
-        if (offers.isNotEmpty() && shown.isNotEmpty()) item(key = "mine-title") { SectionTitle("Мои заявки", Modifier.padding(horizontal = 16.dp)) }
-        if (shown.isEmpty() && staleTasks.isEmpty() && offers.isEmpty() && !busy) item {
+        if (offered.isNotEmpty() && shown.isNotEmpty()) item(key = "mine-title") { SectionTitle("Мои заявки", Modifier.padding(horizontal = 16.dp)) }
+        if (shown.isEmpty() && staleTasks.isEmpty() && (offers.isEmpty() || filter != WorkerFilter.ALL.ordinal && offered.isEmpty()) && !busy) item {
             ru.urbelyx.staff.design.ui.EmptyState(if (tasks.isEmpty()) "Назначенных заявок нет" else "По этому фильтру заявок нет",
                 if (tasks.isEmpty()) "Новые заявки появятся здесь, как только мастер их назначит." else "Выберите «Все», чтобы увидеть остальные.",
                 Modifier.padding(horizontal = 16.dp))
         }
         items(shown, key = { "active-${it.id}" }) { task ->
             WorkerTaskCard(task, unsent = task.id in unsentApplicationIds, stale = false, onClick = { onSelect(task) })
+        }
+        // Свободные — после своих: сначала то, что уже поручено. Отборы относятся к своим заявкам.
+        if (free.isNotEmpty() && filter == WorkerFilter.ALL.ordinal) {
+            item(key = "free-title") { OffersHeader(Modifier.padding(horizontal = 16.dp), free = true) }
+            items(free, key = { it.key }) { offer ->
+                OfferCard(offer, enabled = offerBusy == null, onAccept = { onAcceptOffer(offer) }, onDecline = {}, modifier = Modifier.padding(horizontal = 16.dp))
+            }
         }
         if (staleTasks.isNotEmpty()) {
             item { Column(Modifier.padding(horizontal = 16.dp)) { ru.urbelyx.staff.design.StaffMessage("Сохранены на телефоне, ещё не сверены с сервером", ru.urbelyx.staff.design.StatusTone.WARNING) } }

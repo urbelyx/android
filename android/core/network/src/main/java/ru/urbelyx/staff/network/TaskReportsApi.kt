@@ -43,6 +43,8 @@ data class TaskReport(
     val decidedByName: String,
     val decisionNote: String,
     val allowed: Set<String>,
+    /** Когда автора отключили до решения по отчёту (договор 0.43.0); пусто — работает или ядро старее. */
+    val authorOffAt: String = "",
 ) {
     val waiting: Boolean get() = state in setOf("uploading", "awaiting_worker", "awaiting_review")
 
@@ -76,6 +78,7 @@ data class TaskReport(
             decidedByName = json.coreText("decidedByName").orEmpty(),
             decisionNote = json.coreText("decisionNote").orEmpty(),
             allowed = json.optJSONArray("allowed")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty(),
+            authorOffAt = json.coreText("authorOffAt").orEmpty(),
         )
     }
 }

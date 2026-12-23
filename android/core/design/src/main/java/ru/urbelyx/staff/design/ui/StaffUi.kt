@@ -70,6 +70,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.PersonOff
 import androidx.compose.material.icons.outlined.HourglassBottom
 import androidx.compose.material.icons.outlined.Sync
@@ -424,6 +425,10 @@ data class Req(
     val overdue: Boolean = false, val assignee: String? = null, val urgent: Boolean = false, val unsent: Boolean = false,
     /** Срок истекает сегодня: оранжевая полоса и срок, блок поднимается вверх списка. */
     val dueSoon: Boolean = false,
+    /** Чья это работа и насколько сложная — у заявки, которую ещё не приняли. */
+    val work: String = "",
+    /** Карточку не открыть, прочитать название больше негде: оно показывается целиком. */
+    val wholeTopic: Boolean = false,
 )
 
 private val ICON_SLOT = 22.dp
@@ -441,11 +446,20 @@ fun RequestCard(r: Req, modifier: Modifier = Modifier, assigneeTag: String? = nu
     Row(modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(14.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(14.dp))) {
         Box(Modifier.width(4.dp).fillMaxHeight().background(stripe))
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)) {
+            // Крупный шрифт: рядом с меткой названию не хватает ширины, метка встаёт над ним.
+            val statusAbove = r.wholeTopic && largeFont
+            if (statusAbove) {
+                CardStatus(r.status, r.tone, r.overdue)
+                Spacer(Modifier.height(6.dp))
+            }
             Row(verticalAlignment = Alignment.Top) {
-                Text(r.topic, Modifier.weight(1f), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.width(10.dp))
-                // Высота — как у первой строки названия: растёт со шрифтом, поэтому метка не обрезается.
-                Box(Modifier.height(with(LocalDensity.current) { 22.sp.toDp() }), contentAlignment = Alignment.Center) { CardStatus(r.status, r.tone, r.overdue) }
+                Text(r.topic, Modifier.weight(1f), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp,
+                    maxLines = if (r.wholeTopic) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                if (!statusAbove) {
+                    Spacer(Modifier.width(10.dp))
+                    // Высота — как у первой строки названия: растёт со шрифтом, поэтому метка не обрезается.
+                    Box(Modifier.height(with(LocalDensity.current) { 22.sp.toDp() }), contentAlignment = Alignment.Center) { CardStatus(r.status, r.tone, r.overdue) }
+                }
             }
             if (r.urgent || r.unsent) {
                 Spacer(Modifier.height(6.dp))
@@ -457,6 +471,10 @@ fun RequestCard(r: Req, modifier: Modifier = Modifier, assigneeTag: String? = nu
             Spacer(Modifier.height(8.dp))
             CardLine(Icons.Outlined.Place, r.address, p.ink.copy(alpha = .85f))
             Spacer(Modifier.height(4.dp))
+            if (r.work.isNotBlank()) {
+                CardLine(Icons.Outlined.Build, r.work, p.muted)
+                Spacer(Modifier.height(4.dp))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(ICON_SLOT), contentAlignment = Alignment.CenterStart) {
                     Icon(if (r.overdue || r.dueSoon) Icons.Outlined.HourglassBottom else Icons.Outlined.Schedule, null, Modifier.size(16.dp), tint = dueColor)

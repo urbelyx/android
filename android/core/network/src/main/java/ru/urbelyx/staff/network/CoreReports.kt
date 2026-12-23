@@ -33,6 +33,7 @@ internal object CoreReports {
         "report_taken" -> "Отчёт взяли на разбор"
         "report_accepted" -> "Отчёт принят"
         "report_rejected" -> "Отчёт не принят"
+        "report_recheck" -> "Назначена повторная проверка"
         "report_replaced" -> "Отчёт заменён исправленным"
         else -> if (action.startsWith("report_")) "Отчёт с телефона" else "Изменена"
     }

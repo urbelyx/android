@@ -104,6 +104,36 @@ class ReportScreenTest {
         assertFalse(ReportTexts.needsCurrentWorkChoice(review.copy(holdReason = "cancelled")))
     }
 
+    private val off = review.copy(holdReason = "author_off", authorOffAt = "2026-11-19T06:00:00Z", photosExpected = 2, currentWorkStarted = false)
+
+    @Test fun chiefSeesThatTheAuthorIsDisabledAndPhotosAreMissing() {
+        open(off.copy(state = "uploading"), "chief")
+        compose.onNodeWithText("Работника отключили, сама работа не сдана").assertExists()
+        compose.onNodeWithText("Получено 0 из 2 фото").assertExists()
+        compose.onNodeWithText("Принять отчёт можно, когда придут все", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("report_accept").assertExists()
+    }
+
+    @Test fun recheckIsShownButAssignedOnlyInThePanel() {
+        open(off.copy(state = "recheck", decisionNote = "Проверить стояк", allowed = setOf("recheck")), "chief")
+        compose.onNodeWithText("Повторная проверка").assertExists()
+        compose.onNodeWithText("Назначена повторная проверка. Проверить стояк").assertExists()
+        compose.onNodeWithTag("report_accept").assertDoesNotExist()
+    }
+
+    @Test fun unknownCodesAreShownInGeneralWords() {
+        open(review.copy(state = "from_future", holdReason = "from_future", allowed = setOf("from_future")), "chief")
+        compose.onNodeWithText("Отчёт сохранён").assertExists()
+        assertEquals("Отчёт ждёт решения", ReportTexts.hold("from_future"))
+    }
+
+    @Test fun textsForDisabledAuthor() {
+        assertEquals("Работника отключили, сама работа не сдана. Получено 0 из 2 фото", ReportTexts.line(off, own = false))
+        assertEquals("", ReportTexts.received(off.copy(photosExpected = 0)))
+        assertEquals("", ReportTexts.received(review.copy(photosExpected = 2)))
+        assertTrue(ReportTexts.rejectHint(off).startsWith("Работника отключили"))
+    }
+
     @Test fun performedTimeIsNeverInTheFuture() {
         val zone = ZoneId.of("Asia/Yekaterinburg")
         val now = Instant.parse("2026-11-19T07:00:00Z").toEpochMilli()
