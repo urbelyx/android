@@ -55,6 +55,22 @@ class StaffCommandProcessorTest {
         assertTrue(store.assignments.isEmpty() && store.reviews.isEmpty())
     }
 
+    @Test fun aReviewIsSentWithTheVersionThePersonSaw() = runBlocking {
+        val seen = mutableListOf<Int?>()
+        val reviews = mutableListOf(review("r1"), review("r2", app = 3))
+        val store = object : StaffPendingStore by FakeStore() {
+            override suspend fun pendingReviews(profileKey: String) = reviews.toList()
+            override suspend fun clearReview(operation: PendingCompletionReviewEntity) { reviews.remove(operation) }
+            override suspend fun seenVersion(operationId: String): Int? = if (operationId == "r1") 4 else null
+        }
+        val gateway = object : StaffSyncGateway by FakeGateway() {
+            override fun reviewSeen(applicationId: Long, reportId: Long, decision: String, note: String, operationId: String, seenVersion: Int?) { seen += seenVersion }
+        }
+        assertEquals(PassResult.COMPLETE, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        assertEquals(listOf(4, null), seen)
+        assertTrue(reviews.isEmpty())
+    }
+
     @Test fun aiAnswersGoAfterStaffCommandsAndEveryServerVerdictIsFinal() = runBlocking {
         val store = FakeStore().apply {
             aiDecisions += PendingAiDecisionEntity(key, 11, 50, accept = true, createdAt = 1)

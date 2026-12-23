@@ -78,11 +78,11 @@ internal class SignalsState(private val api: SignalsApi?) {
     suspend fun act(token: String, signal: StaffSignal, action: SignalAction, onSessionLost: (Exception) -> Unit) {
         val source = api ?: return
         if (busy) return
-        val press = "${signal.id}:${action.path}"
+        val press = "${signal.id}:${action.path}:${signal.dangerAt.orEmpty()}"
         val key = unanswered.getOrPut(press) { UUID.randomUUID().toString() }
         busy = true; forgetMessage()
         try {
-            withContext(Dispatchers.IO) { source.act(token, signal.id, action, key) }
+            withContext(Dispatchers.IO) { source.act(token, signal.id, action, key, signal.dangerAt) }
             unanswered.remove(press)
             notice = done(action); noticeAt = System.currentTimeMillis()
         } catch (failure: WorkerApiException) {
@@ -102,6 +102,7 @@ internal class SignalsState(private val api: SignalsApi?) {
         SignalAction.RELEASE -> "Сигнал передан дальше."
         SignalAction.CONFIRM -> "Авария подтверждена."
         SignalAction.DISMISS -> "Пометка аварии снята."
+        SignalAction.RESOLVE -> "Авария устранена. Работу можно принимать."
     }
 
     private suspend fun <T> quietly(load: (SignalsApi) -> T): T? = api?.let { source ->

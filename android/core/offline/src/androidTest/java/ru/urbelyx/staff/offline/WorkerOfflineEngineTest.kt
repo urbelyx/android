@@ -60,8 +60,9 @@ class WorkerOfflineEngineTest {
     }
 
     @Test fun completionReviewKeepsOneStableDecisionKeyAcrossDatabaseReopen() = kotlinx.coroutines.runBlocking {
-        val first = repository.beginCompletionReview("staff-profile", 704, 19, "return", "Укажите выполненные замеры.")
-        val same = repository.beginCompletionReview("staff-profile", 704, 19, "return", "Укажите выполненные замеры.")
+        val first = repository.beginCompletionReview("staff-profile", 704, 19, "return", "Укажите выполненные замеры.", seenVersion = 5)
+        val same = repository.beginCompletionReview("staff-profile", 704, 19, "return", "Укажите выполненные замеры.", seenVersion = 6)
+        assertEquals(5, repository.seenVersion(first.operationId))
         assertEquals(first.operationId, same.operationId)
         assertThrows(IllegalArgumentException::class.java) {
             kotlinx.coroutines.runBlocking { repository.beginCompletionReview("staff-profile", 704, 19, "accept", "") }

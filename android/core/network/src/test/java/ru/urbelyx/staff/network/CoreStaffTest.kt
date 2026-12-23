@@ -284,6 +284,9 @@ class CoreStaffTest {
         assertEquals("stale_report", stale.code)
         assertTrue(core.calls.none { it.url.path.endsWith("/confirm") })
         assertEquals("closed", api.reviewCompletion("c-6", 41, CoreIds.number(newer), "accept", "", "k-new").status)
+        // Пока решение ждало сети, жителю стало опасно: уходит версия, которую человек видел, а не прочитанная перед отправкой.
+        api.reviewCompletion("c-6", 41, CoreIds.number(newer), "accept", "", "k-seen", seenVersion = 2)
+        assertEquals(2, JSONObject(core.calls.last().text()).getInt("expectedVersion"))
     }
 
     @Test

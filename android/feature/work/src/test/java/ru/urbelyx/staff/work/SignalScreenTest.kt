@@ -1,5 +1,6 @@
 package ru.urbelyx.staff.work
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -51,6 +52,25 @@ class SignalScreenTest {
         assertEquals(emptyList<SignalAction>(), pressed)
         compose.onNodeWithTag("signal_dismiss_sure").performClick()
         assertEquals(listOf(SignalAction.DISMISS), pressed)
+    }
+
+    @Test fun endingTheEmergencyAsksFirst() {
+        show(gas)
+        compose.onNodeWithTag("signal_resolve_g").performClick()
+        assertEquals(emptyList<SignalAction>(), pressed)
+        compose.onNodeWithTag("signal_resolve_sure").performClick()
+        assertEquals(listOf(SignalAction.RESOLVE), pressed)
+    }
+
+    @Test fun newDangerTakesTheQuestionAway() {
+        val shown = mutableStateOf(gas.copy(dangerAt = "2026-12-23T05:00:00Z"))
+        compose.setContent { StaffUiTheme { SignalCard(shown.value, busy = false, actions = SignalActions({ _, action -> pressed += action }, {})) } }
+        compose.onNodeWithTag("signal_resolve_g").performClick()
+        compose.onNodeWithTag("signal_resolve_sure").assertExists()
+        shown.value = gas.copy(dangerAt = "2026-12-23T05:10:00Z")
+        compose.waitForIdle()
+        compose.onNodeWithTag("signal_resolve_sure").assertDoesNotExist()
+        assertEquals(emptyList<SignalAction>(), pressed)
     }
 
     @Test fun deliveryIsNotAcceptance() {

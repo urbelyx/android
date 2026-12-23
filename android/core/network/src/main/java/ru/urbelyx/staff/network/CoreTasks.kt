@@ -137,6 +137,7 @@ internal class CoreTasks(private val http: CoreHttp) {
             dispatch = runningDispatch(task),
             residentPhone = task.coreText("applicantPhone").orEmpty(),
             fieldWork = FieldWork.fromJson(task.optJSONObject("fieldWork")),
+            version = task.optInt("version", 0).takeIf { it > 0 },
         )
     }
 }
