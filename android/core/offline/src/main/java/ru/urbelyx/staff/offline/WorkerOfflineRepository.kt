@@ -129,7 +129,7 @@ class WorkerOfflineRepository(
 
     suspend fun beginCompletionReview(profileKey: String, applicationId: Long, reportId: Long, decision: String, note: String): PendingCompletionReviewEntity {
         require(profileKey.isNotBlank() && applicationId > 0 && reportId > 0 && decision in setOf("accept", "return"))
-        val normalized = note.trim().take(2000)
+        val normalized = note.trim().take(MAX_RETURN_REASON)
         require(decision != "return" || normalized.length >= 3)
         return dao.beginPendingCompletionReview(PendingCompletionReviewEntity(
             profileKey = profileKey, applicationId = applicationId, reportId = reportId,
@@ -396,6 +396,8 @@ class WorkerOfflineRepository(
         const val STATE_BLOCKED_AUTH = "BLOCKED_AUTH"
         const val STATE_BLOCKED_AUTH_UNKNOWN = "BLOCKED_AUTH_UNKNOWN"
         const val CACHE_ACTIVE_TTL_MILLIS = 24 * 60 * 60 * 1000L
+        /** Предел причины возврата в договоре ядра (`TaskReturn.reason`): длиннее ядро не примет. */
+        const val MAX_RETURN_REASON = 500
         const val MAX_PHOTO_BYTES = 8 * 1024 * 1024
         const val MAX_PHOTOS_PER_APPLICATION = 8
         val SUPPORTED_IMAGE_TYPES = setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/avif")
