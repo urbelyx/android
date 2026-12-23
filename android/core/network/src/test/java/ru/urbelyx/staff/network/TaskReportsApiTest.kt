@@ -79,6 +79,29 @@ class TaskReportsApiTest {
     }
 
     @Test
+    fun readsReportOfDisabledAuthorAndOlderAnswerWithoutIt() {
+        val off = ""","holdReason":"author_off","authorOffAt":"2026-12-23T08:00:00Z""""
+        assertEquals("", read(report("awaiting_review")).authorOffAt)
+        assertEquals("", read(report("awaiting_review", ""","authorOffAt":null""")).authorOffAt)
+        val read = read(report("awaiting_review", off))
+        assertEquals("author_off" to "2026-12-23T08:00:00Z", read.holdReason to read.authorOffAt)
+        assertEquals(1 to 2, read.photoIds.size to read.photosExpected)
+    }
+
+    @Test
+    fun unknownCodesDoNotBreakTheList() {
+        val strange = report("from_future", ""","holdReason":"from_future","newField":{"a":1}""").replace("[\"confirm\"]", "[\"confirm\",\"from_future\"]")
+        val stub = CoreStub(mapOf("GET /task-reports" to (200 to """{"items":[$strange,${report("awaiting_review")}],"total":2}""")))
+        val list = TaskReportsApi(ROOT) { stub.open(it) }.waiting("r-6")
+        assertEquals(listOf("from_future", "awaiting_review"), list.map { it.state })
+        assertEquals("from_future", list[0].holdReason)
+        assertEquals(setOf("confirm", "from_future"), list[0].allowed)
+        assertFalse(list[0].waiting)
+    }
+
+    private fun read(answer: String) = TaskReportsApi(ROOT) { CoreStub(mapOf("GET /task-reports/$id" to (200 to answer))).open(it) }.get("r-7", id)
+
+    @Test
     fun olderCoreHasNoReports() {
         val api = TaskReportsApi(ROOT) { CoreStub(emptyMap()).open(it) }
         assertTrue(api.mine("r-5").isEmpty() && api.waiting("r-5").isEmpty())
