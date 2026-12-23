@@ -48,6 +48,8 @@ internal class CoreArchive(private val http: CoreHttp, private val tasks: CoreTa
                 SectionField("Описание", CoreTasks.description(task)),
                 task.coreText("serviceName")?.let { SectionField("Служба", it) },
                 task.coreText("assigneeName")?.let { SectionField("Исполнитель", it) },
+                task.optJSONObject("handover")?.coreText("partnerTitle")?.let { SectionField("Организация", it) },
+                task.optJSONObject("handover")?.coreText("acceptedBy")?.let { SectionField("Кто принял", it) },
                 task.coreText("resultNote")?.let { SectionField("Отчёт", it) },
                 task.coreText("cancelReason")?.let { SectionField("Причина отмены", it) },
                 (task.coreText("receivedAt") ?: task.coreText("createdAt"))?.let { SectionField("Создана", sibay(it)) },
@@ -73,8 +75,11 @@ internal class CoreArchive(private val http: CoreHttp, private val tasks: CoreTa
         private val cursors = ConcurrentHashMap<String, String>()
         private fun cursorKey(token: String, q: String, offset: Int) = "${token.hashCode()}|$q|$offset"
 
-        private fun badge(task: JSONObject): SectionBadge = when {
+        internal fun badge(task: JSONObject): SectionBadge = when {
             task.optString("status") == "cancelled" -> SectionBadge("Отменена", "neutral")
+            // Дом другой организации: ремонта с нашей стороны не было, это два отдельных результата.
+            task.coreText("resolution") == "contacts_given" -> SectionBadge("Предоставлены контакты", "neutral")
+            task.coreText("resolution") == "passed_to_partner" -> SectionBadge("Передано другой организации", "neutral")
             task.coreText("resolution") != null -> SectionBadge("Закрыта без выезда", "warning")
             else -> SectionBadge("Закрыта", "neutral")
         }

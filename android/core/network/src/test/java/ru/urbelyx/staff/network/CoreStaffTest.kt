@@ -291,6 +291,16 @@ class CoreStaffTest {
     }
 
     @Test
+    fun archiveShowsContactsAndHandoverAsSeparateResults() {
+        fun closed(extra: String) = JSONObject("""{"id":"$TASK","number":41,"version":2,"status":"closed","title":"Течь","address":{"text":"ул. Учебная, 1"},$extra}""")
+        assertEquals("Предоставлены контакты", CoreArchive.badge(closed(""""resolution":"contacts_given"""")).text)
+        assertEquals("Передано другой организации", CoreArchive.badge(closed(""""resolution":"passed_to_partner"""")).text)
+        assertEquals("Закрыта без выезда", CoreArchive.badge(closed(""""resolution":"consultation"""")).text)
+        // Ремонтом не считается: отчёт не «принят».
+        assertEquals("", CoreTasks.reportState(closed(""""resolution":"contacts_given"""")))
+    }
+
+    @Test
     fun archiveSectionListsClosedTasksAndPagesByCoreCursor() {
         val closed = CoreStub.task("closed", ""","closedAt":"2030-01-02T05:00:00Z","assigneeName":"Пётр","resultNote":"Заменили кран"""")
         val core = stub(mapOf(
