@@ -291,6 +291,10 @@
     <!-- Предложенные заявки (ядро: /me/offers) -->
     <string name="staff_offers_title">Вам предложены</string>
     <string name="staff_offers_hint">Кто первым примет, того и заявка. Квартира и телефон откроются после принятия.</string>
+    <string name="staff_free_title">Можно взять</string>
+    <string name="staff_free_hint">Заявки без исполнителя. Квартира и телефон откроются, когда возьмёте.</string>
+    <string name="staff_free_status">свободна</string>
+    <string name="staff_free_take">Взять</string>
     <string name="staff_offer_status">предложена</string>
     <string name="staff_offer_accept">Принять</string>
     <string name="staff_offer_decline">Отказаться</string>
