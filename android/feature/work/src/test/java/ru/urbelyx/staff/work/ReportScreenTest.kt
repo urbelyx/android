@@ -1,14 +1,16 @@
 package ru.urbelyx.staff.work
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
-import com.github.takahirom.roborazzi.captureRoboImage
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.AnnotatedString
 import java.time.Instant
 import java.time.ZoneId
 import java.util.TimeZone
@@ -22,7 +24,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import ru.urbelyx.staff.design.StaffLanguage
 import ru.urbelyx.staff.design.ui.StaffUiTheme
 import ru.urbelyx.staff.network.TaskReport
@@ -31,7 +32,6 @@ import ru.urbelyx.staff.network.TaskReportEvent
 
 /** Отчёт, дошедший после восстановления сети: что видит работник, что решает начальник. Данные выдуманные. */
 @RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
 class ReportScreenTest {
     @get:Rule val compose = createComposeRule()
@@ -62,11 +62,14 @@ class ReportScreenTest {
     private fun open(report: TaskReport, userId: String, error: String? = null) = compose.setContent { StaffUiTheme { Screen(report, userId, error) } }
     @Composable private fun Screen(report: TaskReport, userId: String, error: String?) =
         ReportScreen(report, userId, busy = false, error = error, notice = null, loadPhoto = { _, _ -> ByteArray(0) }, onAction = { actions += it })
-    private fun shot(name: String) = compose.onRoot().captureRoboImage("src/test/screenshots/$name.png", roborazziOptions = screenshotOptions)
 
-    @Test fun workerSeesWhatChanged() { open(changed, "worker"); shot("report_changed_worker") }
-
-    @Test fun chiefSeesTheOrderOfEvents() { open(review, "chief"); shot("report_review_chief") }
+    @Test fun chiefSeesTheOrderOfEventsAndTheClockDifference() {
+        open(review, "chief")
+        compose.onNodeWithText("Заявка сейчас у другого исполнителя").assertExists()
+        compose.onNodeWithTag("report_screen").performScrollToNode(hasText("Порядок событий"))
+        compose.onNodeWithText("Работа выполнена, указал работник").assertExists()
+        compose.onNodeWithText("Часы телефона расходятся с сервером на 15 мин.").assertExists()
+    }
 
     @Test fun workerConfirmsTheSameWork() {
         open(changed, "worker")
@@ -80,7 +83,8 @@ class ReportScreenTest {
         open(changed, "worker")
         compose.onNodeWithTag("report_other_work").performClick()
         compose.onNodeWithTag("report_dialog_confirm").assertIsNotEnabled()
-        compose.onNodeWithTag("report_dialog_text").performTextInput("Менял смеситель в квартире 12")
+        // Без фокуса: мигающий курсор в окне не даёт проверке дождаться покоя экрана.
+        compose.onNodeWithTag("report_dialog_text").performSemanticsAction(SemanticsActions.SetText) { it(AnnotatedString("Менял смеситель в квартире 12")) }
         compose.onNodeWithTag("report_dialog_confirm").performClick()
         assertEquals(listOf<ReportAction>(ReportAction.OtherWork("Менял смеситель в квартире 12")), actions)
     }

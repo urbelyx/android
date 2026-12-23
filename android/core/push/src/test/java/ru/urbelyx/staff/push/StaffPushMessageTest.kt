@@ -98,6 +98,7 @@ class StaffPushMessageTest {
         assertEquals("review:42", review.pollingKey)
         assertFalse(waiting.notificationKey == review.notificationKey)
         assertEquals(StaffPushChannel.REPORT_RETURNED, StaffPushMessage.parse(data("type" to "report_rejected", "screen" to "report", "reportId" to id))!!.channel)
+        assertEquals(StaffPushChannel.REPORT_RETURNED, StaffPushMessage.parse(data("type" to "report_confirm", "channel" to "returned", "screen" to "report", "reportId" to id))!!.channel)
         assertEquals(StaffPushChannel.ASSIGNED, StaffPushMessage.parse(data("type" to "report_closed", "channel" to "report_closed", "screen" to "report", "reportId" to id))!!.channel)
     }
 }

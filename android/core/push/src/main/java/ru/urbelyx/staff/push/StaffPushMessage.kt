@@ -48,7 +48,7 @@ data class StaffPushMessage(
         private val CORE_TYPES = mapOf("returned" to "report_returned", "review" to "report_review", "emergency" to "incident")
         /** Отчёты с телефона — в готовых каналах: новый канал человеку пришлось бы настраивать заново. */
         private val REPORT_CHANNELS = mapOf("report_arrived" to "report_review", "report_review" to "report_review", "report_accepted" to "report_review",
-            "report_rejected" to "report_returned", "report_closed" to "assigned")
+            "report_rejected" to "report_returned", "report_closed" to "assigned", "report_confirm" to "report_returned", "report_review_late" to "report_review")
         private val CORE_SCREENS = mapOf("task" to "application", "devices" to "home")
 
         /** null — сообщение не от Core или повреждено: такое не показываем. */
