@@ -21,6 +21,9 @@ data class StaffPushMessage(
 ) {
     val isSessionRevoked: Boolean get() = type == TYPE_SESSION_REVOKED
 
+    /** Предложение снято: уведомление убрать, самим ничего не показывать. */
+    val isOfferClosed: Boolean get() = type == TYPE_OFFER_CLOSED
+
     /**
      * Ключ того же события в фоновой проверке раз в 15 минут (NewWorkNotifications.kt): по нему опрос не звонит второй раз,
      * и оба пути используют один id уведомления — новое заменяет старое, а не дублирует.
@@ -30,7 +33,9 @@ data class StaffPushMessage(
         return when (type) {
             "assigned", "power_job" -> "assigned:$id"
             "report_returned" -> "returned:$id"
-            "unassigned" -> "unassigned:$id"
+            // Сигналы «никто не принял» и «назначьте исполнителя» — о той же заявке без исполнителя.
+            "unassigned", "not_accepted", "needs_manual" -> "unassigned:$id"
+            "offer" -> "offer:$id"
             "report_review" -> "review:$id"
             else -> null
         }
@@ -48,7 +53,9 @@ data class StaffPushMessage(
 
     companion object {
         const val TYPE_SESSION_REVOKED = "session_revoked"
-        private val SCREENS = setOf("application", "resident_chat", "home", "none", "login_request", "report")
+        const val TYPE_OFFER = "offer"
+        const val TYPE_OFFER_CLOSED = "offer_closed"
+        private val SCREENS = setOf("application", "resident_chat", "home", "none", "login_request", "offers", "report")
         private val REQUEST_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
 
         /**

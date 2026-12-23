@@ -81,6 +81,8 @@ data class ForemanApplication(
     val residentReachable: Boolean = false,
     /** Открытая передача в другую службу; null — её нет. До согласия заявка остаётся у прежней службы. */
     val handover: ApplicationHandover? = null,
+    /** Ядро само подбирает исполнителя: `queued`, `offering` (предложена), `waiting_shift` (ждёт смены). Пусто — назначает человек. */
+    val dispatch: String = "",
 )
 data class StaffDebtMark(val debtor: Boolean, val powerOff: Boolean, val text: String)
 data class StaffHistoryEvent(val eventType: String, val label: String, val createdAt: String, val staffName: String?, val note: String? = null)

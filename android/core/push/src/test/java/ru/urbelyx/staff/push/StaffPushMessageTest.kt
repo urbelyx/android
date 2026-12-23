@@ -102,6 +102,26 @@ class StaffPushMessageTest {
         assertEquals(StaffPushChannel.INCIDENT, core("handover_emergency", "handover_emergency").channel)
     }
 
+    /** Предложение и его снятие: один номер уведомления, чтобы второе убрало первое. */
+    @Test fun offerOpensOffersAndOfferClosedStaysSilent() {
+        fun core(kind: String) = StaffPushMessage.parse(mapOf("type" to kind, "channel" to kind, "screen" to "offers", "title" to "Вам предложена заявка №41",
+            "body" to "Течь", "lockText" to "Предложена заявка", "number" to "41"))!!
+        val offer = core("offer")
+        assertEquals("offers", offer.screen)
+        assertEquals(StaffPushChannel.OFFER, offer.channel)
+        assertTrue(offer.channel.urgent)
+        assertEquals("offer:41", offer.notificationKey)
+        assertFalse(offer.isOfferClosed)
+        assertTrue(core("offer_closed").isOfferClosed)
+    }
+
+    /** Сигнал «никто не принял» и проверка раз в 15 минут говорят об одном: второй раз не звонит. */
+    @Test fun dispatchSignalsShareTheKeyWithUnassigned() {
+        for (type in listOf("not_accepted", "needs_manual")) {
+            assertEquals("unassigned:9", StaffPushMessage.parse(data("type" to type, "channel" to "escalated", "number" to "9"))!!.pollingKey)
+        }
+    }
+
     @Test fun reportFromCoreOpensTheReportAndDoesNotReplaceTheReviewNotification() {
         val id = "3f2b8c1e-0000-4000-8000-000000000001"
         val waiting = StaffPushMessage.parse(data("type" to "report_review", "channel" to "report_review", "screen" to "report", "reportId" to id, "number" to "42"))!!
