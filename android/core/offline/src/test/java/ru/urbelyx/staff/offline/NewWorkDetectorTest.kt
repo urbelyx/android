@@ -59,6 +59,12 @@ class NewWorkDetectorTest {
         assertEquals("signal:s1:1798002300000", signal("open", "2026-12-23T05:05:00Z", "2026-12-23T05:00:03.250Z").alertKey("me"))
     }
 
+    @Test fun onlyWorkersOwnTasksThatLeftAreClearedFromShade() {
+        val before = setOf("assigned:1", "assigned:2", "returned:3", "review:5")
+        assertEquals(setOf("assigned:2", "returned:3"), NewWorkDetector.gone(before, setOf("assigned:1")))
+        assertEquals(emptySet<String>(), NewWorkDetector.gone(null, setOf("assigned:1")))
+    }
+
     @Test fun duplicatesRingOnce() {
         assertEquals(1, NewWorkDetector.detect(emptySet(), listOf(item("unassigned:7"), item("unassigned:7"))).toNotify.size)
     }
