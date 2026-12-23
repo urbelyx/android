@@ -184,6 +184,9 @@ private fun ReportTimeline(report: TaskReport) {
     }
 }
 
+/** Причина или пояснение: ядро принимает не короче трёх знаков, пробелы не в счёт. */
+internal fun isExplained(text: String): Boolean = text.trim().length >= 3
+
 @Composable
 private fun TextDialog(title: String, hint: String, confirm: String, max: Int, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     val p = staffPalette
@@ -196,7 +199,7 @@ private fun TextDialog(title: String, hint: String, confirm: String, max: Int, o
                 StaffTextField(text, { text = it.take(max) }, label = "Не меньше 3 символов", singleLine = false, minLines = 2, modifier = Modifier.testTag("report_dialog_text"))
             }
         },
-        confirmButton = { TextButton(onClick = { onConfirm(text.trim()) }, enabled = text.trim().length >= 3, modifier = Modifier.testTag("report_dialog_confirm")) { Text(confirm) } },
+        confirmButton = { TextButton(onClick = { onConfirm(text.trim()) }, enabled = isExplained(text), modifier = Modifier.testTag("report_dialog_confirm")) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена", color = p.ink) } })
 }
 
