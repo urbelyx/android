@@ -38,7 +38,7 @@ data class StaffPushMessage(
 
     companion object {
         const val TYPE_SESSION_REVOKED = "session_revoked"
-        private val SCREENS = setOf("application", "resident_chat", "home", "none", "login_request")
+        private val SCREENS = setOf("application", "resident_chat", "home", "none", "login_request", "report")
         private val REQUEST_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
 
         /**
@@ -46,15 +46,21 @@ data class StaffPushMessage(
          * в `number` (он же номер заявки в приложении, CoreTasks), а не `applicationId`. Приводим к словам приложения.
          */
         private val CORE_TYPES = mapOf("returned" to "report_returned", "review" to "report_review", "emergency" to "incident")
+        /** Отчёты с телефона — в готовых каналах: новый канал человеку пришлось бы настраивать заново. */
+        private val REPORT_CHANNELS = mapOf("report_arrived" to "report_review", "report_review" to "report_review", "report_accepted" to "report_review",
+            "report_rejected" to "report_returned", "report_closed" to "assigned", "report_confirm" to "report_returned", "report_review_late" to "report_review")
         private val CORE_SCREENS = mapOf("task" to "application", "devices" to "home")
 
         /** null — сообщение не от Core или повреждено: такое не показываем. */
         fun parse(data: Map<String, String>): StaffPushMessage? {
             val rawType = data["type"]?.trim().orEmpty()
             if (!Regex("^[a-z_]{2,40}$").matches(rawType)) return null
-            val type = CORE_TYPES[rawType] ?: rawType
+            // «report_review» ядра — отчёт, отложенный до решения, а не заявка на проверке (её ядро зовёт «review»):
+            // без другого имени второе уведомление молча заменило бы первое.
+            val coreReport = data["screen"] == "report"
+            val type = CORE_TYPES[rawType] ?: if (coreReport && rawType == "report_review") "report_waiting" else rawType
             val applicationId = (data["applicationId"] ?: data["number"])?.toLongOrNull()?.takeIf { it > 0 }
-            val channelId = data["channel"]?.let { CORE_TYPES[it] ?: it }
+            val channelId = if (coreReport) REPORT_CHANNELS[rawType] else data["channel"]?.let { CORE_TYPES[it] ?: it }
             val screen = data["screen"]?.let { CORE_SCREENS[it] ?: it }
             return StaffPushMessage(
                 type = type,
@@ -66,7 +72,7 @@ data class StaffPushMessage(
                 lockText = clean(data["lockText"], 80).ifBlank { "Новое рабочее событие" },
                 applicationId = applicationId,
                 publicNumber = clean(data["publicNumber"], 32),
-                requestId = data["requestId"]?.takeIf { REQUEST_ID.matches(it) }.orEmpty(),
+                requestId = (if (coreReport) data["reportId"] else data["requestId"])?.takeIf { REQUEST_ID.matches(it) }.orEmpty(),
                 sessionKind = data["sessionKind"]?.takeIf { it == "staff" || it == "worker" }.orEmpty(),
             )
         }

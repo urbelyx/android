@@ -50,6 +50,10 @@ object NewWorkDetector {
         if (seen == null) return Result(emptyList(), keys)
         return Result(current.filter { it.key !in seen }.distinctBy { it.key }, keys)
     }
+
+    /** Заявки работника, которых больше нет в его списке. */
+    fun gone(before: Set<String>?, current: Set<String>): Set<String> =
+        before.orEmpty().filterTo(mutableSetOf()) { it !in current && (it.startsWith("assigned:") || it.startsWith("returned:")) }
 }
 
 internal object WorkItems {
@@ -105,21 +109,29 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
             return Result.success()
         }
         val store = SeenStore(applicationContext)
-        val result = NewWorkDetector.detect(store.read(profile), items)
+        val before = store.read(profile)
+        val result = NewWorkDetector.detect(before, items)
         store.write(profile, result.seen)
         val deliveredStore = DeliveredStore(applicationContext)
         val delivered = deliveredStore.read()
         val toNotify = result.toNotify.filter { it.key !in delivered }
         // A key that left the list (report resent, application closed) is forgotten, so a second return rings again.
         deliveredStore.retain(result.seen)
+        // Заявку забрали: уведомление с её адресом в шторке больше не висит.
+        NewWorkDetector.gone(before, result.seen).forEach { NotificationManagerCompat.from(applicationContext).cancel(it.hashCode()) }
         if (toNotify.isNotEmpty()) notify(applicationContext, toNotify)
         return Result.success()
     }
 
-    private fun workerItems(baseUrl: String, token: String, version: String): Pair<String, List<WorkItem>> {
+    private suspend fun workerItems(baseUrl: String, token: String, version: String): Pair<String, List<WorkItem>> {
         val api = WorkerApi(baseUrl, appVersionName = version)
         val me = api.me(token)
-        return "worker:${me.login}" to WorkItems.worker(api.applications(token))
+        val applications = api.applications(token)
+        // Заявку могли передать, пока приложение закрыто: данные жителя уходят с телефона без его открытия.
+        SessionVault(applicationContext).readProfileKey()?.let { key ->
+            runCatching { WorkerOfflineRepository(applicationContext).saveApplications(key, applications) }
+        }
+        return "worker:${me.login}" to WorkItems.worker(applications)
     }
 
     private fun staffItems(baseUrl: String, token: String, version: String): Pair<String, List<WorkItem>> {

@@ -28,6 +28,12 @@ class NewWorkDetectorTest {
         assertEquals(listOf("review:5"), NewWorkDetector.detect(gone.seen, listOf(item("review:5"))).toNotify.map { it.key })
     }
 
+    @Test fun onlyWorkersOwnTasksThatLeftAreClearedFromShade() {
+        val before = setOf("assigned:1", "assigned:2", "returned:3", "review:5")
+        assertEquals(setOf("assigned:2", "returned:3"), NewWorkDetector.gone(before, setOf("assigned:1")))
+        assertEquals(emptySet<String>(), NewWorkDetector.gone(null, setOf("assigned:1")))
+    }
+
     @Test fun duplicatesRingOnce() {
         assertEquals(1, NewWorkDetector.detect(emptySet(), listOf(item("unassigned:7"), item("unassigned:7"))).toNotify.size)
     }

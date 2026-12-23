@@ -11,6 +11,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import ru.urbelyx.staff.network.ApplicationDetails
+import ru.urbelyx.staff.network.NewTaskReport
 import ru.urbelyx.staff.network.WorkerApplication
 import ru.urbelyx.staff.network.WorkerPhotoUploadResult
 import ru.urbelyx.staff.network.WorkerApiException
@@ -198,7 +199,7 @@ class WorkerOfflineEngineTest {
             assertEquals("QUEUED", repository.attachment(photo.attachmentId)?.state)
             gateway.failAt = null
             assertEquals(PassResult.COMPLETE, processor.runPass())
-            operationIds.forEach { id -> assertTrue("UUID $id was replayed", gateway.receivedIds.contains(id)) }
+            operationIds.forEach { id -> assertTrue("UUID $id was replayed", gateway.receivedIds.any { it == id || it == initial[id]?.attachmentId }) }
         }
     }
 
@@ -230,6 +231,8 @@ class WorkerOfflineEngineTest {
         }
         override fun uploadPhoto(id: Long, operationId: String, mimeType: String, bytes: ByteArray) = WorkerPhotoUploadResult(9001L, true)
         override fun complete(id: Long, operationId: String, text: String) = current.copy(status = "awaiting_review")
+        override fun sendReport(id: Long, operationId: String, report: NewTaskReport) = Unit
+        override fun sendReportPhoto(reportId: String, photoId: String, mimeType: String, bytes: ByteArray) = Unit
     }
 
     private class Http426Gateway(
@@ -247,5 +250,7 @@ class WorkerOfflineEngineTest {
         override fun progress(id: Long, operationId: String, text: String): WorkerApplication { receivedIds += operationId; maybeFail("operation"); return current }
         override fun uploadPhoto(id: Long, operationId: String, mimeType: String, bytes: ByteArray): WorkerPhotoUploadResult { receivedIds += operationId; maybeFail("operation"); return WorkerPhotoUploadResult(9002L, true) }
         override fun complete(id: Long, operationId: String, text: String): WorkerApplication { receivedIds += operationId; maybeFail("operation"); return current.copy(status = "awaiting_review") }
+        override fun sendReport(id: Long, operationId: String, report: NewTaskReport) { receivedIds += operationId; maybeFail("operation") }
+        override fun sendReportPhoto(reportId: String, photoId: String, mimeType: String, bytes: ByteArray) { receivedIds += photoId; maybeFail("operation") }
     }
 }

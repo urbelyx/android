@@ -86,4 +86,19 @@ class StaffPushMessageTest {
         assertEquals(StaffPushChannel.INCIDENT, StaffPushMessage.parse(core("emergency"))!!.channel)
         assertEquals("application", StaffPushMessage.parse(core("escalated"))!!.screen)
     }
+
+    @Test fun reportFromCoreOpensTheReportAndDoesNotReplaceTheReviewNotification() {
+        val id = "3f2b8c1e-0000-4000-8000-000000000001"
+        val waiting = StaffPushMessage.parse(data("type" to "report_review", "channel" to "report_review", "screen" to "report", "reportId" to id, "number" to "42"))!!
+        assertEquals("report", waiting.screen)
+        assertEquals(id, waiting.requestId)
+        assertEquals(StaffPushChannel.REPORT_REVIEW, waiting.channel)
+        assertNull(waiting.pollingKey)
+        val review = StaffPushMessage.parse(data("type" to "review", "channel" to "review", "screen" to "task", "number" to "42"))!!
+        assertEquals("review:42", review.pollingKey)
+        assertFalse(waiting.notificationKey == review.notificationKey)
+        assertEquals(StaffPushChannel.REPORT_RETURNED, StaffPushMessage.parse(data("type" to "report_rejected", "screen" to "report", "reportId" to id))!!.channel)
+        assertEquals(StaffPushChannel.REPORT_RETURNED, StaffPushMessage.parse(data("type" to "report_confirm", "channel" to "returned", "screen" to "report", "reportId" to id))!!.channel)
+        assertEquals(StaffPushChannel.ASSIGNED, StaffPushMessage.parse(data("type" to "report_closed", "channel" to "report_closed", "screen" to "report", "reportId" to id))!!.channel)
+    }
 }

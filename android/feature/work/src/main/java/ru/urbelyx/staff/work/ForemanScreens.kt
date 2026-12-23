@@ -131,6 +131,8 @@ fun ForemanQueueScreen(
     aiSuggestions: List<ru.urbelyx.staff.network.AiSuggestion> = emptyList(), pendingAiIds: Set<Long> = emptySet(), aiEnabled: Boolean = true,
     onAiDecide: (ru.urbelyx.staff.network.AiSuggestion, Boolean) -> Unit = { _, _ -> }, onAiOpen: (ru.urbelyx.staff.network.AiSuggestion) -> Unit = {},
     canAssign: Boolean = false, onAssign: (ForemanApplication) -> Unit = {}, canReview: Boolean = false,
+    /** Отчёты с телефонов, которые ждут подтверждения или решения; null — таких нет. */
+    reports: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val p = staffPalette
@@ -171,6 +173,7 @@ fun ForemanQueueScreen(
                 }
             }
         }
+        if (reports != null) item(key = "reports") { Column(Modifier.padding(horizontal = 16.dp)) { reports() } }
         if (departments.size > 1) item {
             QuickFilters(departments.map { it.name to null }, departments.indexOfFirst { it.id == selectedDepartmentId }.coerceAtLeast(0),
                 onSelect = { onDepartmentSelected(departments[it].id) }, tags = departments.map { "foreman_department_${it.id}" })
