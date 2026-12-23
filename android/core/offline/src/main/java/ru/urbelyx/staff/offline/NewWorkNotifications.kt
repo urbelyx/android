@@ -105,8 +105,8 @@ internal object WorkItems {
         WorkItem("ai:${it.id}", "Подсказка ИИ ${it.applicationNumber}", listOf(it.title, it.text).filter(String::isNotBlank).joinToString(" · "), "Подсказка по заявке")
     }
 
-    /** Предложенная заявка. Тот же ключ у push «offer»: отклик на одном пути гасит другой. */
-    fun offers(offers: List<ru.urbelyx.staff.network.WorkerOffer>) = offers.filterNot { it.expired }.map {
+    /** Предложенная заявка (свободные в очереди службы не звонят). Тот же ключ у push «offer»: отклик на одном пути гасит другой. */
+    fun offers(offers: List<ru.urbelyx.staff.network.WorkerOffer>) = offers.filterNot { it.expired || it.free }.map {
         WorkItem("offer:${it.number}", "Вам предложена заявка №${it.number}", it.topic, "Предложена заявка")
     }
 

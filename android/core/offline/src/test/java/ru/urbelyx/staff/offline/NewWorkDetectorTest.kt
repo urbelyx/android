@@ -110,8 +110,8 @@ class NewWorkDetectorTest {
         assigneeUserId = assignee, assigneeName = if (assignee == null) "" else "QA Исполнитель", completionReportState = "")
 
     @Test fun anOfferRingsUnlessItsTimeIsOverAndTheChiefIsNotCalledWhileCoreLooksForAWorker() {
-        val offer = ru.urbelyx.staff.network.WorkerOffer("t", 5, "Течь", "ул. Тестовая, 1", "", expired = false)
-        val item = WorkItems.offers(listOf(offer, offer.copy(number = 6, expired = true))).single()
+        val offer = ru.urbelyx.staff.network.WorkerOffer("o", "t", 5, "Течь", "ул. Тестовая, 1", "", expired = false)
+        val item = WorkItems.offers(listOf(offer, offer.copy(number = 6, expired = true), offer.copy(id = "", number = 7, version = 1))).single()
         assertEquals("offer:5", item.key)
         assertEquals("Предложена заявка", item.lockText)
         assertTrue("ул." !in item.title + item.text)

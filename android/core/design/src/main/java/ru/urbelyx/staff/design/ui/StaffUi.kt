@@ -70,6 +70,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.PersonOff
 import androidx.compose.material.icons.outlined.HourglassBottom
 import androidx.compose.material.icons.outlined.Sync
@@ -424,6 +425,8 @@ data class Req(
     val overdue: Boolean = false, val assignee: String? = null, val urgent: Boolean = false, val unsent: Boolean = false,
     /** Срок истекает сегодня: оранжевая полоса и срок, блок поднимается вверх списка. */
     val dueSoon: Boolean = false,
+    /** Чья это работа и насколько сложная — у заявки, которую ещё не приняли. */
+    val work: String = "",
 )
 
 private val ICON_SLOT = 22.dp
@@ -457,6 +460,10 @@ fun RequestCard(r: Req, modifier: Modifier = Modifier, assigneeTag: String? = nu
             Spacer(Modifier.height(8.dp))
             CardLine(Icons.Outlined.Place, r.address, p.ink.copy(alpha = .85f))
             Spacer(Modifier.height(4.dp))
+            if (r.work.isNotBlank()) {
+                CardLine(Icons.Outlined.Build, r.work, p.muted)
+                Spacer(Modifier.height(4.dp))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(ICON_SLOT), contentAlignment = Alignment.CenterStart) {
                     Icon(if (r.overdue || r.dueSoon) Icons.Outlined.HourglassBottom else Icons.Outlined.Schedule, null, Modifier.size(16.dp), tint = dueColor)
