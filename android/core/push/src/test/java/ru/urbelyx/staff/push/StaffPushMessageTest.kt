@@ -86,4 +86,24 @@ class StaffPushMessageTest {
         assertEquals(StaffPushChannel.INCIDENT, StaffPushMessage.parse(core("emergency"))!!.channel)
         assertEquals("application", StaffPushMessage.parse(core("escalated"))!!.screen)
     }
+
+    /** Предложение и его снятие: один номер уведомления, чтобы второе убрало первое. */
+    @Test fun offerOpensOffersAndOfferClosedStaysSilent() {
+        fun core(kind: String) = StaffPushMessage.parse(mapOf("type" to kind, "channel" to kind, "screen" to "offers", "title" to "Вам предложена заявка №41",
+            "body" to "Течь", "lockText" to "Предложена заявка", "number" to "41"))!!
+        val offer = core("offer")
+        assertEquals("offers", offer.screen)
+        assertEquals(StaffPushChannel.OFFER, offer.channel)
+        assertTrue(offer.channel.urgent)
+        assertEquals("offer:41", offer.notificationKey)
+        assertFalse(offer.isOfferClosed)
+        assertTrue(core("offer_closed").isOfferClosed)
+    }
+
+    /** Сигнал «никто не принял» и проверка раз в 15 минут говорят об одном: второй раз не звонит. */
+    @Test fun dispatchSignalsShareTheKeyWithUnassigned() {
+        for (type in listOf("not_accepted", "needs_manual")) {
+            assertEquals("unassigned:9", StaffPushMessage.parse(data("type" to type, "channel" to "escalated", "number" to "9"))!!.pollingKey)
+        }
+    }
 }

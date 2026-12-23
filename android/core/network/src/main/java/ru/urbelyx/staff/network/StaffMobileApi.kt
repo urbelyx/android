@@ -79,6 +79,8 @@ data class ForemanApplication(
     val closureType: String? = null,
     /** У заявки есть чат жителя, куда можно ответить (сам адрес чата сервер не отдаёт). */
     val residentReachable: Boolean = false,
+    /** Ядро само подбирает исполнителя: `queued`, `offering` (предложена), `waiting_shift` (ждёт смены). Пусто — назначает человек. */
+    val dispatch: String = "",
 )
 data class StaffDebtMark(val debtor: Boolean, val powerOff: Boolean, val text: String)
 data class StaffHistoryEvent(val eventType: String, val label: String, val createdAt: String, val staffName: String?, val note: String? = null)
