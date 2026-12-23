@@ -28,6 +28,8 @@ data class WorkerApplication(
     val completionReviewNote: String = "",
     /** Заявка пришла из чата жителя: у неё может быть переписка. У сохранённой на телефоне копии — всегда «нет». */
     val residentReachable: Boolean = false,
+    /** Содержание заявки, каким его видит работник (CoreTasks.seen). Пусто — копия сохранена прежней версией приложения. */
+    val seenContent: String = "",
 )
 
 data class WorkerAttachment(val id: Long, val url: String, val clientOperationId: String? = null)
@@ -47,6 +49,7 @@ class WorkerApi(
     private val http = CoreHttp(baseUrl, appVersionName, { update -> onAppUpdate?.invoke(update) }, openConnection)
     private val tasks = CoreTasks(http)
     private val talk = CoreResidentTalk(http, tasks)
+    private val offers = CoreOffers(http)
 
     fun login(login: String, password: String, deviceLabel: String = "Urbelyx Staff Android"): WorkerSession {
         val result = StaffAppLoginApi(baseUrl, appVersionName, onAppUpdate, openConnection).login(login, password)
@@ -78,6 +81,17 @@ class WorkerApi(
         val query = "?assigneeId=${CoreHttp.q(me)}&status=assigned&status=in_progress&status=done&sort=due&limit=100"
         return tasks.list(token, query).map(CoreTasks::toWorker)
     }
+
+    /** Заявки, которые мне предложили и на которые я ещё не ответил. */
+    fun offers(token: String): List<WorkerOffer> = offers.list(token)
+
+    /** Принять: кто первым — за тем заявка. Уже взял другой — 409 с понятным текстом ядра. */
+    fun acceptOffer(token: String, taskId: String, operationId: String): WorkerApplication =
+        CoreTasks.toWorker(offers.accept(token, taskId, operationId))
+
+    /** Отказаться; ответ — предложения, которые остались. */
+    fun declineOffer(token: String, taskId: String, reason: OfferDeclineReason, operationId: String): List<WorkerOffer> =
+        offers.decline(token, taskId, reason, operationId)
 
     fun application(token: String, id: Long): ApplicationDetails {
         val task = tasks.get(token, id)

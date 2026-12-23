@@ -86,4 +86,39 @@ class StaffPushMessageTest {
         assertEquals(StaffPushChannel.INCIDENT, StaffPushMessage.parse(core("emergency"))!!.channel)
         assertEquals("application", StaffPushMessage.parse(core("escalated"))!!.screen)
     }
+
+    /** Предложение и его снятие: один номер уведомления, чтобы второе убрало первое. */
+    @Test fun offerOpensOffersAndOfferClosedStaysSilent() {
+        fun core(kind: String) = StaffPushMessage.parse(mapOf("type" to kind, "channel" to kind, "screen" to "offers", "title" to "Вам предложена заявка №41",
+            "body" to "Течь", "lockText" to "Предложена заявка", "number" to "41"))!!
+        val offer = core("offer")
+        assertEquals("offers", offer.screen)
+        assertEquals(StaffPushChannel.OFFER, offer.channel)
+        assertTrue(offer.channel.urgent)
+        assertEquals("offer:41", offer.notificationKey)
+        assertFalse(offer.isOfferClosed)
+        assertTrue(core("offer_closed").isOfferClosed)
+    }
+
+    /** Сигнал «никто не принял» и проверка раз в 15 минут говорят об одном: второй раз не звонит. */
+    @Test fun dispatchSignalsShareTheKeyWithUnassigned() {
+        for (type in listOf("not_accepted", "needs_manual")) {
+            assertEquals("unassigned:9", StaffPushMessage.parse(data("type" to type, "channel" to "escalated", "number" to "9"))!!.pollingKey)
+        }
+    }
+
+    @Test fun reportFromCoreOpensTheReportAndDoesNotReplaceTheReviewNotification() {
+        val id = "3f2b8c1e-0000-4000-8000-000000000001"
+        val waiting = StaffPushMessage.parse(data("type" to "report_review", "channel" to "report_review", "screen" to "report", "reportId" to id, "number" to "42"))!!
+        assertEquals("report", waiting.screen)
+        assertEquals(id, waiting.requestId)
+        assertEquals(StaffPushChannel.REPORT_REVIEW, waiting.channel)
+        assertNull(waiting.pollingKey)
+        val review = StaffPushMessage.parse(data("type" to "review", "channel" to "review", "screen" to "task", "number" to "42"))!!
+        assertEquals("review:42", review.pollingKey)
+        assertFalse(waiting.notificationKey == review.notificationKey)
+        assertEquals(StaffPushChannel.REPORT_RETURNED, StaffPushMessage.parse(data("type" to "report_rejected", "screen" to "report", "reportId" to id))!!.channel)
+        assertEquals(StaffPushChannel.REPORT_RETURNED, StaffPushMessage.parse(data("type" to "report_confirm", "channel" to "returned", "screen" to "report", "reportId" to id))!!.channel)
+        assertEquals(StaffPushChannel.ASSIGNED, StaffPushMessage.parse(data("type" to "report_closed", "channel" to "report_closed", "screen" to "report", "reportId" to id))!!.channel)
+    }
 }

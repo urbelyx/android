@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit
 /*
  * Notifications about new work, without third-party push services: the app checks Core in the background
  * (WorkManager, every 15 minutes — the Android minimum) and right away when it is opened.
- * - worker: a newly assigned application; a report returned for rework (rings again on every new return);
+ * - worker: an offered application (accept or decline); a newly assigned application; a report returned for rework (rings again on every new return);
  * - head of a ЖЭУ (can assign / review): a new application without an assignee, a report waiting for review;
  * - staff with the `ai` module: a new AI suggestion for an application.
  * The first check after sign-in only remembers what is already there, so old items never ring.
@@ -81,10 +81,16 @@ internal object WorkItems {
         WorkItem("ai:${it.id}", "Подсказка ИИ ${it.applicationNumber}", listOf(it.title, it.text).filter(String::isNotBlank).joinToString(" · "), "Подсказка по заявке")
     }
 
+    /** Предложенная заявка. Тот же ключ у push «offer»: отклик на одном пути гасит другой. */
+    fun offers(offers: List<ru.urbelyx.staff.network.WorkerOffer>) = offers.filterNot { it.expired }.map {
+        WorkItem("offer:${it.number}", "Вам предложена заявка №${it.number}", it.topic, "Предложена заявка")
+    }
+
     private val RETURNED = setOf("returned", "needs_clarification")
 
     fun unassigned(applications: List<ru.urbelyx.staff.network.ForemanApplication>) = applications
-        .filter { it.assigneeUserId == null && it.status !in setOf("closed", "completed", "awaiting_review") }
+        // Пока ядро само предлагает заявку исполнителям или ждёт смены, начальника не зовём.
+        .filter { it.assigneeUserId == null && it.dispatch.isEmpty() && it.status !in setOf("closed", "completed", "awaiting_review") }
         .map { WorkItem("unassigned:${it.id}", "Заявка без исполнителя ${it.publicNumber}", listOf(it.topic, it.address).filter(String::isNotBlank).joinToString(" · ")) }
 
     fun reports(applications: List<ru.urbelyx.staff.network.ForemanApplication>) = applications
@@ -119,7 +125,7 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
     private fun workerItems(baseUrl: String, token: String, version: String): Pair<String, List<WorkItem>> {
         val api = WorkerApi(baseUrl, appVersionName = version)
         val me = api.me(token)
-        return "worker:${me.login}" to WorkItems.worker(api.applications(token))
+        return "worker:${me.login}" to WorkItems.offers(api.offers(token)) + WorkItems.worker(api.applications(token))
     }
 
     private fun staffItems(baseUrl: String, token: String, version: String): Pair<String, List<WorkItem>> {
@@ -182,6 +188,10 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
 
         /** Push already showed this event: the background check must not ring for it again. */
         fun markDelivered(context: Context, key: String) { DeliveredStore(context.applicationContext).add(key) }
+
+        /** Предложение закрыто (принял, отказался, взял другой): убрать его уведомление, каким бы путём оно ни пришло. */
+        fun dismissOffer(context: Context, number: Long) =
+            NotificationManagerCompat.from(context.applicationContext).cancel("offer:$number".hashCode())
 
         fun cancel(context: Context) {
             val manager = WorkManager.getInstance(context.applicationContext)

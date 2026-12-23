@@ -106,7 +106,7 @@
 
     <!-- Offline and synchronization states -->
     <string name="staff_offline_saved_data">Нет связи. Показаны сохранённые данные; новые действия сохраняются на телефоне.</string>
-    <string name="staff_assignment_access_revoked">Назначение изменилось или доступ завершён. Черновик и фото сохранены на телефоне.</string>
+    <string name="staff_assignment_access_revoked">Заявка уже не у вас. Если вы успели сделать работу, отправьте отчёт: его разберёт начальник.</string>
     <string name="staff_sync_pending">Ожидает отправки</string>
     <string name="staff_sync_sending">Отправляется</string>
     <string name="staff_sync_checking">Проверяем результат</string>
@@ -244,8 +244,8 @@
     <string name="staff_error_credentials">Не удалось войти. Проверьте логин и пароль. Если они верные, попросите мастера открыть вам доступ к приложению.</string>
     <string name="staff_offline_banner">Нет связи. Показаны сохранённые заявки; новые действия остаются на телефоне.</string>
     <string name="staff_session_saved">Сохранённый вход пока недоступен. Проверьте подключение к интернету.</string>
-    <string name="staff_application_transferred">%1$s Черновик и фото сохранены на телефоне.</string>
-    <string name="staff_revoke_draft_preserved">Назначение изменилось или доступ завершён. Черновик и фото сохранены на телефоне.</string>
+    <string name="staff_application_transferred">%1$s Если вы успели сделать работу, отправьте отчёт: его разберёт начальник.</string>
+    <string name="staff_revoke_draft_preserved">Заявка уже не у вас. Если вы успели сделать работу, отправьте отчёт: его разберёт начальник.</string>
     <string name="staff_no_access_profile">Доступ не подтверждён. Войдите снова.</string>
     <string name="staff_house_section_unavailable">Раздел домов пока недоступен.</string>
     <string name="staff_message_section_unavailable">Рабочие сообщения пока недоступны.</string>
@@ -288,4 +288,24 @@
     <string name="staff_login_confirm_approved">Вход в панель подтверждён</string>
     <string name="staff_login_confirm_denied">Вход в панель отклонён</string>
     <string name="staff_login_confirm_gone">Этот вход уже не ждёт ответа</string>
+    <!-- Предложенные заявки (ядро: /me/offers) -->
+    <string name="staff_offers_title">Вам предложены</string>
+    <string name="staff_offers_hint">Кто первым примет, того и заявка. Квартира и телефон откроются после принятия.</string>
+    <string name="staff_offer_status">предложена</string>
+    <string name="staff_offer_accept">Принять</string>
+    <string name="staff_offer_decline">Отказаться</string>
+    <string name="staff_offer_accepted">Заявка №%1$d ваша</string>
+    <string name="staff_offer_declined">Вы отказались от заявки №%1$d</string>
+    <string name="staff_offer_offline">Нет связи. Ответить на предложение можно только с интернетом.</string>
+    <string name="staff_offer_why">Почему не можете взять?</string>
+    <string name="staff_offer_why_hint">Заявку сразу предложат другому. Вам её больше не предложат.</string>
+    <string name="staff_offer_busy">Занят на другой заявке</string>
+    <string name="staff_offer_not_mine">Не моя работа</string>
+    <string name="staff_offer_no_parts">Нет материалов или инструмента</string>
+    <string name="staff_offer_shift_ends">Не успею до конца смены</string>
+    <string name="staff_offer_other">Другая причина</string>
+    <string name="staff_offer_back">Назад</string>
+    <!-- Начальнику: исполнителя подбирает ядро -->
+    <string name="staff_dispatch_offering">Предложена исполнителям</string>
+    <string name="staff_dispatch_waiting_shift">Ожидает начала смены</string>
 </resources>
