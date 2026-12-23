@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,7 +21,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -129,8 +132,11 @@ internal fun OfferDeclineCard(offer: WorkerOffer, onPick: (OfferDeclineReason) -
         Text(stringResource(R.string.staff_offer_why), color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text("№${offer.number} · ${offer.topic}", color = p.ink, fontSize = 14.sp, lineHeight = 20.sp)
         Text(stringResource(R.string.staff_offer_why_hint), Modifier.padding(bottom = 4.dp), color = p.muted, fontSize = 14.sp, lineHeight = 20.sp)
-        OfferDeclineReason.entries.forEach { reason ->
-            SecondaryButton(stringResource(reason.label()), onClick = { onPick(reason) }, modifier = Modifier.testTag("offer_reason_${reason.code}"), height = 48.dp)
+        // Длинная причина переносится на вторую строку — она тоже по центру, как остальные.
+        ProvideTextStyle(TextStyle(textAlign = TextAlign.Center)) {
+            OfferDeclineReason.entries.forEach { reason ->
+                SecondaryButton(stringResource(reason.label()), onClick = { onPick(reason) }, modifier = Modifier.testTag("offer_reason_${reason.code}"), height = 48.dp)
+            }
         }
         PrimaryButton(stringResource(R.string.staff_offer_back), onClick = onBack, modifier = Modifier.padding(top = 4.dp).testTag("offer_reason_back"))
     }
