@@ -59,6 +59,8 @@ fun WorkerTasksScreen(
     busy: Boolean,
     error: String?,
     onSelect: (WorkerApplication) -> Unit,
+    /** Свои отчёты, по которым нужно действие или идёт разбор; null — таких нет. */
+    reports: (@Composable () -> Unit)? = null,
 ) {
     val p = staffPalette
     var filter by rememberSaveable { mutableIntStateOf(WorkerFilter.ALL.ordinal) }
@@ -82,6 +84,7 @@ fun WorkerTasksScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (error != null) item { Column(Modifier.padding(horizontal = 16.dp)) { ErrorMessage(error) } }
+        if (reports != null) item(key = "reports") { Column(Modifier.padding(horizontal = 16.dp)) { reports() } }
         if (shown.isEmpty() && staleTasks.isEmpty() && !busy) item {
             ru.urbelyx.staff.design.ui.EmptyState(if (tasks.isEmpty()) "Назначенных заявок нет" else "По этому фильтру заявок нет",
                 if (tasks.isEmpty()) "Новые заявки появятся здесь, как только мастер их назначит." else "Выберите «Все», чтобы увидеть остальные.",
