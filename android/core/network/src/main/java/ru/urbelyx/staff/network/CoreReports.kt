@@ -24,7 +24,17 @@ internal object CoreReports {
         "resident_reply" -> "Ответ жителю"
         "resident_message" -> "Житель написал по заявке"
         "resident_rated" -> "Житель оценил работу"
-        else -> "Изменена"
+        "report_received" -> "Пришёл отчёт работника"
+        "report_held" -> "Отчёт сохранён, ждёт решения"
+        "report_confirmed" -> "Работник подтвердил отчёт"
+        "report_other_work" -> "Работник сделал другое"
+        "report_moved" -> "Отчёт передан вместе с заявкой"
+        "report_opinion" -> "Заключение по отчёту"
+        "report_taken" -> "Отчёт взяли на разбор"
+        "report_accepted" -> "Отчёт принят"
+        "report_rejected" -> "Отчёт не принят"
+        "report_replaced" -> "Отчёт заменён исправленным"
+        else -> if (action.startsWith("report_")) "Отчёт с телефона" else "Изменена"
     }
 
     /**

@@ -34,6 +34,8 @@ import ru.urbelyx.staff.network.HandoverService
 import ru.urbelyx.staff.network.StaffHandover
 
 const val HANDOVER_CAPABILITY = "application.handover"
+/** Виды сигналов о передаче: transfer_request и transfer_dispute. */
+internal const val HANDOVER_SIGNAL = "transfer_"
 private val HANDOVER_STATUSES = setOf("new", "in_progress", "needs_clarification")
 private const val INBOX_PREVIEW = 3
 

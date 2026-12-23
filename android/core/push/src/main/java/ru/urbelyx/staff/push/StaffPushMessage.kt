@@ -15,6 +15,9 @@ data class StaffPushMessage(
     val publicNumber: String,
     val requestId: String,
     val sessionKind: String,
+    /** Сигнал ядра (modules/signals): его принимают, а пока не приняли — повторяют. */
+    val signalId: String = "",
+    val sentAt: String = "",
 ) {
     val isSessionRevoked: Boolean get() = type == TYPE_SESSION_REVOKED
 
@@ -33,12 +36,19 @@ data class StaffPushMessage(
         }
     }
 
-    /** Стабильный id уведомления: одно событие по одной заявке — одна строка в шторке. */
-    val notificationKey: String get() = pollingKey ?: listOf(type, applicationId?.toString().orEmpty(), requestId).joinToString(":")
+    /**
+     * Что фоновая проверка уже не должна показывать. У сигнала ключ со временем отправки: повтор того же сигнала — новый ключ.
+     */
+    val deliveredKeys: List<String> get() = listOfNotNull(pollingKey, signalId.takeIf { it.isNotEmpty() }?.let { id ->
+        ru.urbelyx.staff.network.signalMillis(sentAt)?.let { ru.urbelyx.staff.network.StaffSignal.alertKeyOf(id, it) }
+    })
+
+    /** Стабильный id уведомления: одно событие по одной заявке — одна строка в шторке. Повтор сигнала заменяет прежнюю строку и звонит снова. */
+    val notificationKey: String get() = signalId.takeIf { it.isNotEmpty() }?.let { "signal:$it" } ?: pollingKey ?: listOf(type, applicationId?.toString().orEmpty(), requestId).joinToString(":")
 
     companion object {
         const val TYPE_SESSION_REVOKED = "session_revoked"
-        private val SCREENS = setOf("application", "resident_chat", "home", "none", "login_request")
+        private val SCREENS = setOf("application", "resident_chat", "home", "none", "login_request", "report")
         private val REQUEST_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
 
         /**
@@ -51,17 +61,23 @@ data class StaffPushMessage(
          * принимающая служба до согласия не видит, поэтому карточку не открываем.
          */
         private val HANDOVER_DECISIONS = setOf("transfer_request", "transfer_dispute")
-        private val HANDOVER_CHANNELS = mapOf("transfer_request" to StaffPushChannel.TRANSFER, "transfer_dispute" to StaffPushChannel.TRANSFER,
-            "handover_moved" to StaffPushChannel.TRANSFER, "handover_kept" to StaffPushChannel.TRANSFER, "handover_emergency" to StaffPushChannel.INCIDENT)
+        /** Просьба и спор — сигналы, их канал («Просрочки и назначения») называет ядро; здесь только сообщения об итоге. */
+        private val HANDOVER_CHANNELS = mapOf("handover_moved" to StaffPushChannel.TRANSFER, "handover_kept" to StaffPushChannel.TRANSFER, "handover_emergency" to StaffPushChannel.INCIDENT)
+        /** Отчёты с телефона — в готовых каналах: новый канал человеку пришлось бы настраивать заново. */
+        private val REPORT_CHANNELS = mapOf("report_arrived" to "report_review", "report_review" to "report_review", "report_accepted" to "report_review",
+            "report_rejected" to "report_returned", "report_closed" to "assigned", "report_confirm" to "report_returned", "report_review_late" to "report_review")
         private val CORE_SCREENS = mapOf("task" to "application", "devices" to "home")
 
         /** null — сообщение не от Core или повреждено: такое не показываем. */
         fun parse(data: Map<String, String>): StaffPushMessage? {
             val rawType = data["type"]?.trim().orEmpty()
             if (!Regex("^[a-z_]{2,40}$").matches(rawType)) return null
-            val type = CORE_TYPES[rawType] ?: rawType
+            // «report_review» ядра — отчёт, отложенный до решения, а не заявка на проверке (её ядро зовёт «review»):
+            // без другого имени второе уведомление молча заменило бы первое.
+            val coreReport = data["screen"] == "report"
+            val type = CORE_TYPES[rawType] ?: if (coreReport && rawType == "report_review") "report_waiting" else rawType
             val applicationId = (data["applicationId"] ?: data["number"])?.toLongOrNull()?.takeIf { it > 0 }
-            val channelId = data["channel"]?.let { CORE_TYPES[it] ?: it }
+            val channelId = if (coreReport) REPORT_CHANNELS[rawType] else data["channel"]?.let { CORE_TYPES[it] ?: it }
             val screen = if (rawType in HANDOVER_DECISIONS) "home" else data["screen"]?.let { CORE_SCREENS[it] ?: it }
             return StaffPushMessage(
                 type = type,
@@ -73,8 +89,10 @@ data class StaffPushMessage(
                 lockText = clean(data["lockText"], 80).ifBlank { "Новое рабочее событие" },
                 applicationId = applicationId,
                 publicNumber = clean(data["publicNumber"], 32),
-                requestId = data["requestId"]?.takeIf { REQUEST_ID.matches(it) }.orEmpty(),
+                requestId = (if (coreReport) data["reportId"] else data["requestId"])?.takeIf { REQUEST_ID.matches(it) }.orEmpty(),
                 sessionKind = data["sessionKind"]?.takeIf { it == "staff" || it == "worker" }.orEmpty(),
+                signalId = data["signalId"]?.takeIf { REQUEST_ID.matches(it) }.orEmpty(),
+                sentAt = data["sentAt"].orEmpty().take(40),
             )
         }
 

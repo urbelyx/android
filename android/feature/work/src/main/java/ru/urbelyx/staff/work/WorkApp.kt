@@ -109,6 +109,10 @@ import ru.urbelyx.staff.offline.WorkerDraftEntity
 import ru.urbelyx.staff.offline.PendingCompletionReviewEntity
 import ru.urbelyx.staff.offline.toApplication
 
+/** Как часто открытое приложение перечитывает сигналы. */
+private const val SIGNALS_REFRESH_MS = 20_000L
+private const val SIGNALS_SECTION = "signals"
+
 private fun traceRoomUiCollector(context: Context, source: String) {
     if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
     val onMainThread = Looper.myLooper() === Looper.getMainLooper()
@@ -244,7 +248,12 @@ fun WorkApp(
     var cachedDraft by remember { mutableStateOf<WorkerDraftEntity?>(null) }
     var queuedOperations by remember { mutableStateOf<List<WorkerOutboxEntity>>(emptyList()) }
     var attachmentCount by remember { mutableStateOf(0) }
+    var failedPhotos by remember { mutableStateOf(0) }
     var storingPhotos by remember { mutableStateOf(false) }
+    // Отчёты с телефона, которые сервер сохранил и ждёт по ним подтверждения или решения (договор 0.38.0).
+    val reports = remember(baseUrl, appVersionName) { ReportsState(runCatching { ru.urbelyx.staff.network.TaskReportsApi(baseUrl, appVersionName, handleAppUpdate) }.getOrNull()) }
+    // Сигналы ядра (договор 0.37.0): кому сообщили, кто принял. Правила и сроки — в ядре.
+    val signals = remember(baseUrl, appVersionName) { SignalsState(runCatching { ru.urbelyx.staff.network.SignalsApi(baseUrl, appVersionName, handleAppUpdate) }.getOrNull()) }
     suspend fun restoreCachedAssignments(key: String) {
         val cached = withContext(Dispatchers.IO) { offlineRepository.cachedApplications(key) }
         val freshCutoff = System.currentTimeMillis() - WorkerOfflineRepository.CACHE_ACTIVE_TTL_MILLIS
@@ -263,6 +272,7 @@ fun WorkApp(
             restoreCachedAssignments(key)
         }
         offlineMode = false
+        reports.refresh(activeToken, staff = false)
         val key = profileKey
         val login = session?.login
         if (key != null && login != null && withContext(Dispatchers.IO) { offlineRepository.syncableCount(key) } > 0) {
@@ -320,6 +330,7 @@ fun WorkApp(
         staffProfileKey?.let { key -> pendingReviewOperations = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReviews(key) } }
         // Подсказки — дополнение к очереди: их сбой очередь не ломает.
         aiSuggestions = if (staffSession?.hasModule("ai") == true) runCatching { withContext(Dispatchers.IO) { activeApi.aiSuggestions(activeToken) } }.getOrDefault(aiSuggestions) else emptyList()
+        reports.refresh(activeToken, staff = true)
         // Передачи между службами — тоже дополнение: их сбой оставляет прежний список.
         handoverInbox = if (staffSession?.capabilities?.contains("queue.read") == true) runCatching { withContext(Dispatchers.IO) { activeApi.openHandovers(activeToken).filter { it.forMe } } }.getOrDefault(handoverInbox) else emptyList()
         error = null
@@ -510,15 +521,64 @@ fun WorkApp(
     val cardTalk = rememberResidentTalk(foremanSelected?.takeIf { it.residentReachable }?.id, residentTalkRefresh) { id ->
         token?.let { staffApi?.residentTalk(it, id) }
     }
+    val openReport: (ru.urbelyx.staff.network.TaskReport) -> Unit = { report ->
+        reports.show(report)
+        scope.launch { token?.let { reports.load(it, report.id, ::applyUnauthorized) } }
+    }
+    val reportUser = staffSession?.login ?: session?.login.orEmpty()
+    fun reportsSlot(title: String, list: List<ru.urbelyx.staff.network.TaskReport>): (@Composable () -> Unit)? =
+        list.takeIf { it.isNotEmpty() }?.let { shown -> { ReportList(title, shown, reportUser, onOpen = openReport) } }
+    // Пока приложение на экране, сигналы перечитываются сами; в фоне о них сообщают уведомления.
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(token, readinessRefreshKey) {
+        val activeToken = token ?: run { signals.clear(); return@LaunchedEffect }
+        while (true) {
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) signals.refresh(activeToken)
+            delay(SIGNALS_REFRESH_MS)
+        }
+    }
+    fun showSignals(tab: SignalTab) {
+        workersOpen = false; workerCard = null; foremanSelected = null; sectionState.close(); area = StaffArea.WORK; error = null; notice = null
+        scope.launch { token?.let { signals.show(it, tab) } }
+    }
+    /** Просьба другой службы или спор: решают в списке передач на главном экране. Заявку до согласия ядро не покажет. */
+    fun showHandovers() {
+        workersOpen = false; workerCard = null; foremanSelected = null; sectionState.close(); signals.close(); area = StaffArea.HOME; error = null; notice = null
+        scope.launch {
+            loading = true
+            try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
+        }
+    }
+    fun openSignalTask(number: Long) {
+        scope.launch {
+            loading = true
+            try { openStaffApplication(number) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
+        }
+    }
+    val signalActions = SignalActions(
+        act = { signal, action -> scope.launch { token?.let { signals.act(it, signal, action, ::applyUnauthorized) } } },
+        open = { signal ->
+            val number = signal.taskNumber
+            when {
+                signal.kind.startsWith("report_") -> scope.launch { token?.let { reports.load(it, signal.subjectId, ::applyUnauthorized) } }
+                signal.kind.startsWith(HANDOVER_SIGNAL) && staffSession != null -> showHandovers()
+                number != null && staffSession != null -> openSignalTask(number)
+                else -> Unit
+            }
+        },
+    )
     val cardExtraActions: (@Composable () -> Unit)? = foremanSelected?.takeIf { opened ->
-        cardTalk.visible || opened.handover != null || canRequestHandover(opened, staffSession?.capabilities.orEmpty()) || staffSession?.let { extraActionsFor(opened, it.capabilities).let { (close, reply) -> close || reply } } == true
+        signals.ofTask.isNotEmpty() || cardTalk.visible || reports.ofTask.isNotEmpty() || opened.handover != null ||
+            canRequestHandover(opened, staffSession?.capabilities.orEmpty()) || staffSession?.let { extraActionsFor(opened, it.capabilities).let { (close, reply) -> close || reply } } == true
     }?.let { opened -> @Composable { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val profile = staffSession
+        SignalBlock("Сигналы по заявке", signals.ofTask, signals, signalActions, inCard = true)
         ApplicationHandoverBlock(opened, cardHandover, profile?.capabilities.orEmpty(), enabled = !busy && !loading, handoverActions) { service, reason ->
             runCardAction("handover", "${service.id}:$reason") { activeApi, activeToken, id, key ->
                 handoverRequested(withContext(Dispatchers.IO) { activeApi.requestHandover(activeToken, id, service.id, reason, key) })
             }
         }
+        reportsSlot("Отчёты с телефона", reports.ofTask)?.invoke()
         if (cardTalk.visible) ResidentTalkCard(
             state = cardTalk, enabled = !busy && !loading,
             loadPhoto = { photoId, small -> staffApi!!.residentPhoto(token!!, opened.id, photoId, small) },
@@ -747,6 +807,51 @@ fun WorkApp(
             }
         }
     }
+    // Отчёт или последнее фото дошли до сервера: только теперь известно, принят ли он сразу или нужно подтверждение.
+    val deliveredReports = queuedOperations.count { it.state == "ACKED" && it.kind in setOf("COMPLETE", "PHOTO") }
+    LaunchedEffect(session?.login, staffSession?.id, deliveredReports) {
+        val activeToken = token
+        if (session == null || activeToken == null) reports.clear()
+        else if (staffSession == null) reports.refresh(activeToken, staff = false)
+    }
+    LaunchedEffect(selected?.application?.id, foremanSelected?.id, foremanSelected?.status) {
+        val number = selected?.application?.id ?: foremanSelected?.id
+        val activeToken = token
+        if (number == null || activeToken == null) reports.leaveTask() else reports.loadTask(activeToken, number)
+        val staffNumber = foremanSelected?.id
+        if (staffNumber == null || activeToken == null) signals.leaveTask() else signals.loadTask(activeToken, staffNumber)
+    }
+    /** Исправить отклонённый отчёт — в карточке заявки. Самой заявки у прежнего исполнителя может уже не быть: хватает номера. */
+    suspend fun correctReport(report: ru.urbelyx.staff.network.TaskReport) {
+        val key = profileKey ?: return
+        val cached = withContext(Dispatchers.IO) { offlineRepository.cachedApplicationEntry(key, report.taskNumber) }
+        val known = cached?.toApplication() ?: WorkerApplication(report.taskNumber, "№${report.taskNumber}", report.workTypeTitle.ifBlank { "Заявка" }, "normal", "in_progress", "", "", "", "", "", "", "", "", "",
+            seenContent = org.json.JSONObject().put("taskId", report.taskId).toString())
+        // Состояние карточки после отправки — «на проверке» или «закрыта»: форма отчёта нужна всё равно.
+        val editable = known.copy(status = if (known.status in setOf("new", "in_progress", "needs_clarification")) known.status else "in_progress", completionReportState = "")
+        withContext(Dispatchers.IO) {
+            offlineRepository.saveDraftText(key, report.taskNumber, offlineRepository.draft(key, report.taskNumber)?.progressText.orEmpty(), report.text)
+            if (cached == null || editable != known) offlineRepository.saveApplication(key, editable)
+        }
+        reports.close()
+        selected = ApplicationDetails(editable, emptyList())
+        selectedAssignmentState = cached?.assignmentState ?: "REVOKED"
+    }
+    fun actOnReport(report: ru.urbelyx.staff.network.TaskReport, action: ReportAction) {
+        val activeToken = token ?: return
+        val staff = staffSession != null
+        scope.launch {
+            when (action) {
+                ReportAction.Correct -> correctReport(report)
+                ReportAction.SameWork -> reports.act(activeToken, "Подтверждено. Отчёт отправлен на проверку.", staff, ::applyUnauthorized) { it.confirm(activeToken, report.id, report.contentStamp) }
+                is ReportAction.OtherWork -> reports.act(activeToken, "Отчёт ушёл на разбор начальнику.", staff, ::applyUnauthorized) { it.confirm(activeToken, report.id, report.contentStamp, action.text) }
+                ReportAction.TakeOver -> reports.act(activeToken, "Отчёт у вас на разборе.", staff, ::applyUnauthorized) { it.takeOver(activeToken, report.id) }
+                is ReportAction.Opinion -> reports.act(activeToken, "Заключение сохранено.", staff, ::applyUnauthorized) { it.opinion(activeToken, report.id, action.text) }
+                is ReportAction.Accept -> reports.act(activeToken, "Отчёт принят.", staff, ::applyUnauthorized) { it.accept(activeToken, report.id, action.currentWork) }
+                is ReportAction.Reject -> reports.act(activeToken, "Отчёт не принят. Работник увидит причину.", staff, ::applyUnauthorized) { it.reject(activeToken, report.id, action.reason) }
+            }
+        }
+    }
     LaunchedEffect(noticeOperationId, queuedOperations) {
         val operationId = noticeOperationId ?: return@LaunchedEffect
         val operation = queuedOperations.firstOrNull { it.operationId == operationId } ?: return@LaunchedEffect
@@ -775,7 +880,8 @@ fun WorkApp(
         offlineRepository.observeAttachments(key, id).collect {
             withContext(Dispatchers.Main.immediate) {
                 traceRoomUiCollector(appContext, "attachments")
-                attachmentCount = it.size
+                attachmentCount = it.count { photo -> photo.state != "IMPORT_FAILED" }
+                failedPhotos = it.count { photo -> photo.state == "IMPORT_FAILED" }
             }
         }
     }
@@ -819,6 +925,23 @@ fun WorkApp(
                                     finally { loading = false }
                                 }
 }
+    /** Над списком заявок: сначала сигналы, потом отчёты. Свой отчёт работник видит в «Отчётах» — второй раз о нём не пишем. */
+    fun listSlot(reportsTitle: String): (@Composable () -> Unit)? {
+        // Передача с кнопками уже стоит в списке передач: сигнал о ней рядом был бы повтором.
+        val shown = if (staffSession == null) signals.mine.filter { it.kind != "report_confirm" }
+            else signals.mine.filterNot { signal -> signal.kind.startsWith(HANDOVER_SIGNAL) && handoverInbox.any { it.id == signal.subjectId } }
+        val reportList = reportsSlot(reportsTitle, reports.waiting)
+        val message = signals.notice != null || signals.error != null
+        if (shown.isEmpty() && !message && reportList == null) return null
+        val actions = SignalActions(signalActions.act) { signal ->
+            val known = applications.firstOrNull { staffSession == null && it.id == signal.taskNumber && !signal.kind.startsWith("report_") }
+            if (known != null) openWorkerTask(known) else signalActions.open(signal)
+        }
+        return { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SignalBlock("Сигналы", shown, signals, actions, onAll = if (staffSession != null) ({ showSignals(SignalTab.MINE) }) else null)
+            reportList?.invoke()
+        } }
+    }
     // Нажали на уведомление: открыть заявку (или главный экран). До входа запрос ждёт, после — выполняется один раз.
     LaunchedEffect(pushOpen, session?.login, staffSession?.id) {
         val open = pushOpen ?: return@LaunchedEffect
@@ -830,15 +953,17 @@ fun WorkApp(
         scope.launch { when {
             open.screen == "resident_chat" -> { area = StaffArea.HOME; notice = appContext.getString(R.string.staff_push_resident_chat_hint) }
             open.screen == "login_request" -> loginRequestCheck++
-            // Просьба другой службы или спор: они в списке передач на главном экране, а не в карточке заявки.
-            open.type.startsWith("transfer_") && staffSession != null -> {
-                foremanSelected = null; workersOpen = false; sectionState.close(); area = StaffArea.HOME
-                loading = true
-                try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
-            }
+            open.screen == "report" && open.requestId.isNotBlank() -> token?.let { reports.load(it, open.requestId, ::applyUnauthorized) }
+            open.type.startsWith(HANDOVER_SIGNAL) && staffSession != null -> showHandovers()
+            // Сводка и сигнал не о заявке (например, об отключении) открывают раздел «Сигналы».
+            open.type == "digest" && staffSession != null -> showSignals(SignalTab.DIGEST)
+            open.signalId.isNotBlank() && applicationId == null && staffSession != null -> showSignals(SignalTab.MINE)
             open.screen == "application" && applicationId != null && staffSession != null -> {
                 loading = true
-                try { openStaffApplication(applicationId) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
+                try { openStaffApplication(applicationId) } catch (failure: Exception) {
+                    // Сигнал прав не добавляет: заявку другой службы ядро не откроет, но сам сигнал человек увидеть и принять может.
+                    if (open.signalId.isNotBlank() && (failure as? WorkerApiException)?.status.let { it == 403 || it == 404 }) showSignals(SignalTab.MINE) else applyUnauthorized(failure)
+                } finally { loading = false }
             }
             open.screen == "application" && applicationId != null -> {
                 val known = applications.firstOrNull { it.id == applicationId }
@@ -896,17 +1021,20 @@ fun WorkApp(
         signedIn = session != null, syncSheetOpen = syncSheetOpen, menuOpen = drawerState.isOpen, showReadiness = showReadiness, area = area,
         staffApplicationOpen = foremanSelected != null, workersOpen = staffSession != null && workersOpen, workerCardOpen = workerCard != null,
         workerTaskOpen = selected != null,
-        sectionOpen = staffSession != null && sectionState.isOpen, sectionCardOpen = sectionState.card != null,
+        sectionOpen = staffSession != null && sectionState.isOpen, sectionCardOpen = sectionState.card != null, reportOpen = reports.open != null,
+        signalsOpen = staffSession != null && signals.tab != null,
     )
     androidx.activity.compose.BackHandler(enabled = backStep != null) {
         when (backStep) {
             BackStep.CLOSE_SYNC_SHEET -> syncSheetOpen = false
             BackStep.CLOSE_MENU -> closeMenu()
             BackStep.CLOSE_READINESS -> showReadiness = false
+            BackStep.CLOSE_REPORT -> reports.close()
             BackStep.CLOSE_STAFF_APPLICATION -> {
                 foremanSelected = null; foremanAssigneePickerOpen = false; error = null; notice = null
                 reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap()
             }
+            BackStep.CLOSE_SIGNALS -> signals.close()
             BackStep.CLOSE_SECTION_CARD -> sectionState.closeCard()
             BackStep.CLOSE_SECTION -> { sectionState.close(); area = StaffArea.WORK; error = null; notice = null }
             BackStep.CLOSE_WORKER_CARD -> { workerCard = null; error = null; notice = null }
@@ -941,11 +1069,13 @@ fun WorkApp(
                 val reload: () -> Unit = { scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } }
                 ru.urbelyx.staff.design.ui.RoleDrawerSheet(
                     roleSession,
-                    sections = staff.modules.filter { it.isServerView }.sortedBy { it.order }
+                    sections = listOf(ru.urbelyx.staff.design.ui.DrawerSection(SIGNALS_SECTION, "Сигналы", "signal")) + staff.modules.filter { it.isServerView }.sortedBy { it.order }
                         .map { ru.urbelyx.staff.design.ui.DrawerSection(it.id, it.title.orEmpty(), it.icon) },
-                    selectedSection = sectionState.sectionId,
-                    onSection = { id ->
+                    selectedSection = if (signals.tab != null) SIGNALS_SECTION else sectionState.sectionId,
+                    onSection = section@{ id ->
                         closeMenu()
+                        if (id == SIGNALS_SECTION) { showSignals(SignalTab.MINE); return@section }
+                        signals.close()
                         workersOpen = false; workerCard = null; foremanSelected = null; area = StaffArea.WORK; error = null; notice = null
                         sectionState.open(id)
                         runSection { activeApi, activeToken -> sectionState.reload(activeApi, activeToken, sectionFailure) }
@@ -961,6 +1091,7 @@ fun WorkApp(
                     onSelect = { destination ->
                         closeMenu()
                         sectionState.close()
+                        signals.close()
                         workersOpen = destination == ru.urbelyx.staff.model.Destination.WORKERS
                         if (workersOpen) { workerCard = null; scope.launch { loading = true; try { refreshWorkers() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } }
                         else when (destination) {
@@ -983,7 +1114,10 @@ fun WorkApp(
             containerColor = ru.urbelyx.staff.design.ui.staffPalette.canvas,
             topBar = {
                 val workerView = session != null && staffSession == null && area != StaffArea.MORE
-                if (workerView && selected != null) {
+                val report = reports.open
+                if (session != null && report != null) {
+                    ru.urbelyx.staff.design.ui.TopBar("Отчёт по №${report.taskNumber}", report.workTypeTitle.ifBlank { null }, onBack = { reports.close() }, backTag = "report_back")
+                } else if (workerView && selected != null) {
                     ru.urbelyx.staff.design.ui.TopBar(selected!!.application.publicNumber, selected!!.application.topic, onBack = { selected = null; error = null; notice = null }) {
                         ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = pendingSummary.waiting, failed = pendingSummary.problems, onClick = { syncSheetOpen = true })
                     }
@@ -1002,6 +1136,11 @@ fun WorkApp(
                         foremanSelected = null; foremanAssigneePickerOpen = false; error = null; notice = null
                         reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap()
                     }) { ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true }) }
+                } else if (session != null && staffSession != null && signals.tab != null) {
+                    ru.urbelyx.staff.design.ui.TopBar("Сигналы", session!!.displayName.takeIf { it.isNotBlank() }, onMenu = openMenu) {
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode || signals.stale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                        IconButton(onClick = { scope.launch { token?.let { signals.refresh(it) } } }, modifier = Modifier.testTag("refresh_signals")) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.staff_refresh)) }
+                    }
                 } else if (session != null && staffSession != null && sectionState.isOpen) {
                     val sectionTitle = staffSession!!.modules.firstOrNull { it.id == sectionState.sectionId }?.title ?: sectionState.page?.title.orEmpty()
                     if (sectionState.card != null) ru.urbelyx.staff.design.ui.TopBar(sectionTitle, null, onBack = { sectionState.closeCard() }, backTag = "section_card_back") {
@@ -1072,7 +1211,7 @@ fun WorkApp(
         ) { insets ->
             // Плавная смена экранов: новый экран проявляется за 160 мс (одна копия экрана, без двойной отрисовки).
             val screenKey = listOf(staffSession != null, area, selected?.application?.id, foremanSelected?.id, workersOpen, workerCard?.worker?.id, showReadiness,
-                sectionState.sectionId, sectionState.card != null)
+                sectionState.sectionId, sectionState.card != null, reports.open?.id, signals.tab != null)
             Box(Modifier.fillMaxSize().padding(insets)) {
                 androidx.compose.runtime.key(screenKey) { ru.urbelyx.staff.design.ui.FadeIn {
                 if (pendingAppUpdate != null) {
@@ -1217,6 +1356,18 @@ fun WorkApp(
                             }
                         },
                     )
+                    reports.open != null -> ReportScreen(
+                        report = reports.open!!, userId = reportUser, busy = reports.busy, error = reports.error, notice = reports.notice,
+                        loadPhoto = { photoId, small -> reports.photo(token!!, photoId, small) },
+                        onAction = { action -> reports.open?.let { actOnReport(it, action) } },
+                    )
+                    foremanSelected == null && staffSession != null && signals.tab != null -> SignalsScreen(
+                        state = signals, actions = signalActions, onOpenTask = ::openSignalTask,
+                        tabs = SignalTab.entries.filter {
+                            when (it) { SignalTab.MINE -> true; SignalTab.DIGEST -> "signals.digest" in staffSession!!.capabilities; else -> "queue.read" in staffSession!!.capabilities }
+                        },
+                        onTab = { tab -> scope.launch { token?.let { signals.show(it, tab) } } },
+                    )
                     foremanSelected != null -> if (staffSession?.capabilities?.contains("application.history.read") == true) {
                         AdsReviewScreen(
                             aiSuggestions = cardAiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(),
@@ -1338,6 +1489,7 @@ fun WorkApp(
                             showDispatchFilters = staffSession?.capabilities?.contains("queue.read") == true,
                             filterCounts = foremanCounts,
                             pendingReviews = pendingReviewOperations,
+                            reports = listSlot("Отчёты ждут"),
                             aiSuggestions = aiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(), aiEnabled = !busy,
                             onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
                             onAiOpen = { suggestion -> scope.launch { loading = true; error = null; try { openStaffApplication(suggestion.applicationId) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
@@ -1418,12 +1570,13 @@ fun WorkApp(
                                 finally { busy = false }
                             }
                         },
-                        onComplete = { id, report, photoUris, fieldResult ->
+                        onComplete = { id, report, _, fieldResult, performedAt ->
                             scope.launch {
                                 busy = true; error = null; notice = null
                                 try {
                                     val key = profileKey ?: error("Профиль не подтверждён")
-                                    val op = withContext(Dispatchers.IO) { offlineRepository.enqueueCompletion(key, selected!!.application, report, fieldResult) }
+                                    val op = withContext(Dispatchers.IO) { offlineRepository.enqueueCompletion(key, selected!!.application, report, fieldResult,
+                                        performedAt = performedAt ?: System.currentTimeMillis(), keepPhotoIds = reports.photosToKeep(id, reportUser)) }
                                     WorkerOutboxSyncWorker.enqueue(appContext, key, session!!.login)
                                     noticeOperationId = op.operationId
                                     notice = appContext.getString(R.string.staff_saved_on_phone)
@@ -1461,6 +1614,8 @@ fun WorkApp(
                         residentTalk = workerTalk.takeIf { it.visible }?.let { talk -> @Composable {
                             ResidentTalkCard(talk, enabled = true, loadPhoto = { photoId, small -> api!!.residentPhoto(token!!, selected!!.application.id, photoId, small) }, onRead = null)
                         } },
+                        reports = reportsSlot("Отчёты по заявке", reports.ofTask),
+                        failedPhotos = failedPhotos,
                     )
                     else -> when (area) {
                         StaffArea.HOME, StaffArea.WORK -> WorkerTasksScreen(
@@ -1470,6 +1625,7 @@ fun WorkApp(
                             busy = loading,
                             error = error,
                             onSelect = openWorkerTask,
+                            reports = listSlot("Отчёты"),
                         )
                         StaffArea.OBJECTS -> UnavailableCoreSection(appContext.getString(R.string.staff_nav_houses), appContext.getString(R.string.staff_houses_detail_unavailable))
                         StaffArea.MESSAGES -> UnavailableCoreSection(appContext.getString(R.string.staff_nav_messages), appContext.getString(R.string.staff_messages_detail_unavailable))

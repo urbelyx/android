@@ -62,6 +62,9 @@ class CoreStaffTest {
         val returned = core.calls.single { it.url.path.endsWith("/return") }
         assertEquals("Нет фото", JSONObject(returned.text()).getString("reason"))
         assertEquals("k2", returned.getRequestProperty("Idempotency-Key"))
+        val empty = runCatching { api.reviewCompletion("c-3", 41, report, "return", "  ", "k3") }.exceptionOrNull() as WorkerApiException
+        assertEquals("reason_required", empty.code)
+        assertEquals(1, core.calls.count { it.url.path.endsWith("/return") })
     }
 
     @Test
