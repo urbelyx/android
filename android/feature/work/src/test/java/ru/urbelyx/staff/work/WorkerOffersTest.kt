@@ -87,6 +87,9 @@ class WorkerOffersTest {
     @Test fun freeDark() { show(dark = true) { Free() }; shot("free_dark") }
     @Test fun freeHugeFont() { show(fontScale = 2f) { Free(tasks = emptyList()) }; shot("free_font200") }
 
+    // Карточка отдельно: на полном экране при таком шрифте кнопки уходят за нижний край снимка.
+    @Test fun cardHugeFont() { show(fontScale = 2f) { Box(Modifier.padding(16.dp)) { OfferCard(leak, enabled = true, onAccept = {}, onDecline = {}) } }; shot("card_font200") }
+
     @Test fun aFreeRequestHasOneAnswerAndIsNotCalledAnOffer() {
         val taken = mutableListOf<Int?>()
         show { Free(onAccept = { taken += it.version }) }

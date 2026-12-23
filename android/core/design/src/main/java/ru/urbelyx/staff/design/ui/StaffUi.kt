@@ -427,6 +427,8 @@ data class Req(
     val dueSoon: Boolean = false,
     /** Чья это работа и насколько сложная — у заявки, которую ещё не приняли. */
     val work: String = "",
+    /** Карточку не открыть, прочитать название больше негде: оно показывается целиком. */
+    val wholeTopic: Boolean = false,
 )
 
 private val ICON_SLOT = 22.dp
@@ -444,11 +446,20 @@ fun RequestCard(r: Req, modifier: Modifier = Modifier, assigneeTag: String? = nu
     Row(modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(14.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(14.dp))) {
         Box(Modifier.width(4.dp).fillMaxHeight().background(stripe))
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)) {
+            // Крупный шрифт: рядом с меткой названию не хватает ширины, метка встаёт над ним.
+            val statusAbove = r.wholeTopic && largeFont
+            if (statusAbove) {
+                CardStatus(r.status, r.tone, r.overdue)
+                Spacer(Modifier.height(6.dp))
+            }
             Row(verticalAlignment = Alignment.Top) {
-                Text(r.topic, Modifier.weight(1f), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.width(10.dp))
-                // Высота — как у первой строки названия: растёт со шрифтом, поэтому метка не обрезается.
-                Box(Modifier.height(with(LocalDensity.current) { 22.sp.toDp() }), contentAlignment = Alignment.Center) { CardStatus(r.status, r.tone, r.overdue) }
+                Text(r.topic, Modifier.weight(1f), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp,
+                    maxLines = if (r.wholeTopic) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                if (!statusAbove) {
+                    Spacer(Modifier.width(10.dp))
+                    // Высота — как у первой строки названия: растёт со шрифтом, поэтому метка не обрезается.
+                    Box(Modifier.height(with(LocalDensity.current) { 22.sp.toDp() }), contentAlignment = Alignment.Center) { CardStatus(r.status, r.tone, r.overdue) }
+                }
             }
             if (r.urgent || r.unsent) {
                 Spacer(Modifier.height(6.dp))

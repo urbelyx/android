@@ -97,7 +97,7 @@ internal fun OfferCard(offer: WorkerOffer, enabled: Boolean, onAccept: () -> Uni
     RequestCard(
         Req(number = "№${offer.number}", topic = offer.topic, address = offer.address.ifBlank { "Адрес уточняется" },
             due = StaffLanguage.deadline(offer.dueAt), status = stringResource(if (offer.free) R.string.staff_free_status else R.string.staff_offer_status), tone = Tone.NEW,
-            overdue = overdue, dueSoon = !overdue && StaffLanguage.isDueToday(offer.dueAt), urgent = offer.urgent, work = offer.work),
+            overdue = overdue, dueSoon = !overdue && StaffLanguage.isDueToday(offer.dueAt), urgent = offer.urgent, work = offer.work, wholeTopic = true),
         modifier = modifier.fillMaxWidth().testTag("offer_${offer.number}"),
         action = {
             val accept = @Composable { m: Modifier -> PrimaryButton(stringResource(if (offer.free) R.string.staff_free_take else R.string.staff_offer_accept), onAccept, m.testTag("offer_accept_${offer.number}"), enabled) }
