@@ -291,7 +291,7 @@ class CoreStaffTest {
     }
 
     @Test
-    fun archiveShowsContactsAndHandoverAsSeparateResults() {
+    fun archiveShowsContactsAndReferralAsSeparateResults() {
         fun closed(extra: String) = JSONObject("""{"id":"$TASK","number":41,"version":2,"status":"closed","title":"Течь","address":{"text":"ул. Учебная, 1"},$extra}""")
         assertEquals("Предоставлены контакты", CoreArchive.badge(closed(""""resolution":"contacts_given"""")).text)
         assertEquals("Передано другой организации", CoreArchive.badge(closed(""""resolution":"passed_to_partner"""")).text)
