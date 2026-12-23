@@ -726,7 +726,7 @@ fun WorkApp(
         val editable = known.copy(status = if (known.status in setOf("new", "in_progress", "needs_clarification")) known.status else "in_progress", completionReportState = "")
         withContext(Dispatchers.IO) {
             offlineRepository.saveDraftText(key, report.taskNumber, offlineRepository.draft(key, report.taskNumber)?.progressText.orEmpty(), report.text)
-            if (cached == null || editable != known) offlineRepository.saveApplication(key, editable)
+            if (cached == null || editable != known) offlineRepository.saveApplication(key, editable, cached?.assignmentState ?: "REVOKED")
         }
         reports.close()
         selected = ApplicationDetails(editable, emptyList())
@@ -1464,7 +1464,7 @@ fun WorkApp(
                         createCameraCaptureUri = createCameraCaptureUri,
                         cleanupCameraCapture = cleanupCameraCapture,
                         takePendingCameraCapture = takePendingCameraCapture,
-                        residentTalk = workerTalk.takeIf { it.visible }?.let { talk -> @Composable {
+                        residentTalk = workerTalk.takeIf { it.visible && selectedAssignmentState == "ACTIVE" }?.let { talk -> @Composable {
                             ResidentTalkCard(talk, enabled = true, loadPhoto = { photoId, small -> api!!.residentPhoto(token!!, selected!!.application.id, photoId, small) }, onRead = null)
                         } },
                         reports = reportsSlot("Отчёты по заявке", reports.ofTask),
