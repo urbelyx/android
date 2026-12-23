@@ -119,7 +119,7 @@ object StaffPush {
             return
         }
         if (vault.read() == null) return // вышли из приложения — уведомления о работе не показываем
-        message.pollingKey?.let { NewWorkCheckWorker.markDelivered(app, it) }
+        message.deliveredKeys.forEach { NewWorkCheckWorker.markDelivered(app, it) }
         StaffPushNotifier.show(app, message)
     }
 

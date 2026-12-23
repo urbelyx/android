@@ -101,4 +101,30 @@ class StaffPushMessageTest {
         assertEquals(StaffPushChannel.REPORT_RETURNED, StaffPushMessage.parse(data("type" to "report_confirm", "channel" to "returned", "screen" to "report", "reportId" to id))!!.channel)
         assertEquals(StaffPushChannel.ASSIGNED, StaffPushMessage.parse(data("type" to "report_closed", "channel" to "report_closed", "screen" to "report", "reportId" to id))!!.channel)
     }
+
+    /** Ровно то, что шлёт ядро: server/src/modules/signals/service/deliver.ts, dataOf. */
+    private fun signal(type: String, channel: String, sentAt: String, vararg extra: Pair<String, String>) = StaffPushMessage.parse(mapOf("type" to type, "channel" to channel,
+        "signalId" to "3f2b8c1e-0000-4000-8000-000000000009", "signalKind" to type, "title" to "Сигнал", "lockText" to "Сигнал", "sentAt" to sentAt, *extra))!!
+
+    @Test fun repeatedSignalReplacesTheLineButIsANewEventForTheFifteenMinuteCheck() {
+        val task = arrayOf("screen" to "task", "number" to "577")
+        val first = signal("emergency", "emergency", "2026-12-23T05:00:00.000Z", *task)
+        val again = signal("emergency", "emergency", "2026-12-23T05:05:00.000Z", *task)
+        assertEquals(StaffPushChannel.INCIDENT, first.channel)
+        assertEquals("application", first.screen)
+        assertEquals(first.notificationKey, again.notificationKey)
+        assertEquals(1, first.deliveredKeys.size)
+        assertFalse(first.deliveredKeys == again.deliveredKeys)
+    }
+
+    @Test fun signalsThatNeedAnAnswerUseTheUrgentChannel() {
+        for (type in listOf("escalated", "unclassified", "not_accepted", "needs_manual", "transfer_request", "transfer_dispute", "outage_check")) {
+            val message = signal(type, "escalated", "2026-12-23T05:00:00.000Z", "screen" to "home")
+            assertEquals(StaffPushChannel.ESCALATED, message.channel)
+            assertTrue(message.channel.urgent)
+            assertEquals("home", message.screen)
+        }
+        assertEquals(listOf("review:577", "signal:3f2b8c1e-0000-4000-8000-000000000009:1798002000000"),
+            signal("review", "review", "2026-12-23T05:00:00.000Z", "screen" to "task", "number" to "577").deliveredKeys)
+    }
 }

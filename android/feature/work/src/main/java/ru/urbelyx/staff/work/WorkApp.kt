@@ -109,6 +109,10 @@ import ru.urbelyx.staff.offline.WorkerDraftEntity
 import ru.urbelyx.staff.offline.PendingCompletionReviewEntity
 import ru.urbelyx.staff.offline.toApplication
 
+/** Как часто открытое приложение перечитывает сигналы. */
+private const val SIGNALS_REFRESH_MS = 20_000L
+private const val SIGNALS_SECTION = "signals"
+
 private fun traceRoomUiCollector(context: Context, source: String) {
     if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
     val onMainThread = Looper.myLooper() === Looper.getMainLooper()
@@ -245,6 +249,8 @@ fun WorkApp(
     var storingPhotos by remember { mutableStateOf(false) }
     // Отчёты с телефона, которые сервер сохранил и ждёт по ним подтверждения или решения (договор 0.38.0).
     val reports = remember(baseUrl, appVersionName) { ReportsState(runCatching { ru.urbelyx.staff.network.TaskReportsApi(baseUrl, appVersionName, handleAppUpdate) }.getOrNull()) }
+    // Сигналы ядра (договор 0.37.0): кому сообщили, кто принял. Правила и сроки — в ядре.
+    val signals = remember(baseUrl, appVersionName) { SignalsState(runCatching { ru.urbelyx.staff.network.SignalsApi(baseUrl, appVersionName, handleAppUpdate) }.getOrNull()) }
     suspend fun restoreCachedAssignments(key: String) {
         val cached = withContext(Dispatchers.IO) { offlineRepository.cachedApplications(key) }
         val freshCutoff = System.currentTimeMillis() - WorkerOfflineRepository.CACHE_ACTIVE_TTL_MILLIS
@@ -471,10 +477,41 @@ fun WorkApp(
     val reportUser = staffSession?.login ?: session?.login.orEmpty()
     fun reportsSlot(title: String, list: List<ru.urbelyx.staff.network.TaskReport>): (@Composable () -> Unit)? =
         list.takeIf { it.isNotEmpty() }?.let { shown -> { ReportList(title, shown, reportUser, onOpen = openReport) } }
+    // Пока приложение на экране, сигналы перечитываются сами; в фоне о них сообщают уведомления.
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(token, readinessRefreshKey) {
+        val activeToken = token ?: run { signals.clear(); return@LaunchedEffect }
+        while (true) {
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) signals.refresh(activeToken)
+            delay(SIGNALS_REFRESH_MS)
+        }
+    }
+    fun showSignals(tab: SignalTab) {
+        workersOpen = false; workerCard = null; foremanSelected = null; sectionState.close(); area = StaffArea.WORK; error = null; notice = null
+        scope.launch { token?.let { signals.show(it, tab) } }
+    }
+    fun openSignalTask(number: Long) {
+        scope.launch {
+            loading = true
+            try { openStaffApplication(number) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
+        }
+    }
+    val signalActions = SignalActions(
+        act = { signal, action -> scope.launch { token?.let { signals.act(it, signal, action, ::applyUnauthorized) } } },
+        open = { signal ->
+            val number = signal.taskNumber
+            when {
+                signal.kind.startsWith("report_") -> scope.launch { token?.let { reports.load(it, signal.subjectId, ::applyUnauthorized) } }
+                number != null && staffSession != null -> openSignalTask(number)
+                else -> Unit
+            }
+        },
+    )
     val cardExtraActions: (@Composable () -> Unit)? = foremanSelected?.takeIf { opened ->
-        cardTalk.visible || reports.ofTask.isNotEmpty() || staffSession?.let { extraActionsFor(opened, it.capabilities).let { (close, reply) -> close || reply } } == true
+        signals.ofTask.isNotEmpty() || cardTalk.visible || reports.ofTask.isNotEmpty() || staffSession?.let { extraActionsFor(opened, it.capabilities).let { (close, reply) -> close || reply } } == true
     }?.let { opened -> @Composable { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val profile = staffSession
+        SignalBlock("Сигналы по заявке", signals.ofTask, signals, signalActions, inCard = true)
         reportsSlot("Отчёты с телефона", reports.ofTask)?.invoke()
         if (cardTalk.visible) ResidentTalkCard(
             state = cardTalk, enabled = !busy && !loading,
@@ -715,6 +752,8 @@ fun WorkApp(
         val number = selected?.application?.id ?: foremanSelected?.id
         val activeToken = token
         if (number == null || activeToken == null) reports.leaveTask() else reports.loadTask(activeToken, number)
+        val staffNumber = foremanSelected?.id
+        if (staffNumber == null || activeToken == null) signals.leaveTask() else signals.loadTask(activeToken, staffNumber)
     }
     /** Исправить отклонённый отчёт — в карточке заявки. Самой заявки у прежнего исполнителя может уже не быть: хватает номера. */
     suspend fun correctReport(report: ru.urbelyx.staff.network.TaskReport) {
@@ -820,6 +859,21 @@ fun WorkApp(
                                     finally { loading = false }
                                 }
 }
+    /** Над списком заявок: сначала сигналы, потом отчёты. Свой отчёт работник видит в «Отчётах» — второй раз о нём не пишем. */
+    fun listSlot(reportsTitle: String): (@Composable () -> Unit)? {
+        val shown = if (staffSession == null) signals.mine.filter { it.kind != "report_confirm" } else signals.mine
+        val reportList = reportsSlot(reportsTitle, reports.waiting)
+        val message = signals.notice != null || signals.error != null
+        if (shown.isEmpty() && !message && reportList == null) return null
+        val actions = SignalActions(signalActions.act) { signal ->
+            val known = applications.firstOrNull { staffSession == null && it.id == signal.taskNumber && !signal.kind.startsWith("report_") }
+            if (known != null) openWorkerTask(known) else signalActions.open(signal)
+        }
+        return { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SignalBlock("Сигналы", shown, signals, actions, onAll = if (staffSession != null) ({ showSignals(SignalTab.MINE) }) else null)
+            reportList?.invoke()
+        } }
+    }
     // Нажали на уведомление: открыть заявку (или главный экран). До входа запрос ждёт, после — выполняется один раз.
     LaunchedEffect(pushOpen, session?.login, staffSession?.id) {
         val open = pushOpen ?: return@LaunchedEffect
@@ -832,9 +886,15 @@ fun WorkApp(
             open.screen == "resident_chat" -> { area = StaffArea.HOME; notice = appContext.getString(R.string.staff_push_resident_chat_hint) }
             open.screen == "login_request" -> loginRequestCheck++
             open.screen == "report" && open.requestId.isNotBlank() -> token?.let { reports.load(it, open.requestId, ::applyUnauthorized) }
+            // Сводка и сигнал не о заявке (например, об отключении) открывают раздел «Сигналы».
+            open.type == "digest" && staffSession != null -> showSignals(SignalTab.DIGEST)
+            open.signalId.isNotBlank() && applicationId == null && staffSession != null -> showSignals(SignalTab.MINE)
             open.screen == "application" && applicationId != null && staffSession != null -> {
                 loading = true
-                try { openStaffApplication(applicationId) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
+                try { openStaffApplication(applicationId) } catch (failure: Exception) {
+                    // Сигнал прав не добавляет: заявку другой службы ядро не откроет, но сам сигнал человек увидеть и принять может.
+                    if (open.signalId.isNotBlank() && (failure as? WorkerApiException)?.status.let { it == 403 || it == 404 }) showSignals(SignalTab.MINE) else applyUnauthorized(failure)
+                } finally { loading = false }
             }
             open.screen == "application" && applicationId != null -> {
                 val known = applications.firstOrNull { it.id == applicationId }
@@ -893,6 +953,7 @@ fun WorkApp(
         staffApplicationOpen = foremanSelected != null, workersOpen = staffSession != null && workersOpen, workerCardOpen = workerCard != null,
         workerTaskOpen = selected != null,
         sectionOpen = staffSession != null && sectionState.isOpen, sectionCardOpen = sectionState.card != null, reportOpen = reports.open != null,
+        signalsOpen = staffSession != null && signals.tab != null,
     )
     androidx.activity.compose.BackHandler(enabled = backStep != null) {
         when (backStep) {
@@ -904,6 +965,7 @@ fun WorkApp(
                 foremanSelected = null; foremanAssigneePickerOpen = false; error = null; notice = null
                 reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap()
             }
+            BackStep.CLOSE_SIGNALS -> signals.close()
             BackStep.CLOSE_SECTION_CARD -> sectionState.closeCard()
             BackStep.CLOSE_SECTION -> { sectionState.close(); area = StaffArea.WORK; error = null; notice = null }
             BackStep.CLOSE_WORKER_CARD -> { workerCard = null; error = null; notice = null }
@@ -938,11 +1000,13 @@ fun WorkApp(
                 val reload: () -> Unit = { scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } }
                 ru.urbelyx.staff.design.ui.RoleDrawerSheet(
                     roleSession,
-                    sections = staff.modules.filter { it.isServerView }.sortedBy { it.order }
+                    sections = listOf(ru.urbelyx.staff.design.ui.DrawerSection(SIGNALS_SECTION, "Сигналы", "signal")) + staff.modules.filter { it.isServerView }.sortedBy { it.order }
                         .map { ru.urbelyx.staff.design.ui.DrawerSection(it.id, it.title.orEmpty(), it.icon) },
-                    selectedSection = sectionState.sectionId,
-                    onSection = { id ->
+                    selectedSection = if (signals.tab != null) SIGNALS_SECTION else sectionState.sectionId,
+                    onSection = section@{ id ->
                         closeMenu()
+                        if (id == SIGNALS_SECTION) { showSignals(SignalTab.MINE); return@section }
+                        signals.close()
                         workersOpen = false; workerCard = null; foremanSelected = null; area = StaffArea.WORK; error = null; notice = null
                         sectionState.open(id)
                         runSection { activeApi, activeToken -> sectionState.reload(activeApi, activeToken, sectionFailure) }
@@ -958,6 +1022,7 @@ fun WorkApp(
                     onSelect = { destination ->
                         closeMenu()
                         sectionState.close()
+                        signals.close()
                         workersOpen = destination == ru.urbelyx.staff.model.Destination.WORKERS
                         if (workersOpen) { workerCard = null; scope.launch { loading = true; try { refreshWorkers() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } }
                         else when (destination) {
@@ -1002,6 +1067,11 @@ fun WorkApp(
                         foremanSelected = null; foremanAssigneePickerOpen = false; error = null; notice = null
                         reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap()
                     }) { ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true }) }
+                } else if (session != null && staffSession != null && signals.tab != null) {
+                    ru.urbelyx.staff.design.ui.TopBar("Сигналы", session!!.displayName.takeIf { it.isNotBlank() }, onMenu = openMenu) {
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode || signals.stale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                        IconButton(onClick = { scope.launch { token?.let { signals.refresh(it) } } }, modifier = Modifier.testTag("refresh_signals")) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.staff_refresh)) }
+                    }
                 } else if (session != null && staffSession != null && sectionState.isOpen) {
                     val sectionTitle = staffSession!!.modules.firstOrNull { it.id == sectionState.sectionId }?.title ?: sectionState.page?.title.orEmpty()
                     if (sectionState.card != null) ru.urbelyx.staff.design.ui.TopBar(sectionTitle, null, onBack = { sectionState.closeCard() }, backTag = "section_card_back") {
@@ -1072,7 +1142,7 @@ fun WorkApp(
         ) { insets ->
             // Плавная смена экранов: новый экран проявляется за 160 мс (одна копия экрана, без двойной отрисовки).
             val screenKey = listOf(staffSession != null, area, selected?.application?.id, foremanSelected?.id, workersOpen, workerCard?.worker?.id, showReadiness,
-                sectionState.sectionId, sectionState.card != null, reports.open?.id)
+                sectionState.sectionId, sectionState.card != null, reports.open?.id, signals.tab != null)
             Box(Modifier.fillMaxSize().padding(insets)) {
                 androidx.compose.runtime.key(screenKey) { ru.urbelyx.staff.design.ui.FadeIn {
                 if (pendingAppUpdate != null) {
@@ -1222,6 +1292,13 @@ fun WorkApp(
                         loadPhoto = { photoId, small -> reports.photo(token!!, photoId, small) },
                         onAction = { action -> reports.open?.let { actOnReport(it, action) } },
                     )
+                    foremanSelected == null && staffSession != null && signals.tab != null -> SignalsScreen(
+                        state = signals, actions = signalActions, onOpenTask = ::openSignalTask,
+                        tabs = SignalTab.entries.filter {
+                            when (it) { SignalTab.MINE -> true; SignalTab.DIGEST -> "signals.digest" in staffSession!!.capabilities; else -> "queue.read" in staffSession!!.capabilities }
+                        },
+                        onTab = { tab -> scope.launch { token?.let { signals.show(it, tab) } } },
+                    )
                     foremanSelected != null -> if (staffSession?.capabilities?.contains("application.history.read") == true) {
                         AdsReviewScreen(
                             aiSuggestions = cardAiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(),
@@ -1343,7 +1420,7 @@ fun WorkApp(
                             showDispatchFilters = staffSession?.capabilities?.contains("queue.read") == true,
                             filterCounts = foremanCounts,
                             pendingReviews = pendingReviewOperations,
-                            reports = reportsSlot("Отчёты ждут", reports.waiting),
+                            reports = listSlot("Отчёты ждут"),
                             aiSuggestions = aiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(), aiEnabled = !busy,
                             onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
                             onAiOpen = { suggestion -> scope.launch { loading = true; error = null; try { openStaffApplication(suggestion.applicationId) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
@@ -1478,7 +1555,7 @@ fun WorkApp(
                             busy = loading,
                             error = error,
                             onSelect = openWorkerTask,
-                            reports = reportsSlot("Отчёты", reports.waiting),
+                            reports = listSlot("Отчёты"),
                         )
                         StaffArea.OBJECTS -> UnavailableCoreSection(appContext.getString(R.string.staff_nav_houses), appContext.getString(R.string.staff_houses_detail_unavailable))
                         StaffArea.MESSAGES -> UnavailableCoreSection(appContext.getString(R.string.staff_nav_messages), appContext.getString(R.string.staff_messages_detail_unavailable))

@@ -31,6 +31,8 @@ internal object CoreSessions {
         fun wide(permission: String) = grants[permission].orEmpty().any { it == "service" || it == "org" }
         return buildSet {
             if (wide("tasks.view")) { add("queue.read"); add("application.read"); add("application.history.read") }
+            // Сводка директора (GET /signals/digest): просмотр заявок по всей организации.
+            if ("org" in grants["tasks.view"].orEmpty()) add("signals.digest")
             if (grants.containsKey("tasks.assign")) add("application.update")
             if (grants.containsKey("tasks.confirm")) add("application.completion_review")
             if (grants.containsKey("tasks.resolve")) add("application.exception_close")

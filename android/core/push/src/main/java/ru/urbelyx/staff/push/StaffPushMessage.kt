@@ -15,6 +15,9 @@ data class StaffPushMessage(
     val publicNumber: String,
     val requestId: String,
     val sessionKind: String,
+    /** Сигнал ядра (modules/signals): его принимают, а пока не приняли — повторяют. */
+    val signalId: String = "",
+    val sentAt: String = "",
 ) {
     val isSessionRevoked: Boolean get() = type == TYPE_SESSION_REVOKED
 
@@ -33,8 +36,15 @@ data class StaffPushMessage(
         }
     }
 
-    /** Стабильный id уведомления: одно событие по одной заявке — одна строка в шторке. */
-    val notificationKey: String get() = pollingKey ?: listOf(type, applicationId?.toString().orEmpty(), requestId).joinToString(":")
+    /**
+     * Что фоновая проверка уже не должна показывать. У сигнала ключ со временем отправки: повтор того же сигнала — новый ключ.
+     */
+    val deliveredKeys: List<String> get() = listOfNotNull(pollingKey, signalId.takeIf { it.isNotEmpty() }?.let { id ->
+        ru.urbelyx.staff.network.signalMillis(sentAt)?.let { ru.urbelyx.staff.network.StaffSignal.alertKeyOf(id, it) }
+    })
+
+    /** Стабильный id уведомления: одно событие по одной заявке — одна строка в шторке. Повтор сигнала заменяет прежнюю строку и звонит снова. */
+    val notificationKey: String get() = signalId.takeIf { it.isNotEmpty() }?.let { "signal:$it" } ?: pollingKey ?: listOf(type, applicationId?.toString().orEmpty(), requestId).joinToString(":")
 
     companion object {
         const val TYPE_SESSION_REVOKED = "session_revoked"
@@ -74,6 +84,8 @@ data class StaffPushMessage(
                 publicNumber = clean(data["publicNumber"], 32),
                 requestId = (if (coreReport) data["reportId"] else data["requestId"])?.takeIf { REQUEST_ID.matches(it) }.orEmpty(),
                 sessionKind = data["sessionKind"]?.takeIf { it == "staff" || it == "worker" }.orEmpty(),
+                signalId = data["signalId"]?.takeIf { REQUEST_ID.matches(it) }.orEmpty(),
+                sentAt = data["sentAt"].orEmpty().take(40),
             )
         }
 
