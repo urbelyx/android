@@ -1,0 +1,111 @@
+package ru.urbelyx.staff.work
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import ru.urbelyx.staff.design.ui.StaffUiTheme
+import ru.urbelyx.staff.network.SignalAction
+import ru.urbelyx.staff.network.SignalRecipient
+import ru.urbelyx.staff.network.StaffSignal
+
+/** Сигнал в приложении: кнопки только по отметкам ядра, «ушло на телефон» не выдаётся за «принял». Данные выдуманные. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
+class SignalScreenTest {
+    @get:Rule val compose = createComposeRule()
+    private val pressed = mutableListOf<SignalAction>()
+    private val ended = mutableListOf<String>()
+    private val opened = mutableListOf<String>()
+
+    private val gas = StaffSignal(
+        id = "g", kind = "emergency", subjectId = "t1", taskId = "t1", taskNumber = 412, title = "Запах газа", address = "ул. Учебная, 1", serviceName = "ЖЭУ-1", state = "open",
+        openedAt = "2026-12-23T05:00:00Z", nextAt = "2026-12-23T05:05:00Z", acceptedByName = "", acceptedAt = "", endedAt = "", confirmed = false, reports = 2, noDuty = true, unreached = false,
+        handover = false, canAccept = true, canRelease = false, canConfirm = true,
+        recipients = listOf(SignalRecipient("p", "Тестов Т. Т.", "chief", "2026-12-23T05:00:00Z", "2026-12-23T05:00:01Z")),
+    )
+
+    private fun show(signal: StaffSignal) = compose.setContent {
+        StaffUiTheme { SignalCard(signal, busy = false, actions = SignalActions({ _, action, kinds -> pressed += action; ended += kinds }, { opened += it.id })) }
+    }
+
+    @Test fun acceptIsOnePress() {
+        show(gas)
+        compose.onNodeWithText("Возможная авария").assertIsDisplayed()
+        compose.onNodeWithText("Никто не принял").assertExists()
+        compose.onNodeWithText("Дежурного диспетчера не было").assertExists()
+        compose.onNodeWithTag("signal_release_g").assertDoesNotExist()
+        compose.onNodeWithTag("signal_accept_g").performClick()
+        assertEquals(listOf(SignalAction.ACCEPT), pressed)
+    }
+
+    @Test fun removingTheEmergencyMarkAsksFirst() {
+        show(gas)
+        compose.onNodeWithTag("signal_dismiss_g").performClick()
+        assertEquals(emptyList<SignalAction>(), pressed)
+        compose.onNodeWithTag("signal_dismiss_sure").performClick()
+        assertEquals(listOf(SignalAction.DISMISS), pressed)
+    }
+
+    @Test fun endingTheEmergencyAsksFirst() {
+        show(gas)
+        compose.onNodeWithTag("signal_resolve_g").performClick()
+        assertEquals(emptyList<SignalAction>(), pressed)
+        compose.onNodeWithTag("signal_resolve_sure").performClick()
+        assertEquals(listOf(SignalAction.RESOLVE), pressed)
+    }
+
+    @Test fun severalDangersEndOneByOne() {
+        show(gas.copy(dangers = listOf("gas", "burst")))
+        compose.onNodeWithText("Опасности: газ, прорыв горячей воды").assertExists()
+        compose.onNodeWithTag("signal_resolve_g").performClick()
+        compose.onNodeWithTag("signal_resolve_sure").assertIsNotEnabled()
+        compose.onNodeWithTag("signal_danger_gas").performClick()
+        compose.onNodeWithTag("signal_resolve_sure").performClick()
+        assertEquals(listOf(SignalAction.RESOLVE), pressed)
+        assertEquals(listOf("gas"), ended)
+    }
+
+    @Test fun newDangerTakesTheQuestionAway() {
+        val shown = mutableStateOf(gas.copy(dangerAt = "2026-12-23T05:00:00Z"))
+        compose.setContent { StaffUiTheme { SignalCard(shown.value, busy = false, actions = SignalActions({ _, action, kinds -> pressed += action; ended += kinds }, {})) } }
+        compose.onNodeWithTag("signal_resolve_g").performClick()
+        compose.onNodeWithTag("signal_resolve_sure").assertExists()
+        shown.value = gas.copy(dangerAt = "2026-12-23T05:10:00Z")
+        compose.waitForIdle()
+        compose.onNodeWithTag("signal_resolve_sure").assertDoesNotExist()
+        assertEquals(emptyList<SignalAction>(), pressed)
+    }
+
+    @Test fun deliveryIsNotAcceptance() {
+        show(gas.copy(canAccept = false, canConfirm = false))
+        compose.onNodeWithTag("signal_accept_g").assertDoesNotExist()
+        compose.onNodeWithTag("signal_who_g").performClick()
+        compose.onNodeWithText("Тестов Т. Т., начальник службы").assertExists()
+        compose.onNodeWithText("ушло на телефон", substring = true).assertExists()
+        compose.onNodeWithText("Никто не принял").assertExists()
+    }
+
+    @Test fun signalWithoutAddressDoesNotOpenTheApplication() {
+        show(gas.copy(address = ""))
+        compose.onNodeWithText("Запах газа").performClick()
+        assertEquals(emptyList<String>(), opened)
+    }
+
+    @Test fun notAcceptedEmergenciesComeFirst() {
+        val old = gas.copy(id = "old", kind = "overdue", openedAt = "2026-12-22T05:00:00Z")
+        val taken = gas.copy(id = "taken", state = "accepted", openedAt = "2026-12-21T05:00:00Z")
+        assertEquals(listOf("g", "old", "taken"), SignalTexts.sorted(listOf(taken, old, gas)).map { it.id })
+        assertEquals("№412 · Запах газа · ЖЭУ-1 · обращений: 2", SignalTexts.meta(gas))
+        assertEquals(listOf("59 мин.", "47 ч", "3 дн."), listOf(59L, 47 * 60L, 72 * 60L).map(SignalTexts::waiting))
+    }
+}

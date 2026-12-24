@@ -29,6 +29,9 @@ interface StaffSyncGateway {
     /** Назначение с версией заявки, которую видел человек: если её с тех пор изменили, ядро ответит 409. */
     fun assignSeen(applicationId: Long, assigneeUserId: Long, operationId: String, seenVersion: Int?) = assign(applicationId, assigneeUserId, operationId)
     fun review(applicationId: Long, reportId: Long, decision: String, note: String, operationId: String)
+    /** Решение по отчёту с версией карточки, которую видел человек: появилась опасность — ядро ответит 409. */
+    fun reviewSeen(applicationId: Long, reportId: Long, decision: String, note: String, operationId: String, seenVersion: Int?) =
+        review(applicationId, reportId, decision, note, operationId)
     /** «Да / Нет» по подсказке ИИ. Ответ accepted / rejected / outdated одинаково завершает команду. */
     fun decideAi(suggestionId: Long, accept: Boolean) {}
     /** Команда раздела модуля с её ключом повтора. */
@@ -48,7 +51,7 @@ interface StaffPendingStore {
     suspend fun pendingCommands(profileKey: String): List<PendingStaffCommandEntity> = emptyList()
     suspend fun clearCommand(command: PendingStaffCommandEntity) {}
     suspend fun failCommand(command: PendingStaffCommandEntity, reason: String) {}
-    /** Версия заявки на момент, когда человек сделал назначение (без сети); null — неизвестна. */
+    /** Версия заявки на момент, когда человек сделал назначение или решил по отчёту (без сети); null — неизвестна. */
     suspend fun seenVersion(operationId: String): Int? = null
 }
 
@@ -75,7 +78,7 @@ class StaffCommandProcessor(
             }
         }
         for (operation in store.pendingReviews(profileKey).filter { it.error == null }) {
-            when (val outcome = send { gateway.review(operation.applicationId, operation.reportId, operation.decision, operation.note, operation.operationId) }) {
+            when (val outcome = send { gateway.reviewSeen(operation.applicationId, operation.reportId, operation.decision, operation.note, operation.operationId, store.seenVersion(operation.operationId)) }) {
                 Outcome.Done -> store.clearReview(operation)
                 is Outcome.Refused -> store.failReview(operation, outcome.reason)
                 Outcome.Retry -> return PassResult.RETRY
@@ -147,6 +150,9 @@ class StaffCommandSyncWorker(context: Context, params: WorkerParameters) : Corou
             }
             override fun review(applicationId: Long, reportId: Long, decision: String, note: String, operationId: String) {
                 api.reviewCompletion(token, applicationId, reportId, decision, note, operationId)
+            }
+            override fun reviewSeen(applicationId: Long, reportId: Long, decision: String, note: String, operationId: String, seenVersion: Int?) {
+                api.reviewCompletion(token, applicationId, reportId, decision, note, operationId, seenVersion)
             }
             override fun decideAi(suggestionId: Long, accept: Boolean) { api.decideAiSuggestion(token, suggestionId, accept) }
             override fun command(method: String, path: String, body: String, operationId: String) {
