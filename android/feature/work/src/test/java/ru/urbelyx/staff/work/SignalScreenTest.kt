@@ -59,6 +59,14 @@ class SignalScreenTest {
         assertEquals(listOf(SignalAction.ACCEPT), pressed)
     }
 
+    @Test fun unreadResidentMessageSaysWhereToReadIt() {
+        show(gas.copy(kind = "unparsed", taskId = "", taskNumber = null, title = "Сообщение жителя не разобрано", address = "", canConfirm = false))
+        compose.onNodeWithText("Прочитайте сообщение").assertIsDisplayed()
+        compose.onNodeWithText("Сообщение жителя не разобрано").assertIsDisplayed()
+        compose.onNodeWithText("Само сообщение — в панели, раздел «Заявки», вверху списка.").assertIsDisplayed()
+        compose.onNodeWithTag("signal_accept_g").assertExists()
+    }
+
     @Test fun removingTheEmergencyMarkAsksFirst() {
         show(gas)
         compose.onNodeWithTag("signal_dismiss_g").performClick()

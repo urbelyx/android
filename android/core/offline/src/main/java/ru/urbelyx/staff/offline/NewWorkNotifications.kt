@@ -99,7 +99,7 @@ internal object WorkItems {
     private val SIGNAL_TITLES = mapOf("emergency" to "Похоже на аварию", "overdue" to "Заявка просрочена", "not_taken" to "Заявку никто не взял",
         "unclassified" to "Нужно разобрать заявку", "review" to "Примите работу", "not_accepted" to "Исполнители не приняли заявку", "needs_manual" to "Назначьте исполнителя",
         "report_confirm" to "Подтвердите отчёт", "report_review" to "Отчёт ждёт решения", "transfer_request" to "Вам передают заявку", "transfer_dispute" to "Передачу не приняли",
-        "outage_check" to "Уточните отключение")
+        "outage_check" to "Уточните отключение", "unparsed" to "Сообщение жителя не разобрано")
 
     fun aiSuggestions(suggestions: List<ru.urbelyx.staff.network.AiSuggestion>) = suggestions.map {
         WorkItem("ai:${it.id}", "Подсказка ИИ ${it.applicationNumber}", listOf(it.title, it.text).filter(String::isNotBlank).joinToString(" · "), "Подсказка по заявке")

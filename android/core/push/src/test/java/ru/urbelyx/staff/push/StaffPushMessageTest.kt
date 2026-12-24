@@ -163,7 +163,7 @@ class StaffPushMessageTest {
     }
 
     @Test fun signalsThatNeedAnAnswerUseTheUrgentChannel() {
-        for (type in listOf("escalated", "unclassified", "not_accepted", "needs_manual", "transfer_request", "transfer_dispute", "outage_check")) {
+        for (type in listOf("escalated", "unclassified", "not_accepted", "needs_manual", "transfer_request", "transfer_dispute", "outage_check", "unparsed")) {
             val message = signal(type, "escalated", "2026-12-23T05:00:00.000Z", "screen" to "home")
             assertEquals(StaffPushChannel.ESCALATED, message.channel)
             assertTrue(message.channel.urgent)

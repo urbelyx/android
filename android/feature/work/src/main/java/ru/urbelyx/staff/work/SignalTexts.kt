@@ -18,12 +18,13 @@ internal object SignalTexts {
         "transfer_request" -> "Просят принять в службу"
         "transfer_dispute" -> "Спор о службе"
         "outage_check" -> "Уточните отключение"
+        "unparsed" -> "Прочитайте сообщение"
         else -> "Требует внимания"
     }
 
     fun tone(signal: StaffSignal): Tone = when (signal.kind) {
         "emergency" -> Tone.OVERDUE
-        "overdue", "not_taken", "unclassified", "not_accepted", "needs_manual" -> Tone.RETURNED
+        "overdue", "not_taken", "unclassified", "not_accepted", "needs_manual", "unparsed" -> Tone.RETURNED
         "review", "report_review" -> Tone.REVIEW
         else -> Tone.NEW
     }
@@ -54,6 +55,9 @@ internal object SignalTexts {
         signal.serviceName,
         if (signal.reports > 1) "обращений: ${signal.reports}" else "",
     ).filter { it.isNotBlank() }.joinToString(" · ")
+
+    /** Чего в приложении сделать нельзя, говорим прямо: слова жителя, «Завести заявку» и «Заявка не нужна» есть только в панели. */
+    fun where(signal: StaffSignal): String = if (signal.kind == "unparsed" && signal.state != "ended") "Само сообщение — в панели, раздел «Заявки», вверху списка." else ""
 
     fun accept(signal: StaffSignal): String = if (signal.kind == "unclassified") "Взять на разбор" else "Принять"
 
