@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -23,6 +25,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -44,17 +47,20 @@ import ru.urbelyx.staff.design.ui.FilterTabs
 import ru.urbelyx.staff.design.ui.PrimaryButton
 import ru.urbelyx.staff.design.ui.SecondaryButton
 import ru.urbelyx.staff.design.ui.SectionTitle
+import ru.urbelyx.staff.design.ui.StaffTextField
 import ru.urbelyx.staff.design.ui.StatusPill
 import ru.urbelyx.staff.design.ui.staffPalette
 import ru.urbelyx.staff.network.SignalAction
 import ru.urbelyx.staff.network.SignalDigestPart
+import ru.urbelyx.staff.network.SignalVerdict
 import ru.urbelyx.staff.network.StaffSignal
 
 private const val SHOWN_ABOVE_LIST = 3
+private const val MAX_BASIS = 1000
 private const val STALE = "Нет связи с сервером. Список мог измениться."
 
 /** Что нужно экранам от сигналов: состояние, нажатие и куда вести. */
-internal class SignalActions(val act: (StaffSignal, SignalAction, List<String>) -> Unit, val open: (StaffSignal) -> Unit)
+internal class SignalActions(val act: (StaffSignal, SignalAction, SignalVerdict) -> Unit, val open: (StaffSignal) -> Unit)
 
 /** Сигналы над списком заявок или в карточке. Нет сигналов — нет и блока. */
 @Composable
@@ -106,7 +112,7 @@ internal fun SignalCard(signal: StaffSignal, busy: Boolean, actions: SignalActio
                 Text(StaffLanguage.dateTime(context, person.notifiedAt) + if (person.sentAt.isNotBlank()) " · ушло на телефон" else " · только в панели и приложении", color = p.muted, fontSize = 13.sp)
             }
         }
-        SignalButtons(signal, busy) { action, kinds -> actions.act(signal, action, kinds) }
+        SignalButtons(signal, busy) { action, verdict -> actions.act(signal, action, verdict) }
     }
 }
 
@@ -134,44 +140,48 @@ private fun SignalStateLines(signal: StaffSignal) {
 }
 
 @Composable
-private fun SignalButtons(signal: StaffSignal, busy: Boolean, onAct: (SignalAction, List<String>) -> Unit) {
+private fun SignalButtons(signal: StaffSignal, busy: Boolean, onAct: (SignalAction, SignalVerdict) -> Unit) {
     // Пока человек думал над вопросом, назвали новую опасность — вопрос снимается: ответ относился к прежней.
     var asked by rememberSaveable(signal.id, signal.dangerAt) { mutableStateOf("") }
+    // Текст живёт здесь, а не в вопросе: пропала связь — повтор уйдёт с теми же словами и тем же ключом.
+    val basis = rememberSaveable(signal.id, signal.dangerAt) { mutableStateOf("") }
     val tag = { action: SignalAction -> Modifier.testTag("signal_${action.path}_${signal.id}") }
-    if (signal.canAccept) PrimaryButton(SignalTexts.accept(signal), onClick = { onAct(SignalAction.ACCEPT, emptyList()) }, enabled = !busy, modifier = tag(SignalAction.ACCEPT))
-    if (signal.canConfirm && !signal.confirmed) SecondaryButton("Подтвердить аварию", onClick = { onAct(SignalAction.CONFIRM, emptyList()) }, enabled = !busy, height = 48.dp, modifier = tag(SignalAction.CONFIRM))
-    if (signal.canRelease) SecondaryButton("Передать дальше", onClick = { onAct(SignalAction.RELEASE, emptyList()) }, enabled = !busy, height = 48.dp, modifier = tag(SignalAction.RELEASE))
+    if (signal.canAccept) PrimaryButton(SignalTexts.accept(signal), onClick = { onAct(SignalAction.ACCEPT, SignalVerdict()) }, enabled = !busy, modifier = tag(SignalAction.ACCEPT))
+    if (signal.canConfirm && !signal.confirmed) SecondaryButton("Подтвердить аварию", onClick = { onAct(SignalAction.CONFIRM, SignalVerdict()) }, enabled = !busy, height = 48.dp, modifier = tag(SignalAction.CONFIRM))
+    if (signal.canRelease) SecondaryButton("Передать дальше", onClick = { onAct(SignalAction.RELEASE, SignalVerdict()) }, enabled = !busy, height = 48.dp, modifier = tag(SignalAction.RELEASE))
     if (signal.canConfirm) SecondaryButton("Авария устранена", onClick = { asked = SignalAction.RESOLVE.path }, enabled = !busy, height = 48.dp, modifier = tag(SignalAction.RESOLVE))
     if (signal.canConfirm) SecondaryButton("Не авария", onClick = { asked = SignalAction.DISMISS.path }, enabled = !busy, height = 48.dp, modifier = tag(SignalAction.DISMISS))
     when (asked) {
-        SignalAction.DISMISS.path -> EndQuestion(signal, "dismiss", "Снять пометку аварии?" to "Что из этого не авария?", "Заявка останется и пойдёт обычным порядком.", "Снять пометку", { asked = "" }) { onAct(SignalAction.DISMISS, it) }
-        SignalAction.RESOLVE.path -> EndQuestion(signal, "resolve", "Опасности больше нет?" to "Что уже устранено?", "Сигнал закончится, после этого работу можно принять. Ремонт может продолжаться.", "Авария устранена", { asked = "" }) { onAct(SignalAction.RESOLVE, it) }
+        SignalAction.DISMISS.path -> EndQuestion(signal, basis, "dismiss", "Снять пометку аварии?" to "Что из этого не авария?", "Заявка останется и пойдёт обычным порядком.", "Как убедились, что опасности не было", "Снять пометку", { asked = "" }) { onAct(SignalAction.DISMISS, it) }
+        SignalAction.RESOLVE.path -> EndQuestion(signal, basis, "resolve", "Опасности больше нет?" to "Что уже устранено?", "Сигнал закончится, после этого работу можно принять. Ремонт может продолжаться.", "Кто и как проверил", "Авария устранена", { asked = "" }) { onAct(SignalAction.RESOLVE, it) }
     }
 }
 
 /** Опасностей несколько — человек отмечает, какие закончились; сами мы за него не выбираем. [title] — вопрос об одной и о нескольких. */
 @Composable
-private fun EndQuestion(signal: StaffSignal, tag: String, title: Pair<String, String>, text: String, yes: String, close: () -> Unit, onYes: (List<String>) -> Unit) {
+private fun EndQuestion(signal: StaffSignal, basisState: MutableState<String>, tag: String, title: Pair<String, String>, text: String, why: String, yes: String, close: () -> Unit, onYes: (SignalVerdict) -> Unit) {
     val p = staffPalette
     val many = signal.dangers.size > 1
     var chosen by rememberSaveable(signal.id, signal.dangerAt) { mutableStateOf(emptyList<String>()) }
-    val kinds = if (many) signal.dangers.filter { it in chosen } else signal.dangers
+    var basis by basisState
+    val ended = signal.dangers.map { it.id }.filter { !many || it in chosen }
     AlertDialog(onDismissRequest = close, containerColor = p.surface, shape = RoundedCornerShape(24.dp),
         title = { Text(if (many) title.second else title.first, color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold) },
         text = {
-            if (!many) Text(text, color = p.ink, fontSize = 15.sp, lineHeight = 21.sp) else Column {
-                Text("Об остальном сигнал продолжится.", color = p.ink, fontSize = 15.sp, lineHeight = 21.sp)
-                signal.dangers.forEach { kind ->
-                    val on = kind in chosen
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Checkbox) { chosen = if (on) chosen - kind else chosen + kind }
-                        .testTag("signal_danger_$kind"), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (many) "Об остальном сигнал продолжится." else text, color = p.ink, fontSize = 15.sp, lineHeight = 21.sp)
+                if (many) signal.dangers.forEach { danger ->
+                    val on = danger.id in chosen
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Checkbox) { chosen = if (on) chosen - danger.id else chosen + danger.id }
+                        .testTag("signal_danger_${danger.id}"), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(on, onCheckedChange = null)
-                        Text(SignalTexts.danger(kind), Modifier.padding(start = 12.dp), color = p.ink, fontSize = 15.sp, lineHeight = 21.sp)
+                        Text(danger.text, Modifier.padding(start = 12.dp), color = p.ink, fontSize = 15.sp, lineHeight = 21.sp)
                     }
                 }
+                StaffTextField(basis, { basis = it.take(MAX_BASIS) }, "Основание", Modifier.testTag("signal_basis"), singleLine = false, minLines = 2, placeholder = why)
             }
         },
-        confirmButton = { TextButton(onClick = { close(); onYes(kinds) }, enabled = !many || kinds.isNotEmpty(), modifier = Modifier.testTag("signal_${tag}_sure")) { Text(if (many) "Готово" else yes) } },
+        confirmButton = { TextButton(onClick = { close(); onYes(SignalVerdict(ended, basis.trim())) }, enabled = basis.isNotBlank() && (!many || ended.isNotEmpty()), modifier = Modifier.testTag("signal_${tag}_sure")) { Text(if (many) "Готово" else yes) } },
         dismissButton = { TextButton(onClick = close) { Text("Отмена", color = p.ink) } })
 }
 

@@ -9,6 +9,14 @@ import java.time.OffsetDateTime
 /** Кому сообщили. [sentAt] — когда ушло на телефон; это доставка, а не «принял». */
 data class SignalRecipient(val personId: String, val name: String, val reason: String, val notifiedAt: String, val sentAt: String)
 
+/** Одна опасность (договор 0.44.0): у каждой свой номер. Название присылает ядро — новый вид появляется без новой сборки приложения. */
+data class SignalDanger(val id: String, val title: String, val places: List<String> = emptyList()) {
+    val text: String get() = if (places.isEmpty()) title else "$title (${places.joinToString("; ")})"
+}
+
+/** Решение человека: какие опасности закончились и на каком основании. */
+data class SignalVerdict(val dangers: List<String> = emptyList(), val basis: String = "")
+
 /** Сигнал ядра (договор 0.37.0, `/signals`). Кому, когда и что можно нажать, решает ядро. */
 data class StaffSignal(
     val id: String,
@@ -38,8 +46,8 @@ data class StaffSignal(
     val recipients: List<SignalRecipient>,
     /** Когда последний раз назвали опасность; пусто — не называли или ядро этого ещё не присылает. */
     val dangerAt: String = "",
-    /** Опасности, которые назвали и ещё не закончили, от самой опасной: коды договора и «requests» — много обращений по дому. */
-    val dangers: List<String> = emptyList(),
+    /** Опасности, которые назвали и ещё не закончили, от самой опасной. */
+    val dangers: List<SignalDanger> = emptyList(),
 ) {
     /**
      * Ключ последнего обращения к человеку: повтор того же сигнала — новый ключ, поэтому он звонит снова.
@@ -84,7 +92,10 @@ data class StaffSignal(
                     SignalRecipient(it.optString("personId"), it.optString("name"), it.optString("reason"), it.coreText("notifiedAt").orEmpty(), it.coreText("sentAt").orEmpty())
                 },
                 dangerAt = json.coreText("dangerAt").orEmpty(),
-                dangers = json.optJSONArray("dangers").objects().map { it.optString("kind") },
+                dangers = json.optJSONArray("dangers").objects().map { danger ->
+                    val places = danger.optJSONArray("places")
+                    SignalDanger(danger.optString("id"), danger.optString("title"), (0 until (places?.length() ?: 0)).map { places!!.getString(it) })
+                },
             )
         }
     }
@@ -133,13 +144,14 @@ class SignalsApi(
 
     /**
      * [seenDanger] — [StaffSignal.dangerAt] с карточки человека: назвали новую опасность — ядро откажет, а не закончит аварию вслепую.
-     * Для конца аварии уходит всегда, даже пустым. [kinds] — какие опасности закончились; об остальных сигнал продолжится.
+     * Для конца аварии уходит всегда, даже пустым. [verdict] — какие опасности закончились и почему; об остальных сигнал продолжится.
      */
-    fun act(token: String, id: String, action: SignalAction, key: String, seenDanger: String = "", kinds: List<String> = emptyList()): StaffSignal {
+    fun act(token: String, id: String, action: SignalAction, key: String, seenDanger: String = "", verdict: SignalVerdict = SignalVerdict()): StaffSignal {
         val body = JSONObject()
         if (action == SignalAction.DISMISS || action == SignalAction.RESOLVE) {
             body.put("dangerAt", seenDanger.ifBlank { JSONObject.NULL })
-            if (kinds.isNotEmpty()) body.put("kinds", JSONArray(kinds))
+            body.put("basis", verdict.basis)
+            if (verdict.dangers.isNotEmpty()) body.put("dangers", JSONArray(verdict.dangers))
         }
         return StaffSignal.fromJson(http.json("POST", "/signals/${CoreHttp.q(id)}/${action.path}", token, body, key))
     }

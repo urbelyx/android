@@ -42,24 +42,10 @@ internal object SignalTexts {
         else -> "сотрудник"
     }
 
-    fun danger(code: String): String = when (code) {
-        "gas" -> "газ"
-        "carbon_monoxide" -> "угарный газ"
-        "trapped" -> "человек не может выйти"
-        "medical" -> "человеку плохо"
-        "fire" -> "огонь или дым"
-        "electric_water" -> "вода у электричества"
-        "burst" -> "прорыв горячей воды"
-        "explosion" -> "взрыв"
-        "lift_trapped" -> "застряли в лифте"
-        "requests" -> "много обращений по дому"
-        else -> "житель сообщил об опасности"
-    }
-
     fun dangers(signal: StaffSignal): String = when (signal.dangers.size) {
         0 -> ""
-        1 -> "Опасность: ${danger(signal.dangers.single())}"
-        else -> "Опасности: ${signal.dangers.joinToString(", ") { danger(it) }}"
+        1 -> "Опасность: ${signal.dangers.single().text}"
+        else -> "Опасности: ${signal.dangers.joinToString(", ") { it.text }}"
     }
 
     fun meta(signal: StaffSignal): String = listOf(

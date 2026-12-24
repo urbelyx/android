@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -15,6 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import ru.urbelyx.staff.design.ui.StaffUiTheme
 import ru.urbelyx.staff.network.SignalAction
+import ru.urbelyx.staff.network.SignalDanger
 import ru.urbelyx.staff.network.SignalRecipient
 import ru.urbelyx.staff.network.StaffSignal
 
@@ -25,6 +27,7 @@ class SignalScreenTest {
     @get:Rule val compose = createComposeRule()
     private val pressed = mutableListOf<SignalAction>()
     private val ended = mutableListOf<String>()
+    private val basis = mutableListOf<String>()
     private val opened = mutableListOf<String>()
 
     private val gas = StaffSignal(
@@ -35,7 +38,7 @@ class SignalScreenTest {
     )
 
     private fun show(signal: StaffSignal) = compose.setContent {
-        StaffUiTheme { SignalCard(signal, busy = false, actions = SignalActions({ _, action, kinds -> pressed += action; ended += kinds }, { opened += it.id })) }
+        StaffUiTheme { SignalCard(signal, busy = false, actions = SignalActions({ _, action, verdict -> pressed += action; ended += verdict.dangers; basis += verdict.basis }, { opened += it.id })) }
     }
 
     @Test fun acceptIsOnePress() {
@@ -52,7 +55,10 @@ class SignalScreenTest {
         show(gas)
         compose.onNodeWithTag("signal_dismiss_g").performClick()
         assertEquals(emptyList<SignalAction>(), pressed)
+        compose.onNodeWithTag("signal_dismiss_sure").assertIsNotEnabled()
+        compose.onNodeWithTag("signal_basis").performTextInput("Проверил мастер")
         compose.onNodeWithTag("signal_dismiss_sure").performClick()
+        assertEquals(listOf("Проверил мастер"), basis)
         assertEquals(listOf(SignalAction.DISMISS), pressed)
     }
 
@@ -60,24 +66,28 @@ class SignalScreenTest {
         show(gas)
         compose.onNodeWithTag("signal_resolve_g").performClick()
         assertEquals(emptyList<SignalAction>(), pressed)
+        compose.onNodeWithTag("signal_resolve_sure").assertIsNotEnabled()
+        compose.onNodeWithTag("signal_basis").performTextInput("Проверил мастер")
         compose.onNodeWithTag("signal_resolve_sure").performClick()
+        assertEquals(listOf("Проверил мастер"), basis)
         assertEquals(listOf(SignalAction.RESOLVE), pressed)
     }
 
     @Test fun severalDangersEndOneByOne() {
-        show(gas.copy(dangers = listOf("gas", "burst")))
-        compose.onNodeWithText("Опасности: газ, прорыв горячей воды").assertExists()
+        show(gas.copy(dangers = listOf(SignalDanger("d1", "газ", listOf("подъезд 2")), SignalDanger("d2", "газ", listOf("подъезд 3")))))
+        compose.onNodeWithText("Опасности: газ (подъезд 2), газ (подъезд 3)").assertExists()
         compose.onNodeWithTag("signal_resolve_g").performClick()
         compose.onNodeWithTag("signal_resolve_sure").assertIsNotEnabled()
-        compose.onNodeWithTag("signal_danger_gas").performClick()
+        compose.onNodeWithTag("signal_danger_d1").performClick()
+        compose.onNodeWithTag("signal_basis").performTextInput("Перекрыли кран")
         compose.onNodeWithTag("signal_resolve_sure").performClick()
         assertEquals(listOf(SignalAction.RESOLVE), pressed)
-        assertEquals(listOf("gas"), ended)
+        assertEquals(listOf("d1"), ended)
     }
 
     @Test fun newDangerTakesTheQuestionAway() {
         val shown = mutableStateOf(gas.copy(dangerAt = "2026-12-23T05:00:00Z"))
-        compose.setContent { StaffUiTheme { SignalCard(shown.value, busy = false, actions = SignalActions({ _, action, kinds -> pressed += action; ended += kinds }, {})) } }
+        compose.setContent { StaffUiTheme { SignalCard(shown.value, busy = false, actions = SignalActions({ _, action, verdict -> pressed += action; ended += verdict.dangers; basis += verdict.basis }, {})) } }
         compose.onNodeWithTag("signal_resolve_g").performClick()
         compose.onNodeWithTag("signal_resolve_sure").assertExists()
         shown.value = gas.copy(dangerAt = "2026-12-23T05:10:00Z")
