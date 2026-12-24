@@ -1,5 +1,8 @@
 package ru.urbelyx.staff.work
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -22,7 +25,7 @@ import ru.urbelyx.staff.network.StaffSignal
 
 /** Сигнал в приложении: кнопки только по отметкам ядра, «ушло на телефон» не выдаётся за «принял». Данные выдуманные. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [34], qualifiers = "w411dp-h1600dp-xxhdpi")
 class SignalScreenTest {
     @get:Rule val compose = createComposeRule()
     private val pressed = mutableListOf<SignalAction>()
@@ -37,8 +40,13 @@ class SignalScreenTest {
         recipients = listOf(SignalRecipient("p", "Тестов Т. Т.", "chief", "2026-12-23T05:00:00Z", "2026-12-23T05:00:01Z")),
     )
 
+    /** Вопрос рядом с карточкой, без окна: с полем ввода окно под Robolectric не успокаивается. Само окно живьём не проверено. */
+    @Composable private fun Inline(content: @Composable () -> Unit) = StaffUiTheme {
+        CompositionLocalProvider(LocalQuestionWindow provides { q -> Column { q.title(); q.text(); q.confirm(); q.dismiss() } }) { Column { content() } }
+    }
+
     private fun show(signal: StaffSignal) = compose.setContent {
-        StaffUiTheme { SignalCard(signal, busy = false, actions = SignalActions({ _, action, verdict -> pressed += action; ended += verdict.dangers; basis += verdict.basis }, { opened += it.id })) }
+        Inline { SignalCard(signal, busy = false, actions = SignalActions({ _, action, verdict -> pressed += action; ended += verdict.dangers; basis += verdict.basis }, { opened += it.id })) }
     }
 
     @Test fun acceptIsOnePress() {
@@ -87,7 +95,7 @@ class SignalScreenTest {
 
     @Test fun newDangerTakesTheQuestionAway() {
         val shown = mutableStateOf(gas.copy(dangerAt = "2026-12-23T05:00:00Z"))
-        compose.setContent { StaffUiTheme { SignalCard(shown.value, busy = false, actions = SignalActions({ _, action, verdict -> pressed += action; ended += verdict.dangers; basis += verdict.basis }, {})) } }
+        compose.setContent { Inline { SignalCard(shown.value, busy = false, actions = SignalActions({ _, action, verdict -> pressed += action; ended += verdict.dangers; basis += verdict.basis }, {})) } }
         compose.onNodeWithTag("signal_resolve_g").performClick()
         compose.onNodeWithTag("signal_resolve_sure").assertExists()
         shown.value = gas.copy(dangerAt = "2026-12-23T05:10:00Z")

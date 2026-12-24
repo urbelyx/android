@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -157,6 +158,15 @@ private fun SignalButtons(signal: StaffSignal, busy: Boolean, onAct: (SignalActi
     }
 }
 
+internal class Question(
+    val close: () -> Unit, val title: @Composable () -> Unit, val text: @Composable () -> Unit, val confirm: @Composable () -> Unit, val dismiss: @Composable () -> Unit,
+)
+
+/** Окно вопроса. Отдельно от содержимого: поле ввода внутри AlertDialog под Robolectric перерисовывается без конца, и проверка показывает вопрос без окна. */
+internal val LocalQuestionWindow = staticCompositionLocalOf<@Composable (Question) -> Unit> {
+    { q -> AlertDialog(onDismissRequest = q.close, containerColor = staffPalette.surface, shape = RoundedCornerShape(24.dp), title = q.title, text = q.text, confirmButton = q.confirm, dismissButton = q.dismiss) }
+}
+
 /** Опасностей несколько — человек отмечает, какие закончились; сами мы за него не выбираем. [title] — вопрос об одной и о нескольких. */
 @Composable
 private fun EndQuestion(signal: StaffSignal, basisState: MutableState<String>, tag: String, title: Pair<String, String>, text: String, why: String, yes: String, close: () -> Unit, onYes: (SignalVerdict) -> Unit) {
@@ -165,7 +175,8 @@ private fun EndQuestion(signal: StaffSignal, basisState: MutableState<String>, t
     var chosen by rememberSaveable(signal.id, signal.dangerAt) { mutableStateOf(emptyList<String>()) }
     var basis by basisState
     val ended = signal.dangers.map { it.id }.filter { !many || it in chosen }
-    AlertDialog(onDismissRequest = close, containerColor = p.surface, shape = RoundedCornerShape(24.dp),
+    LocalQuestionWindow.current(Question(
+        close = close,
         title = { Text(if (many) title.second else title.first, color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -181,8 +192,8 @@ private fun EndQuestion(signal: StaffSignal, basisState: MutableState<String>, t
                 StaffTextField(basis, { basis = it.take(MAX_BASIS) }, "Основание", Modifier.testTag("signal_basis"), singleLine = false, minLines = 2, placeholder = why)
             }
         },
-        confirmButton = { TextButton(onClick = { close(); onYes(SignalVerdict(ended, basis.trim())) }, enabled = basis.isNotBlank() && (!many || ended.isNotEmpty()), modifier = Modifier.testTag("signal_${tag}_sure")) { Text(if (many) "Готово" else yes) } },
-        dismissButton = { TextButton(onClick = close) { Text("Отмена", color = p.ink) } })
+        confirm = { TextButton(onClick = { close(); onYes(SignalVerdict(ended, basis.trim())) }, enabled = basis.isNotBlank() && (!many || ended.isNotEmpty()), modifier = Modifier.testTag("signal_${tag}_sure")) { Text(if (many) "Готово" else yes) } },
+        dismiss = { TextButton(onClick = close) { Text("Отмена", color = p.ink) } }))
 }
 
 /** Раздел «Сигналы». Вкладки «Все», «Завершённые» и «Сводка» — по правам; данные всё равно отдаёт или не отдаёт ядро. */
