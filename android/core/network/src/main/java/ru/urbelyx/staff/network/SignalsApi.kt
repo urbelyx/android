@@ -1,5 +1,6 @@
 package ru.urbelyx.staff.network
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -35,8 +36,10 @@ data class StaffSignal(
     val canRelease: Boolean,
     val canConfirm: Boolean,
     val recipients: List<SignalRecipient>,
-    /** Когда последний раз назвали новую опасность; пусто — не называли, null — ядро этого ещё не присылает. */
-    val dangerAt: String? = null,
+    /** Когда последний раз назвали опасность; пусто — не называли или ядро этого ещё не присылает. */
+    val dangerAt: String = "",
+    /** Опасности, которые назвали и ещё не закончили, от самой опасной: коды договора и «requests» — много обращений по дому. */
+    val dangers: List<String> = emptyList(),
 ) {
     /**
      * Ключ последнего обращения к человеку: повтор того же сигнала — новый ключ, поэтому он звонит снова.
@@ -80,7 +83,8 @@ data class StaffSignal(
                 recipients = json.optJSONArray("recipients").objects().map {
                     SignalRecipient(it.optString("personId"), it.optString("name"), it.optString("reason"), it.coreText("notifiedAt").orEmpty(), it.coreText("sentAt").orEmpty())
                 },
-                dangerAt = if (json.has("dangerAt")) json.coreText("dangerAt").orEmpty() else null,
+                dangerAt = json.coreText("dangerAt").orEmpty(),
+                dangers = json.optJSONArray("dangers").objects().map { it.optString("kind") },
             )
         }
     }
@@ -127,10 +131,16 @@ class SignalsApi(
 
     fun digest(token: String): SignalDigest = SignalDigest.fromJson(http.json("GET", "/signals/digest", token))
 
-    /** [seenDanger] — [StaffSignal.dangerAt] с карточки человека: назвали новую опасность — ядро откажет, а не закончит аварию вслепую. */
-    fun act(token: String, id: String, action: SignalAction, key: String, seenDanger: String? = null): StaffSignal {
+    /**
+     * [seenDanger] — [StaffSignal.dangerAt] с карточки человека: назвали новую опасность — ядро откажет, а не закончит аварию вслепую.
+     * Для конца аварии уходит всегда, даже пустым. [kinds] — какие опасности закончились; об остальных сигнал продолжится.
+     */
+    fun act(token: String, id: String, action: SignalAction, key: String, seenDanger: String = "", kinds: List<String> = emptyList()): StaffSignal {
         val body = JSONObject()
-        if (seenDanger != null && (action == SignalAction.DISMISS || action == SignalAction.RESOLVE)) body.put("dangerAt", seenDanger.ifBlank { JSONObject.NULL })
+        if (action == SignalAction.DISMISS || action == SignalAction.RESOLVE) {
+            body.put("dangerAt", seenDanger.ifBlank { JSONObject.NULL })
+            if (kinds.isNotEmpty()) body.put("kinds", JSONArray(kinds))
+        }
         return StaffSignal.fromJson(http.json("POST", "/signals/${CoreHttp.q(id)}/${action.path}", token, body, key))
     }
 

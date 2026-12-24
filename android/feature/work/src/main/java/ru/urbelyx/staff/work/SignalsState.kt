@@ -75,16 +75,16 @@ internal class SignalsState(private val api: SignalsApi?) {
 
     fun leaveTask() { if (taskNumber != null) forgetMessage(); taskNumber = null; ofTask = emptyList() }
 
-    suspend fun act(token: String, signal: StaffSignal, action: SignalAction, onSessionLost: (Exception) -> Unit) {
+    suspend fun act(token: String, signal: StaffSignal, action: SignalAction, kinds: List<String>, onSessionLost: (Exception) -> Unit) {
         val source = api ?: return
         if (busy) return
-        val press = "${signal.id}:${action.path}:${signal.dangerAt.orEmpty()}"
+        val press = "${signal.id}:${action.path}:${signal.dangerAt}:${kinds.joinToString(",")}"
         val key = unanswered.getOrPut(press) { UUID.randomUUID().toString() }
         busy = true; forgetMessage()
         try {
-            withContext(Dispatchers.IO) { source.act(token, signal.id, action, key, signal.dangerAt) }
+            withContext(Dispatchers.IO) { source.act(token, signal.id, action, key, signal.dangerAt, kinds) }
             unanswered.remove(press)
-            notice = done(action); noticeAt = System.currentTimeMillis()
+            notice = if (kinds.size < signal.dangers.size && (action == SignalAction.RESOLVE || action == SignalAction.DISMISS)) "Отмечено. Об остальных опасностях сигнал продолжается." else done(action); noticeAt = System.currentTimeMillis()
         } catch (failure: WorkerApiException) {
             unanswered.remove(press)
             if (failure.status == 401) { onSessionLost(failure); return }
