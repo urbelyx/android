@@ -2,6 +2,7 @@ package ru.urbelyx.staff.work
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -23,6 +24,7 @@ import ru.urbelyx.staff.network.StaffSignal
 class SignalScreenTest {
     @get:Rule val compose = createComposeRule()
     private val pressed = mutableListOf<SignalAction>()
+    private val ended = mutableListOf<String>()
     private val opened = mutableListOf<String>()
 
     private val gas = StaffSignal(
@@ -33,7 +35,7 @@ class SignalScreenTest {
     )
 
     private fun show(signal: StaffSignal) = compose.setContent {
-        StaffUiTheme { SignalCard(signal, busy = false, actions = SignalActions({ _, action -> pressed += action }, { opened += it.id })) }
+        StaffUiTheme { SignalCard(signal, busy = false, actions = SignalActions({ _, action, kinds -> pressed += action; ended += kinds }, { opened += it.id })) }
     }
 
     @Test fun acceptIsOnePress() {
@@ -62,9 +64,20 @@ class SignalScreenTest {
         assertEquals(listOf(SignalAction.RESOLVE), pressed)
     }
 
+    @Test fun severalDangersEndOneByOne() {
+        show(gas.copy(dangers = listOf("gas", "burst")))
+        compose.onNodeWithText("Опасности: газ, прорыв горячей воды").assertExists()
+        compose.onNodeWithTag("signal_resolve_g").performClick()
+        compose.onNodeWithTag("signal_resolve_sure").assertIsNotEnabled()
+        compose.onNodeWithTag("signal_danger_gas").performClick()
+        compose.onNodeWithTag("signal_resolve_sure").performClick()
+        assertEquals(listOf(SignalAction.RESOLVE), pressed)
+        assertEquals(listOf("gas"), ended)
+    }
+
     @Test fun newDangerTakesTheQuestionAway() {
         val shown = mutableStateOf(gas.copy(dangerAt = "2026-12-23T05:00:00Z"))
-        compose.setContent { StaffUiTheme { SignalCard(shown.value, busy = false, actions = SignalActions({ _, action -> pressed += action }, {})) } }
+        compose.setContent { StaffUiTheme { SignalCard(shown.value, busy = false, actions = SignalActions({ _, action, kinds -> pressed += action; ended += kinds }, {})) } }
         compose.onNodeWithTag("signal_resolve_g").performClick()
         compose.onNodeWithTag("signal_resolve_sure").assertExists()
         shown.value = gas.copy(dangerAt = "2026-12-23T05:10:00Z")

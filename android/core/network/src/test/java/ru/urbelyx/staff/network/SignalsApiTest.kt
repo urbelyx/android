@@ -42,18 +42,17 @@ class SignalsApiTest {
 
     @Test
     fun emergencyEndsWithTheDangerThePersonSaw() {
-        val seen = signal.replace("\"reports\":2", "\"reports\":2,\"dangerAt\":\"2026-12-23T05:00:00Z\"")
+        val seen = signal.replace("\"reports\":2", "\"reports\":2,\"dangerAt\":\"2026-12-23T05:00:00Z\",\"dangers\":[{\"kind\":\"gas\",\"at\":\"2026-12-23T05:00:00Z\"},{\"kind\":\"burst\",\"at\":\"2026-12-23T04:00:00Z\"}]")
         val stub = CoreStub(mapOf("GET /signals?scope=mine" to (200 to """{"items":[$seen]}"""), "POST /signals/$id/resolve" to (200 to seen), "POST /signals/$id/dismiss" to (200 to signal)))
         val api = SignalsApi(ROOT) { stub.open(it) }
         val read = api.mine("s-5").single()
-        api.act("s-5", id, SignalAction.RESOLVE, "press-2", read.dangerAt)
+        assertEquals(listOf("gas", "burst"), read.dangers)
+        api.act("s-5", id, SignalAction.RESOLVE, "press-2", read.dangerAt, listOf("gas"))
         assertEquals("2026-12-23T05:00:00Z", JSONObject(stub.calls.last().text()).getString("dangerAt"))
+        assertEquals("""["gas"]""", JSONObject(stub.calls.last().text()).getJSONArray("kinds").toString())
         api.act("s-5", id, SignalAction.DISMISS, "press-3", "")
         assertTrue(JSONObject(stub.calls.last().text()).isNull("dangerAt") && JSONObject(stub.calls.last().text()).has("dangerAt"))
-        // Ядро ещё не присылает dangerAt — и мы его не выдумываем.
-        assertNull(StaffSignal.fromJson(JSONObject(signal)).dangerAt)
-        api.act("s-5", id, SignalAction.DISMISS, "press-4", null)
-        assertFalse(JSONObject(stub.calls.last().text()).has("dangerAt"))
+        assertFalse(JSONObject(stub.calls.last().text()).has("kinds"))
     }
 
     @Test

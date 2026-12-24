@@ -503,7 +503,7 @@ fun WorkApp(
         }
     }
     val signalActions = SignalActions(
-        act = { signal, action -> scope.launch { token?.let { signals.act(it, signal, action, ::applyUnauthorized) } } },
+        act = { signal, action, kinds -> scope.launch { token?.let { signals.act(it, signal, action, kinds, ::applyUnauthorized) } } },
         open = { signal ->
             val number = signal.taskNumber
             when {
