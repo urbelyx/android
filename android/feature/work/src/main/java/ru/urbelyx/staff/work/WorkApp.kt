@@ -248,6 +248,8 @@ fun WorkApp(
     }.collectAsState(ru.urbelyx.staff.offline.PendingSummary.Empty)
     var cachedDraft by remember { mutableStateOf<WorkerDraftEntity?>(null) }
     var queuedOperations by remember { mutableStateOf<List<WorkerOutboxEntity>>(emptyList()) }
+    // Сколько раз действия работника дошли до ядра, пока приложение открыто: повод обновить список.
+    var deliveredInBackground by remember { mutableStateOf(0) }
     var attachmentCount by remember { mutableStateOf(0) }
     var failedPhotos by remember { mutableStateOf(0) }
     var storingPhotos by remember { mutableStateOf(false) }
@@ -568,12 +570,36 @@ fun WorkApp(
     val reportUser = staffSession?.login ?: session?.login.orEmpty()
     fun reportsSlot(title: String, list: List<ru.urbelyx.staff.network.TaskReport>): (@Composable () -> Unit)? =
         list.takeIf { it.isNotEmpty() }?.let { shown -> { ReportList(title, shown, reportUser, onOpen = openReport) } }
+    /** Обновить список без участия человека и без крутилки. Не вышло — остаётся прежний экран, попробуем в следующий раз. */
+    suspend fun catchUp() {
+        val shown = error
+        val wasOffline = offlineMode
+        try {
+            if (staffSession != null) refreshForemanList() else if (session != null) refreshList()
+            // Сообщение о сбое связи больше не верно; любое другое человек ещё не прочитал.
+            error = if (wasOffline) null else shown
+        } catch (cancelled: CancellationException) { throw cancelled
+        } catch (failure: WorkerApiException) { if (failure.status == 401) applyUnauthorized(failure)
+        } catch (_: Exception) { }
+    }
+    // Отправленное в фоне дошло до ядра: статусы на экране уже старые. Своё нажатие (busy) обновляет список само.
+    LaunchedEffect(deliveredInBackground) { if (deliveredInBackground > 0) { delay(500); catchUp() } }
+    var staffWaitingBefore by remember(staffProfileKey) { mutableStateOf(0) }
+    LaunchedEffect(staffProfileKey, staffPendingSummary.waiting) {
+        val fewer = staffPendingSummary.waiting < staffWaitingBefore
+        staffWaitingBefore = staffPendingSummary.waiting
+        if (fewer && staffSession != null && !busy) catchUp()
+    }
     // Пока приложение на экране, сигналы перечитываются сами; в фоне о них сообщают уведомления.
     val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(token, readinessRefreshKey) {
         val activeToken = token ?: run { signals.clear(); return@LaunchedEffect }
         while (true) {
-            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) signals.refresh(activeToken)
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                signals.refresh(activeToken)
+                // Ядро ответило, а на экране ещё «нет сети»: связь вернулась, список и отметку обновляем сами.
+                if (offlineMode && !signals.stale) catchUp()
+            }
             delay(SIGNALS_REFRESH_MS)
         }
     }
@@ -856,6 +882,7 @@ fun WorkApp(
         offlineRepository.observeOutbox(key).collect {
             withContext(Dispatchers.Main.immediate) {
                 traceRoomUiCollector(appContext, "outbox")
+                if (newlyDelivered(queuedOperations, it)) deliveredInBackground++
                 queuedOperations = it
             }
         }
@@ -1097,7 +1124,7 @@ fun WorkApp(
     val drawerState = androidx.compose.runtime.key(session?.login, staffSession?.id) { androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed) }
     val (openMenu, closeMenu) = rememberMenuActions(drawerState)
     // Системная «Назад»: шаг вверх по экранам, как стрелка в шапке; с главного списка — свернуть приложение (BackNavigation.kt).
-    val workersOnScreen = workersShown(staffSession, workersOpen, area)
+    val workersOnScreen by rememberWorkersShown({ staffSession }, { workersOpen }, { area })
     val backStep = backStep(
         signedIn = session != null, syncSheetOpen = syncSheetOpen, menuOpen = drawerState.isOpen, showReadiness = showReadiness, area = area,
         staffApplicationOpen = foremanSelected != null, workersOpen = workersOnScreen && !(workersAreHome(staffSession) && workerCard == null), workerCardOpen = workerCard != null,
@@ -1904,6 +1931,12 @@ internal fun syncRow(item: ru.urbelyx.staff.offline.PendingItem, publicNumber: S
         ru.urbelyx.staff.offline.PendingItem.Kind.REVIEW_RETURN -> Icons.Default.Refresh to "Возврат $number на доработку"
     }
     return ru.urbelyx.staff.design.ui.SyncRow(icon, title, item.problem)
+}
+
+/** Что-то, что на этом экране ещё ждало отправки, дошло до ядра. Отправленное раньше, до открытия экрана, не считается. */
+internal fun newlyDelivered(before: List<WorkerOutboxEntity>, now: List<WorkerOutboxEntity>): Boolean {
+    val waiting = before.filter { it.state != "ACKED" }.mapTo(mutableSetOf()) { it.operationId }
+    return now.any { it.state == "ACKED" && it.operationId in waiting }
 }
 
 /** Какую заявку открыть снова после пересоздания экрана: только ту, что ещё есть в списке исполнителя. */
