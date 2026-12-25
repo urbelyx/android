@@ -44,8 +44,8 @@ data class StaffSignal(
     val canRelease: Boolean,
     val canConfirm: Boolean,
     val recipients: List<SignalRecipient>,
-    /** Когда последний раз назвали опасность; пусто — не называли или ядро этого ещё не присылает. */
-    val dangerAt: String = "",
+    /** Состав опасностей на карточке: ядро сверит его, когда их снимают. Пусто — опасностей нет. */
+    val dangersVersion: String = "",
     /** Опасности, которые назвали и ещё не закончили, от самой опасной. */
     val dangers: List<SignalDanger> = emptyList(),
 ) {
@@ -91,7 +91,7 @@ data class StaffSignal(
                 recipients = json.optJSONArray("recipients").objects().map {
                     SignalRecipient(it.optString("personId"), it.optString("name"), it.optString("reason"), it.coreText("notifiedAt").orEmpty(), it.coreText("sentAt").orEmpty())
                 },
-                dangerAt = json.coreText("dangerAt").orEmpty(),
+                dangersVersion = json.coreText("dangersVersion").orEmpty(),
                 dangers = json.optJSONArray("dangers").objects().map { danger ->
                     val places = danger.optJSONArray("places")
                     SignalDanger(danger.optString("id"), danger.optString("title"), (0 until (places?.length() ?: 0)).map { places!!.getString(it) })
@@ -143,13 +143,13 @@ class SignalsApi(
     fun digest(token: String): SignalDigest = SignalDigest.fromJson(http.json("GET", "/signals/digest", token))
 
     /**
-     * [seenDanger] — [StaffSignal.dangerAt] с карточки человека: назвали новую опасность — ядро откажет, а не закончит аварию вслепую.
+     * [seen] — [StaffSignal.dangersVersion] с карточки человека: опасность назвали снова, объединили или разделили — ядро откажет, а не закончит аварию вслепую.
      * Для конца аварии уходит всегда, даже пустым. [verdict] — какие опасности закончились и почему; об остальных сигнал продолжится.
      */
-    fun act(token: String, id: String, action: SignalAction, key: String, seenDanger: String = "", verdict: SignalVerdict = SignalVerdict()): StaffSignal {
+    fun act(token: String, id: String, action: SignalAction, key: String, seen: String = "", verdict: SignalVerdict = SignalVerdict()): StaffSignal {
         val body = JSONObject()
         if (action == SignalAction.DISMISS || action == SignalAction.RESOLVE) {
-            body.put("dangerAt", seenDanger.ifBlank { JSONObject.NULL })
+            body.put("dangersVersion", seen.ifBlank { JSONObject.NULL })
             body.put("basis", verdict.basis)
             if (verdict.dangers.isNotEmpty()) body.put("dangers", JSONArray(verdict.dangers))
         }

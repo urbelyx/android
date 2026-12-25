@@ -101,12 +101,12 @@ class SignalScreenTest {
         assertEquals(listOf("d1"), ended)
     }
 
-    @Test fun newDangerTakesTheQuestionAway() {
-        val shown = mutableStateOf(gas.copy(dangerAt = "2026-12-23T05:00:00Z"))
+    @Test fun changedDangersTakeTheQuestionAway() {
+        val shown = mutableStateOf(gas.copy(dangersVersion = "v1"))
         compose.setContent { Inline { SignalCard(shown.value, busy = false, actions = SignalActions({ _, action, verdict -> pressed += action; ended += verdict.dangers; basis += verdict.basis }, {})) } }
         compose.onNodeWithTag("signal_resolve_g").performClick()
         compose.onNodeWithTag("signal_resolve_sure").assertExists()
-        shown.value = gas.copy(dangerAt = "2026-12-23T05:10:00Z")
+        shown.value = gas.copy(dangersVersion = "v2")
         compose.waitForIdle()
         compose.onNodeWithTag("signal_resolve_sure").assertDoesNotExist()
         assertEquals(emptyList<SignalAction>(), pressed)

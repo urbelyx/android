@@ -42,17 +42,17 @@ class SignalsApiTest {
 
     @Test
     fun emergencyEndsWithTheDangerThePersonSaw() {
-        val seen = signal.replace("\"reports\":2", "\"reports\":2,\"dangerAt\":\"2026-12-23T05:00:00Z\",\"dangers\":[{\"id\":\"d1\",\"kind\":\"gas\",\"title\":\"газ\",\"places\":[\"подъезд 2\"]},{\"id\":\"d2\",\"kind\":\"new_kind\",\"title\":\"новый вид\",\"places\":[]}]")
+        val seen = signal.replace("\"reports\":2", "\"reports\":2,\"dangersVersion\":\"v1\",\"dangers\":[{\"id\":\"d1\",\"kind\":\"gas\",\"title\":\"газ\",\"places\":[\"подъезд 2\"]},{\"id\":\"d2\",\"kind\":\"new_kind\",\"title\":\"новый вид\",\"places\":[]}]")
         val stub = CoreStub(mapOf("GET /signals?scope=mine" to (200 to """{"items":[$seen]}"""), "POST /signals/$id/resolve" to (200 to seen), "POST /signals/$id/dismiss" to (200 to signal)))
         val api = SignalsApi(ROOT) { stub.open(it) }
         val read = api.mine("s-5").single()
         assertEquals(listOf("газ (подъезд 2)", "новый вид"), read.dangers.map { it.text })
-        api.act("s-5", id, SignalAction.RESOLVE, "press-2", read.dangerAt, SignalVerdict(listOf("d1"), "Перекрыли кран"))
-        assertEquals("2026-12-23T05:00:00Z", JSONObject(stub.calls.last().text()).getString("dangerAt"))
+        api.act("s-5", id, SignalAction.RESOLVE, "press-2", read.dangersVersion, SignalVerdict(listOf("d1"), "Перекрыли кран"))
+        assertEquals("v1", JSONObject(stub.calls.last().text()).getString("dangersVersion"))
         assertEquals("""["d1"]""", JSONObject(stub.calls.last().text()).getJSONArray("dangers").toString())
         assertEquals("Перекрыли кран", JSONObject(stub.calls.last().text()).getString("basis"))
         api.act("s-5", id, SignalAction.DISMISS, "press-3", "")
-        assertTrue(JSONObject(stub.calls.last().text()).isNull("dangerAt") && JSONObject(stub.calls.last().text()).has("dangerAt"))
+        assertTrue(JSONObject(stub.calls.last().text()).isNull("dangersVersion") && JSONObject(stub.calls.last().text()).has("dangersVersion"))
         assertFalse(JSONObject(stub.calls.last().text()).has("dangers"))
     }
 

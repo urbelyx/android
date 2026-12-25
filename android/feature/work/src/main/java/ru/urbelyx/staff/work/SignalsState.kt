@@ -79,11 +79,11 @@ internal class SignalsState(private val api: SignalsApi?) {
     suspend fun act(token: String, signal: StaffSignal, action: SignalAction, verdict: SignalVerdict, onSessionLost: (Exception) -> Unit) {
         val source = api ?: return
         if (busy) return
-        val press = "${signal.id}:${action.path}:${signal.dangerAt}:${verdict.dangers.joinToString(",")}:${verdict.basis}"
+        val press = "${signal.id}:${action.path}:${signal.dangersVersion}:${verdict.dangers.joinToString(",")}:${verdict.basis}"
         val key = unanswered.getOrPut(press) { UUID.randomUUID().toString() }
         busy = true; forgetMessage()
         try {
-            withContext(Dispatchers.IO) { source.act(token, signal.id, action, key, signal.dangerAt, verdict) }
+            withContext(Dispatchers.IO) { source.act(token, signal.id, action, key, signal.dangersVersion, verdict) }
             unanswered.remove(press)
             notice = if (verdict.dangers.size < signal.dangers.size && (action == SignalAction.RESOLVE || action == SignalAction.DISMISS)) "Отмечено. Об остальных опасностях сигнал продолжается." else done(action); noticeAt = System.currentTimeMillis()
         } catch (failure: WorkerApiException) {
