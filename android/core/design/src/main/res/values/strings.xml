@@ -61,7 +61,7 @@
     <string name="staff_status_cancelled">Отменена</string>
     <string name="staff_status_unknown">Статус уточняется</string>
     <string name="staff_report_pending">Ожидает проверки</string>
-    <string name="staff_report_accepted">Принят диспетчером</string>
+    <string name="staff_report_accepted">Принят</string>
     <string name="staff_report_returned">Возвращён на доработку</string>
     <string name="staff_report_state_line">Отчёт: %1$s</string>
     <string name="staff_priority_urgent">Срочная</string>
@@ -72,7 +72,7 @@
     <string name="staff_my_work">Мои работы</string>
     <string name="staff_refresh">Обновить</string>
     <string name="staff_no_assigned_applications">Назначенных заявок пока нет</string>
-    <string name="staff_no_assigned_hint">Когда диспетчер назначит работу, она появится здесь.</string>
+    <string name="staff_no_assigned_hint">Когда вам назначат работу, она появится здесь.</string>
     <string name="staff_assigned_now">Назначено</string>
     <string name="staff_saved_phone_unverified">Сохранено на телефоне · назначение пока не подтверждено</string>
     <string name="staff_saved_phone_check_connection">Данные сохранены на телефоне. Проверьте назначение при подключении к сети.</string>
@@ -91,7 +91,7 @@
     <string name="staff_start_work">Начать работу</string>
     <string name="staff_progress_message">Сообщение о ходе работ</string>
     <string name="staff_progress_placeholder">Опишите ход работ или укажите, что мешает</string>
-    <string name="staff_send_dispatcher">Отправить диспетчеру</string>
+    <string name="staff_send_dispatcher">Отправить запись</string>
     <string name="staff_completion_result">Результат работы</string>
     <string name="staff_completion_placeholder">Кратко опишите выполненную работу</string>
     <string name="staff_choose_photos">Выбрать фото</string>
@@ -99,14 +99,15 @@
     <string name="staff_camera_unavailable">Не удалось открыть камеру. Выберите фото из галереи.</string>
     <string name="staff_selected_photos">Фото: %1$d шт.</string>
     <string name="staff_photo_upload_note">Фото отправятся вместе с отчётом. Можно добавить до 8 фото.</string>
-    <string name="staff_send_report_for_review">Отправить отчёт диспетчеру</string>
-    <string name="staff_report_does_not_close">Отправка отчёта не закрывает заявку. Решение по результату принимает диспетчер.</string>
+    <string name="staff_send_report_for_review">Отправить отчёт</string>
+    <string name="staff_own_work_done">Отчёт отправлен. Результат проверит другой ответственный: свою работу принять нельзя.</string>
+    <string name="staff_report_does_not_close">Отправка отчёта не закрывает заявку. Результат проверит начальник участка или его заместитель.</string>
     <string name="staff_photos_count">Фото: %1$d</string>
     <string name="staff_view_photo">Посмотреть фото</string>
 
     <!-- Offline and synchronization states -->
     <string name="staff_offline_saved_data">Нет связи. Показаны сохранённые данные; новые действия сохраняются на телефоне.</string>
-    <string name="staff_assignment_access_revoked">Назначение изменилось или доступ завершён. Черновик и фото сохранены на телефоне.</string>
+    <string name="staff_assignment_access_revoked">Заявка уже не у вас. Если вы успели сделать работу, отправьте отчёт: его разберёт начальник.</string>
     <string name="staff_sync_pending">Ожидает отправки</string>
     <string name="staff_sync_sending">Отправляется</string>
     <string name="staff_sync_checking">Проверяем результат</string>
@@ -179,7 +180,7 @@
     <string name="staff_report_accepted_notice">Отчёт принят. Заявка закрыта.</string>
     <string name="staff_report_returned_notice">Отчёт возвращён исполнителю на доработку.</string>
     <string name="staff_application_changed">Заявка изменилась. Данные обновлены.</string>
-    <string name="staff_report_changed">Отчёт изменился. Обновите заявку и проверьте его ещё раз.</string>
+    <string name="staff_report_changed">Заявка изменилась, пока вы её смотрели. Проверьте данные и решите ещё раз.</string>
     <string name="staff_assignment_unknown">Не удалось подтвердить назначение. Обновите заявку перед повтором.</string>
     <string name="staff_assignment_changed">Назначение изменилось. Обновите заявку.</string>
     <string name="staff_review_pending_title">Проверяем результат</string>
@@ -228,7 +229,7 @@
     <string name="staff_home_heading">Моя смена</string>
     <string name="staff_last_update">Последние изменения</string>
     <string name="staff_no_assigned_work">Назначенных работ нет</string>
-    <string name="staff_assigned_work_hint">Новые заявки появятся после назначения диспетчером.</string>
+    <string name="staff_assigned_work_hint">Новые заявки появятся, когда вам их назначат.</string>
     <string name="staff_open_my_work">Открыть мои работы</string>
     <string name="staff_assigned">Назначено</string>
     <string name="staff_attention">Нужно внимание</string>
@@ -244,8 +245,8 @@
     <string name="staff_error_credentials">Не удалось войти. Проверьте логин и пароль. Если они верные, попросите мастера открыть вам доступ к приложению.</string>
     <string name="staff_offline_banner">Нет связи. Показаны сохранённые заявки; новые действия остаются на телефоне.</string>
     <string name="staff_session_saved">Сохранённый вход пока недоступен. Проверьте подключение к интернету.</string>
-    <string name="staff_application_transferred">%1$s Черновик и фото сохранены на телефоне.</string>
-    <string name="staff_revoke_draft_preserved">Назначение изменилось или доступ завершён. Черновик и фото сохранены на телефоне.</string>
+    <string name="staff_application_transferred">%1$s Если вы успели сделать работу, отправьте отчёт: его разберёт начальник.</string>
+    <string name="staff_revoke_draft_preserved">Заявка уже не у вас. Если вы успели сделать работу, отправьте отчёт: его разберёт начальник.</string>
     <string name="staff_no_access_profile">Доступ не подтверждён. Войдите снова.</string>
     <string name="staff_house_section_unavailable">Раздел домов пока недоступен.</string>
     <string name="staff_message_section_unavailable">Рабочие сообщения пока недоступны.</string>
@@ -260,8 +261,8 @@
     <string name="staff_today">Сегодня</string>
     <string name="staff_overdue">Просрочено</string>
     <string name="staff_awaiting_review_short">На проверке</string>
-    <string name="staff_report_to_dispatcher">Отправить отчёт диспетчеру</string>
-    <string name="staff_send_progress">Отправить диспетчеру</string>
+    <string name="staff_report_to_dispatcher">Отправить отчёт</string>
+    <string name="staff_send_progress">Отправить запись</string>
     <string name="staff_return_reason_title">Что нужно исправить</string>
     <string name="staff_review_report_title">Отчёт исполнителя</string>
     <string name="staff_application_history">История заявки</string>
@@ -288,4 +289,28 @@
     <string name="staff_login_confirm_approved">Вход в панель подтверждён</string>
     <string name="staff_login_confirm_denied">Вход в панель отклонён</string>
     <string name="staff_login_confirm_gone">Этот вход уже не ждёт ответа</string>
+    <!-- Предложенные заявки (ядро: /me/offers) -->
+    <string name="staff_offers_title">Вам предложены</string>
+    <string name="staff_offers_hint">Кто первым примет, того и заявка. Квартира и телефон откроются после принятия.</string>
+    <string name="staff_free_title">Можно взять</string>
+    <string name="staff_free_hint">Заявки без исполнителя. Квартира и телефон откроются, когда возьмёте.</string>
+    <string name="staff_free_status">свободна</string>
+    <string name="staff_free_take">Взять</string>
+    <string name="staff_offer_status">предложена</string>
+    <string name="staff_offer_accept">Принять</string>
+    <string name="staff_offer_decline">Отказаться</string>
+    <string name="staff_offer_accepted">Заявка №%1$d ваша</string>
+    <string name="staff_offer_declined">Вы отказались от заявки №%1$d</string>
+    <string name="staff_offer_offline">Нет связи. Ответить на предложение можно только с интернетом.</string>
+    <string name="staff_offer_why">Почему не можете взять?</string>
+    <string name="staff_offer_why_hint">Заявку сразу предложат другому. Вам её больше не предложат.</string>
+    <string name="staff_offer_busy">Занят на другой заявке</string>
+    <string name="staff_offer_not_mine">Не моя работа</string>
+    <string name="staff_offer_no_parts">Нет материалов или инструмента</string>
+    <string name="staff_offer_shift_ends">Не успею до конца смены</string>
+    <string name="staff_offer_other">Другая причина</string>
+    <string name="staff_offer_back">Назад</string>
+    <!-- Начальнику: исполнителя подбирает ядро -->
+    <string name="staff_dispatch_offering">Предложена исполнителям</string>
+    <string name="staff_dispatch_waiting_shift">Ожидает начала смены</string>
 </resources>

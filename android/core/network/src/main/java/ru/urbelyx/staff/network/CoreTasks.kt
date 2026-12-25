@@ -71,6 +71,10 @@ internal class CoreTasks(private val http: CoreHttp) {
         fun description(task: JSONObject): String =
             listOfNotNull(task.coreText("title"), task.coreText("description")).distinct().joinToString("\n")
 
+        /** Подбор идёт сам: людей зовут, только когда он не справился. */
+        private fun runningDispatch(task: JSONObject): String =
+            task.optJSONObject("dispatch")?.optString("state")?.takeIf { it in setOf("queued", "offering", "waiting_shift") }.orEmpty()
+
         private fun fromChat(task: JSONObject) = task.optJSONObject("source")?.optString("kind") == "messenger"
 
         fun toWorker(task: JSONObject): WorkerApplication = WorkerApplication(
@@ -91,7 +95,25 @@ internal class CoreTasks(private val http: CoreHttp) {
             fieldWork = FieldWork.fromJson(task.optJSONObject("fieldWork")),
             completionReviewNote = task.coreText("returnReason").orEmpty(),
             residentReachable = fromChat(task),
+            seenContent = seen(task),
+            residentPhone = task.coreText("applicantPhone").orEmpty(),
         )
+
+        /**
+         * Что человек видит в заявке: уходит с отчётом, чтобы ядро само заметило изменения (TaskSeen договора).
+         * `taskId` — для отправки: бывшему исполнителю ядро заявку по номеру уже не покажет.
+         */
+        fun seen(task: JSONObject): String {
+            val address = task.optJSONObject("address")
+            val content = JSONObject()
+                .put("title", task.optString("title"))
+                .put("workTypeId", task.coreText("workTypeId") ?: JSONObject.NULL)
+                .put("workTypeTitle", task.coreText("workTypeTitle") ?: JSONObject.NULL)
+                .put("address", JSONObject().put("text", address?.coreText("text").orEmpty())
+                    .put("premise", address?.coreText("premise") ?: JSONObject.NULL).put("entrance", address?.coreText("entrance") ?: JSONObject.NULL))
+                .put("description", task.coreText("description") ?: JSONObject.NULL)
+            return JSONObject().put("taskId", task.getString("id")).put("seen", content).toString()
+        }
 
         fun toForeman(task: JSONObject): ForemanApplication = ForemanApplication(
             id = task.optLong("number"),
@@ -111,6 +133,11 @@ internal class CoreTasks(private val http: CoreHttp) {
             completionReportState = reportState(task),
             closureType = if (task.coreText("resolution") != null) "manual_exception" else null,
             residentReachable = fromChat(task),
+            handover = CoreHandovers.ofApplication(task),
+            dispatch = runningDispatch(task),
+            residentPhone = task.coreText("applicantPhone").orEmpty(),
+            fieldWork = FieldWork.fromJson(task.optJSONObject("fieldWork")),
+            version = task.optInt("version", 0).takeIf { it > 0 },
         )
     }
 }
