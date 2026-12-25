@@ -364,7 +364,11 @@ fun WorkApp(
             vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null;
             foremanSelected = null; selected = null; area = StaffArea.HOME; sectionState.close()
             error = appContext.getString(R.string.staff_error_session)
-        } else error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure)
+        } else {
+            error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure)
+            // Сотруднику нет связи видно и на значке; вернётся — экран обновится сам, как у работника (catchUp).
+            if (lostConnection(failure, staff = staffSession != null)) offlineMode = true
+        }
     }
     suspend fun openStaffApplication(applicationId: Long) {
         val activeApi = staffApi ?: throw IllegalStateException(appContext.getString(R.string.staff_no_server_profile))
@@ -575,9 +579,14 @@ fun WorkApp(
         val shown = error
         val wasOffline = offlineMode
         try {
-            if (staffSession != null) refreshForemanList() else if (session != null) refreshList()
+            if (staffSession != null) {
+                refreshForemanList()
+                // Открытый экран мог не загрузиться из-за того же обрыва: догружаем и его.
+                if (workersOpen && !workersAreHome(staffSession)) refreshWorkers()
+            } else if (session != null) refreshList()
             // Сообщение о сбое связи больше не верно; любое другое человек ещё не прочитал.
             error = if (wasOffline) null else shown
+            if (wasOffline && staffSession != null && foremanAssignees.isEmpty()) loadAssignees()
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (failure: WorkerApiException) { if (failure.status == 401) applyUnauthorized(failure)
         } catch (_: Exception) { }
@@ -1932,6 +1941,9 @@ internal fun syncRow(item: ru.urbelyx.staff.offline.PendingItem, publicNumber: S
     }
     return ru.urbelyx.staff.design.ui.SyncRow(icon, title, item.problem)
 }
+
+/** Не дошли до ядра у вошедшего сотрудника. Ответ ядра с отказом и неудачный вход — не потеря связи. */
+internal fun lostConnection(failure: Exception, staff: Boolean): Boolean = staff && failure is IOException
 
 /** Что-то, что на этом экране ещё ждало отправки, дошло до ядра. Отправленное раньше, до открытия экрана, не считается. */
 internal fun newlyDelivered(before: List<WorkerOutboxEntity>, now: List<WorkerOutboxEntity>): Boolean {

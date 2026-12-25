@@ -62,6 +62,12 @@ class HomeAfterSignInTest {
         compose.onNodeWithText("список заявок").assertExists()
     }
 
+    @Test fun onlyLostConnectionMarksStaffOffline() {
+        assertTrue(lostConnection(java.io.IOException("нет сети"), staff = true))
+        assertFalse("ядро ответило отказом", lostConnection(ru.urbelyx.staff.network.WorkerApiException(500, "сбой"), staff = true))
+        assertFalse("ещё не вошёл", lostConnection(java.io.IOException("нет сети"), staff = false))
+    }
+
     private fun operation(id: String, state: String) = WorkerOutboxEntity(operationId = id, profileKey = "p", applicationId = 1, kind = "COMPLETE", payload = "", expectedStatus = "in_progress",
         attachmentId = null, state = state, createdAt = 0, attempts = 0, error = null)
 

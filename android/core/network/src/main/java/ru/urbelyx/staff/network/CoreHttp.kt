@@ -86,9 +86,9 @@ internal class CoreHttp(
             CoreClient.appBuild.takeIf { it > 0 }?.let { connection.setRequestProperty("X-App-Build", it.toString()) }
             token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
             idempotencyKey?.let { connection.setRequestProperty("Idempotency-Key", it) }
-            // POST/PUT без тела всё равно уходит как пустой JSON: иначе Android шлёт form-urlencoded и ядро отвечает 415.
+            // POST, PUT и DELETE без тела всё равно уходит как пустой JSON: иначе Android шлёт form-urlencoded и ядро отвечает 415.
             val payload = rawBody ?: body?.toString()?.toByteArray(Charsets.UTF_8)
-                ?: if (method in setOf("POST", "PUT", "PATCH")) "{}".toByteArray() else null
+                ?: if (method in setOf("POST", "PUT", "PATCH", "DELETE")) "{}".toByteArray() else null
             if (payload != null) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", if (rawBody != null) contentType else JSON_TYPE)
