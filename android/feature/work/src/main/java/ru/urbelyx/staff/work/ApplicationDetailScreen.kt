@@ -147,8 +147,12 @@ fun DetailScreen(
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ru.urbelyx.staff.design.ui.StatusPill(StaffLanguage.status(context, task.status), workerTone(task))
-                if (task.priority in setOf("high", "urgent", "emergency")) { Spacer(Modifier.width(10.dp)); Text("Срочно", color = p.danger, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                UrgencyMark(task.priority)
             }
+        }
+        if (details.dangers.isNotEmpty()) item(key = "dangers") {
+            Text("Опасность: ${details.dangers.joinToString(", ")}", Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.danger.copy(alpha = .1f)).padding(14.dp).testTag("task_dangers"),
+                color = p.danger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
         task.fieldWork?.let { work -> item { FieldWorkInfo(work) } }
         if (overdue) item {

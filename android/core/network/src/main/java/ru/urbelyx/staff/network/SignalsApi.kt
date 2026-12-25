@@ -12,6 +12,13 @@ data class SignalRecipient(val personId: String, val name: String, val reason: S
 /** Одна опасность (договор 0.44.0): у каждой свой номер. Название присылает ядро — новый вид появляется без новой сборки приложения. */
 data class SignalDanger(val id: String, val title: String, val places: List<String> = emptyList()) {
     val text: String get() = if (places.isEmpty()) title else "$title (${places.joinToString("; ")})"
+
+    companion object {
+        fun fromJson(json: JSONObject): SignalDanger {
+            val places = json.optJSONArray("places")
+            return SignalDanger(json.optString("id"), json.optString("title"), (0 until (places?.length() ?: 0)).map { places!!.getString(it) })
+        }
+    }
 }
 
 /** Решение человека: какие опасности закончились и на каком основании. */
@@ -92,10 +99,7 @@ data class StaffSignal(
                     SignalRecipient(it.optString("personId"), it.optString("name"), it.optString("reason"), it.coreText("notifiedAt").orEmpty(), it.coreText("sentAt").orEmpty())
                 },
                 dangersVersion = json.coreText("dangersVersion").orEmpty(),
-                dangers = json.optJSONArray("dangers").objects().map { danger ->
-                    val places = danger.optJSONArray("places")
-                    SignalDanger(danger.optString("id"), danger.optString("title"), (0 until (places?.length() ?: 0)).map { places!!.getString(it) })
-                },
+                dangers = json.optJSONArray("dangers").objects().map(SignalDanger::fromJson),
             )
         }
     }

@@ -23,8 +23,11 @@ data class WorkerOffer(
     val urgent: Boolean = false,
     /** Свободную берут с этой версией: изменили, пока человек читал, — ядро откажет. null — это предложение. */
     val version: Int? = null,
+    /** Возможная авария: подтверждена ли она, до принятия ядро не говорит. */
+    val emergency: Boolean = false,
 ) {
     val free: Boolean get() = version != null
+    val priority: String get() = if (emergency) StaffPriority.EMERGENCY else if (urgent) StaffPriority.URGENT else StaffPriority.NORMAL
     /** Различает карточки на экране: новое предложение по той же заявке — новая карточка. */
     val key: String get() = if (free) "free-$taskId" else id
 }
@@ -63,6 +66,7 @@ internal class CoreOffers(private val http: CoreHttp) {
         topic = listOfNotNull(it.coreText("title") ?: "Вид работ уточняется", it.coreText("detail")).joinToString(": "),
         address = it.coreText("address").orEmpty(), dueAt = it.coreText("dueAt").orEmpty(), expired = it.optBoolean("expired"),
         work = work(it), urgent = it.optString("urgency") in setOf("emergency", "raised"),
+        emergency = it.optString("urgency") == "emergency",
     )
 
     private fun work(it: JSONObject): String {

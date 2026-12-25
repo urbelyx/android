@@ -422,7 +422,9 @@ fun QuickFilters(items: List<Pair<String, Int?>>, selected: Int, tags: List<Stri
 
 data class Req(
     val number: String, val topic: String, val address: String, val due: String, val status: String, val tone: Tone,
-    val overdue: Boolean = false, val assignee: String? = null, val urgent: Boolean = false, val unsent: Boolean = false,
+    val overdue: Boolean = false, val assignee: String? = null,
+    /** Слово срочности: «Срочно», «Возможная авария», «Авария». null — обычная. */
+    val urgent: String? = null, val unsent: Boolean = false,
     /** Срок истекает сегодня: оранжевая полоса и срок, блок поднимается вверх списка. */
     val dueSoon: Boolean = false,
     /** Чья это работа и насколько сложная — у заявки, которую ещё не приняли. */
@@ -438,6 +440,7 @@ private val ICON_SLOT = 22.dp
  * Сетка: одна левая линия текста; иконки адреса/срока/исполнителя — в колонке фиксированной ширины;
  * метка статуса — по центру первой строки названия; номер справа — по линии текста срока, при крупном шрифте — под ним.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun RequestCard(r: Req, modifier: Modifier = Modifier, assigneeTag: String? = null, action: (@Composable () -> Unit)? = null) {
     val stripe = when { r.overdue -> p.danger; r.dueSoon -> p.warning; else -> toneColor(r.tone) }
@@ -461,10 +464,11 @@ fun RequestCard(r: Req, modifier: Modifier = Modifier, assigneeTag: String? = nu
                     Box(Modifier.height(with(LocalDensity.current) { 22.sp.toDp() }), contentAlignment = Alignment.Center) { CardStatus(r.status, r.tone, r.overdue) }
                 }
             }
-            if (r.urgent || r.unsent) {
+            if (r.urgent != null || r.unsent) {
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (r.urgent) CardTag(Icons.Filled.Bolt, "Срочно", p.danger)
+                // Крупный шрифт: две метки рядом не помещаются, вторая переходит на новую строку.
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    r.urgent?.let { CardTag(Icons.Filled.Bolt, it, p.danger) }
                     if (r.unsent) CardTag(Icons.Outlined.CloudOff, "Не отправлено", p.warning)
                 }
             }

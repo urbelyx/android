@@ -52,11 +52,20 @@ internal class CoreTasks(private val http: CoreHttp) {
             else -> ""
         }
 
-        /** Срочность для экранов: «возможная авария» и поднятые выше — срочные. */
+        private val OPEN = setOf("new", "assigned", "in_progress", "done")
+
+        /**
+         * Авария — тот же признак, что в панели (`isEmergency`): несколько обращений по дому или названная опасность,
+         * пока заявка не закрыта. «Тихая» заявка из прошлого аварией не считается.
+         */
+        private fun isEmergency(task: JSONObject): Boolean = task.optString("status") in OPEN && !task.optBoolean("quiet") &&
+            (task.coreText("emergencyGroup") != null || task.coreText("hazard") != null)
+
+        /** Срочность для экранов: сначала авария, потом поднятые выше. */
         fun priority(task: JSONObject): String = when {
-            task.coreText("emergencyGroup") != null -> "emergency"
-            task.optInt("escalationLevel") > 0 -> "urgent"
-            else -> "normal"
+            isEmergency(task) -> if (task.optBoolean("emergencyConfirmed")) StaffPriority.EMERGENCY_CONFIRMED else StaffPriority.EMERGENCY
+            task.optInt("escalationLevel") > 0 -> StaffPriority.URGENT
+            else -> StaffPriority.NORMAL
         }
 
         fun topic(task: JSONObject): String = task.coreText("workTypeTitle") ?: task.optString("title").ifBlank { "Заявка" }
@@ -138,6 +147,7 @@ internal class CoreTasks(private val http: CoreHttp) {
             residentPhone = task.coreText("applicantPhone").orEmpty(),
             fieldWork = FieldWork.fromJson(task.optJSONObject("fieldWork")),
             version = task.optInt("version", 0).takeIf { it > 0 },
+            doneAt = task.coreText("doneAt").orEmpty(),
         )
     }
 }

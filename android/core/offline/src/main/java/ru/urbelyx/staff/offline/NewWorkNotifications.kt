@@ -73,7 +73,7 @@ internal object WorkItems {
      * resends the report it leaves the seen set and a second return rings again.
      */
     private val urgentFirst = compareBy<ru.urbelyx.staff.network.WorkerApplication>(
-        { if (it.priority in setOf("high", "urgent", "emergency")) 0 else 1 },
+        { if (ru.urbelyx.staff.network.StaffPriority.isEmergency(it.priority)) 0 else if (ru.urbelyx.staff.network.StaffPriority.isUrgent(it.priority)) 1 else 2 },
         { dueMillis(it.dueAt) ?: Long.MAX_VALUE },
     )
 

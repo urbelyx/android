@@ -29,7 +29,7 @@ class CoreOffersTest {
         val api = WorkerApi(ROOT) { stub.open(it) }
         val (offered, free) = api.offers("o-8")
         assertEquals(listOf(false, true), listOf(offered.free, free.free))
-        assertEquals(listOf("Вид работ уточняется", "сложность: сложная", true), listOf(free.topic, free.work, free.urgent))
+        assertEquals(listOf("Вид работ уточняется", "сложность: сложная", true, true), listOf(free.topic, free.work, free.urgent, free.emergency))
         assertEquals(41L, api.acceptOffer("o-8", free, "take-key").id)
         assertEquals(3, JSONObject(stub.calls.last().text()).getInt("expectedVersion"))
         assertEquals("take-key", stub.calls.last().getRequestProperty("Idempotency-Key"))

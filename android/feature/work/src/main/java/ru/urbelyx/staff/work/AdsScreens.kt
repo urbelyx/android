@@ -65,7 +65,7 @@ fun AdsReviewScreen(
     onAssigneePickerOpen: () -> Unit = {}, onLoadAssignees: () -> Unit = {},
     aiSuggestions: List<ru.urbelyx.staff.network.AiSuggestion> = emptyList(), pendingAiIds: Set<Long> = emptySet(),
     onAiDecide: (ru.urbelyx.staff.network.AiSuggestion, Boolean) -> Unit = { _, _ -> },
-    /** «Закрыть без отчёта» / «Ответить жителю»; null — у роли нет этих прав, пустого места в карточке нет. */
+    /** «Без выезда» / «Ответить жителю»; null — у роли нет этих прав, пустого места в карточке нет. */
     extraActions: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current

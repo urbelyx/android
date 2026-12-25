@@ -93,7 +93,7 @@ fun TaskCard(task: WorkerApplication, onClick: () -> Unit, tag: String = "task_$
             address = task.address.ifBlank { stringResource(R.string.staff_address_unavailable) } + if (stale) " · не сверено" else "",
             due = StaffLanguage.deadline(task.dueAt),
             status = StaffLanguage.status(context, task.status), tone = workerTone(task),
-            urgent = task.priority in setOf("high", "urgent", "emergency"),
+            urgent = urgencyWord(task.priority),
         ),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).testTag(tag),
     )

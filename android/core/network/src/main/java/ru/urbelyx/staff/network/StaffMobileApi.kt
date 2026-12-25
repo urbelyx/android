@@ -75,7 +75,7 @@ data class ForemanApplication(
     val assigneeUserId: Long?, val assigneeName: String, val completionReportState: String,
     /** Метка реестра СТЭК в карточке («должник», «свет отключён»): без сумм и ФИО. Есть только в карточке, не в очереди. */
     val debtMark: StaffDebtMark? = null,
-    /** `manual_exception` — закрыта без отчёта. */
+    /** `manual_exception` — закрыта без выезда. */
     val closureType: String? = null,
     /** У заявки есть чат жителя, куда можно ответить (сам адрес чата сервер не отдаёт). */
     val residentReachable: Boolean = false,
@@ -89,7 +89,14 @@ data class ForemanApplication(
     val fieldWork: FieldWork? = null,
     /** Версия, которую показывает эта карточка: решение по отчёту уходит с ней. null — неизвестна. */
     val version: Int? = null,
+    /** Когда работник отметил «выполнено»: от этого времени заявка ждёт приёмки. Пусто — не сдана. */
+    val doneAt: String = "",
 )
+/** Чем закончилось обращение, по которому никто не выезжал. Те же два ответа, что в панели. */
+enum class ResolveKind(val code: String, val label: String) {
+    CONSULTATION("consultation", "Консультация, работа не нужна"),
+    SOLVED_BY_PHONE("solved_by_phone", "Решено по телефону"),
+}
 data class StaffDebtMark(val debtor: Boolean, val powerOff: Boolean, val text: String)
 data class StaffHistoryEvent(val eventType: String, val label: String, val createdAt: String, val staffName: String?, val note: String? = null)
 data class StaffReportAttachment(val id: Long, val createdAt: String, val width: Int, val height: Int, val bytes: Long, val hasThumbnail: Boolean)
@@ -324,9 +331,9 @@ class StaffMobileApi(
     /** Версия заявки, которую сейчас видит человек (из последнего ответа ядра); null — заявку ещё не загружали. */
     fun seenVersion(applicationId: Long): Int? = CoreIds.task(applicationId)?.version
 
-    /** «Закрыть без отчёта»: в ядре — закрыть без выезда (консультация) с причиной; повтор с тем же ключом не закрывает дважды. */
-    fun closeWithoutReport(token: String, applicationId: Long, reason: String, operationId: String): ForemanApplication = CoreTasks.toForeman(
-        tasks.act(token, applicationId, "resolve", JSONObject().put("kind", "consultation").put("note", reason), operationId),
+    /** «Без выезда»: работа не нужна. [note] — что ответили жителю. Повтор с тем же ключом не закрывает дважды. */
+    fun closeWithoutVisit(token: String, applicationId: Long, kind: ResolveKind, note: String, operationId: String): ForemanApplication = CoreTasks.toForeman(
+        tasks.act(token, applicationId, "resolve", JSONObject().put("kind", kind.code).put("note", note), operationId),
     )
 
     /** «Начать работу» по заявке, назначенной на самого сотрудника. */

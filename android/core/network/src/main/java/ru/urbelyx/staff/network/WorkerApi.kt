@@ -36,7 +36,11 @@ data class WorkerApplication(
 
 data class WorkerAttachment(val id: Long, val url: String, val clientOperationId: String? = null)
 data class WorkerPhotoUploadResult(val attachmentId: Long, val replayed: Boolean)
-data class ApplicationDetails(val application: WorkerApplication, val attachments: List<WorkerAttachment>)
+data class ApplicationDetails(
+    val application: WorkerApplication, val attachments: List<WorkerAttachment>,
+    /** Какие опасности назвали и ещё не закончили: название и места, как в сигнале. */
+    val dangers: List<String> = emptyList(),
+)
 
 /**
  * Запросы исполнителя к ядру новой платформы (договор `urbelyx/api`). Методы и данные — прежние,
@@ -98,14 +102,24 @@ class WorkerApi(
     fun application(token: String, id: Long): ApplicationDetails {
         val task = tasks.get(token, id)
         val photos = http.json("GET", "/tasks/${task.getString("id")}/photos", token).optJSONArray("items").objects()
+        val application = CoreTasks.toWorker(task)
         return ApplicationDetails(
-            CoreTasks.toWorker(task),
+            application,
             photos.map { photo ->
                 val photoId = photo.getString("id")
                 WorkerAttachment(CoreIds.number(photoId), "${http.root}/tasks/${task.getString("id")}/photos/$photoId")
             },
+            if (StaffPriority.isEmergency(application.priority)) dangers(token, task.getString("id")) else emptyList(),
         )
     }
+
+    /** Подробность к заявке: если ядро её не отдало, заявка всё равно открывается и остаётся помеченной аварией. */
+    private fun dangers(token: String, taskId: String): List<String> = try {
+        http.json("GET", "/tasks/$taskId/dangers", token).optJSONArray("items").objects().filter { it.optString("state") == "active" }.map(SignalDanger::fromJson).map { it.text }
+    } catch (failure: WorkerApiException) {
+        if (failure.status == 401) throw failure
+        emptyList()
+    } catch (_: java.io.IOException) { emptyList() }
 
     /** Переписка с жителем по заявке; null — её нет. Исполнитель только читает. */
     fun residentTalk(token: String, id: Long): ResidentTalk? = talk.load(token, id)

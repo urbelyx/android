@@ -35,6 +35,7 @@ import ru.urbelyx.staff.design.ui.SummaryTiles
 import ru.urbelyx.staff.design.ui.Tile
 import ru.urbelyx.staff.design.ui.Tone
 import ru.urbelyx.staff.design.ui.staffPalette
+import ru.urbelyx.staff.network.StaffPriority
 import ru.urbelyx.staff.network.WorkerApplication
 import ru.urbelyx.staff.network.WorkerOffer
 
@@ -74,7 +75,7 @@ fun WorkerTasksScreen(
     var filter by rememberSaveable { mutableIntStateOf(WorkerFilter.ALL.ordinal) }
     val open = { task: WorkerApplication -> workerTone(task) !in setOf(Tone.DONE, Tone.REVIEW) }
     val overdue = tasks.filter { open(it) && StaffLanguage.isOverdue(it.dueAt) }
-    val urgent = tasks.filter { open(it) && (StaffLanguage.isOverdue(it.dueAt) || StaffLanguage.isDueToday(it.dueAt)) }
+    val urgent = tasks.filter { open(it) && (StaffLanguage.isOverdue(it.dueAt) || StaffLanguage.isDueToday(it.dueAt) || StaffPriority.isEmergency(it.priority)) }
     val returned = tasks.filter { workerTone(it) == Tone.RETURNED }
     val review = tasks.filter { workerTone(it) == Tone.REVIEW }
     val shown = when (WorkerFilter.entries[filter]) {
@@ -94,7 +95,7 @@ fun WorkerTasksScreen(
         if (error != null) item { Column(Modifier.padding(horizontal = 16.dp)) { ErrorMessage(error) } }
         if (notice != null) item(key = "notice") { Column(Modifier.padding(horizontal = 16.dp)) { SuccessMessage(notice) } }
         // Предложения — над заявками при любом фильтре: на них ждут ответа.
-        val (free, offered) = offers.partition { it.free }
+        val (free, offered) = offers.sortedBy { !it.emergency }.partition { it.free }
         if (offered.isNotEmpty()) item(key = "offers-title") { OffersHeader(Modifier.padding(horizontal = 16.dp)) }
         items(offered, key = { "offer-${it.key}" }) { offer ->
             OfferCard(offer, enabled = offerBusy == null, onAccept = { onAcceptOffer(offer) }, onDecline = { onDeclineOffer(offer) },
@@ -126,20 +127,6 @@ fun WorkerTasksScreen(
     }}}
 }
 
-/** Просроченные — сверху (раньше истёкшие выше), затем «срок сегодня», затем по сроку; без срока и на проверке — в конце. */
-private val workerUrgencyOrder: Comparator<WorkerApplication> = compareBy<WorkerApplication>(
-    { task ->
-        val open = workerTone(task) !in setOf(Tone.DONE, Tone.REVIEW)
-        when {
-            open && StaffLanguage.isOverdue(task.dueAt) -> 0
-            open && StaffLanguage.isDueToday(task.dueAt) -> 1
-            open -> 2
-            else -> 3
-        }
-    },
-    { task -> StaffLanguage.dueInstant(task.dueAt) ?: java.time.Instant.MAX },
-)
-
 @Composable
 private fun WorkerTaskCard(task: WorkerApplication, unsent: Boolean, stale: Boolean, onClick: () -> Unit) {
     val context = LocalContext.current
@@ -151,7 +138,7 @@ private fun WorkerTaskCard(task: WorkerApplication, unsent: Boolean, stale: Bool
             number = task.publicNumber, topic = task.topic,
             address = task.address.ifBlank { "Адрес не указан" } + if (stale) " · не сверено" else "",
             due = due, status = StaffLanguage.status(context, task.status), tone = workerTone(task),
-            overdue = overdue, urgent = task.priority in setOf("high", "urgent", "emergency"), unsent = unsent, dueSoon = dueSoon,
+            overdue = overdue, urgent = urgencyWord(task.priority), unsent = unsent, dueSoon = dueSoon,
         ),
         modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clickable(onClick = onClick).testTag("task_${task.id}"),
     )
