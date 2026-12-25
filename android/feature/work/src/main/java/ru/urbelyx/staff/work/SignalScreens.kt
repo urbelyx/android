@@ -142,10 +142,10 @@ private fun SignalStateLines(signal: StaffSignal) {
 
 @Composable
 private fun SignalButtons(signal: StaffSignal, busy: Boolean, onAct: (SignalAction, SignalVerdict) -> Unit) {
-    // Пока человек думал над вопросом, назвали новую опасность — вопрос снимается: ответ относился к прежней.
-    var asked by rememberSaveable(signal.id, signal.dangerAt) { mutableStateOf("") }
+    // Пока человек думал над вопросом, состав опасностей изменился — вопрос снимается: ответ относился к прежнему.
+    var asked by rememberSaveable(signal.id, signal.dangersVersion) { mutableStateOf("") }
     // Текст живёт здесь, а не в вопросе: пропала связь — повтор уйдёт с теми же словами и тем же ключом.
-    val basis = rememberSaveable(signal.id, signal.dangerAt) { mutableStateOf("") }
+    val basis = rememberSaveable(signal.id, signal.dangersVersion) { mutableStateOf("") }
     val tag = { action: SignalAction -> Modifier.testTag("signal_${action.path}_${signal.id}") }
     if (signal.canAccept) PrimaryButton(SignalTexts.accept(signal), onClick = { onAct(SignalAction.ACCEPT, SignalVerdict()) }, enabled = !busy, modifier = tag(SignalAction.ACCEPT))
     if (signal.canConfirm && !signal.confirmed) SecondaryButton("Подтвердить аварию", onClick = { onAct(SignalAction.CONFIRM, SignalVerdict()) }, enabled = !busy, height = 48.dp, modifier = tag(SignalAction.CONFIRM))
@@ -172,7 +172,7 @@ internal val LocalQuestionWindow = staticCompositionLocalOf<@Composable (Questio
 private fun EndQuestion(signal: StaffSignal, basisState: MutableState<String>, tag: String, title: Pair<String, String>, text: String, why: String, yes: String, close: () -> Unit, onYes: (SignalVerdict) -> Unit) {
     val p = staffPalette
     val many = signal.dangers.size > 1
-    var chosen by rememberSaveable(signal.id, signal.dangerAt) { mutableStateOf(emptyList<String>()) }
+    var chosen by rememberSaveable(signal.id, signal.dangersVersion) { mutableStateOf(emptyList<String>()) }
     var basis by basisState
     val ended = signal.dangers.map { it.id }.filter { !many || it in chosen }
     LocalQuestionWindow.current(Question(
