@@ -147,16 +147,19 @@ fun WorkersListScreen(
     val p = staffPalette
     val tasksHidden = workers.any { it.tasksHidden }
     LazyColumn(Modifier.fillMaxSize().testTag("workers_list"), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 14.dp, bottom = 24.dp)) {
-        // Нули вместо чисел читались бы как «людей нет», а список просто не загружен.
-        if (workers.isNotEmpty()) item {
+        // Пока список не загружен, вместо чисел прочерк: нули читались бы как «людей нет».
+        // Место под плитки занято сразу: появись они после загрузки, список сдвинулся бы, и числа оказались бы выше экрана.
+        item {
+            val known = workers.isNotEmpty()
+            fun number(count: Int) = if (known) "$count" else "–"
             if (tasksHidden) SummaryTiles(listOf(
-                Tile("${workers.size}", "Всего"),
-                Tile("${workers.count { !it.assignable }}", "Не на связи", Tone.RETURNED),
+                Tile(number(workers.size), "Всего"),
+                Tile(number(workers.count { !it.assignable }), "Не на связи", Tone.RETURNED),
             )) else SummaryTiles(listOf(
-                Tile("${workers.size}", "Всего"),
-                Tile("${workers.count { it.assignable && it.state != "busy" }}", "Свободны", Tone.DONE),
-                Tile("${workers.count { !it.assignable }}", "Вне работы", Tone.RETURNED),
-                Tile("${workers.sumOf { it.load.overdue }}", "Истёк срок", Tone.OVERDUE),
+                Tile(number(workers.size), "Всего"),
+                Tile(number(workers.count { it.assignable && it.state != "busy" }), "Свободны", Tone.DONE),
+                Tile(number(workers.count { !it.assignable }), "Вне работы", Tone.RETURNED),
+                Tile(number(workers.sumOf { it.load.overdue }), "Истёк срок", Tone.OVERDUE),
             ))
         }
         if (onlySection) item(key = "only_section") {

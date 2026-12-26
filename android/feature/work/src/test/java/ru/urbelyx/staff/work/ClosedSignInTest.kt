@@ -39,9 +39,9 @@ class ClosedSignInTest {
     private suspend fun check() {
         var answer: () -> Int = { throw IOException("нет сети") }
         val signals = state { answer() }
-        signals.refresh("t"); assertFalse("нет сети", signals.signedOut)
+        signals.refresh("t"); assertFalse("нет сети", signals.signedOut); assertTrue("нет сети", signals.unreachable)
         answer = { 503 }
-        signals.refresh("t"); assertFalse("сервер недоступен", signals.signedOut)
+        signals.refresh("t"); assertFalse("сервер недоступен", signals.signedOut); assertFalse("ядро ответило", signals.unreachable)
         answer = { 401 }
         signals.refresh("t"); assertTrue("вход закрыт", signals.signedOut)
         answer = { 200 }

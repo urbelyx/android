@@ -249,6 +249,7 @@ fun WorkApp(
     var noticeOperationId by remember { mutableStateOf<String?>(null) }
     var profileKey by remember { mutableStateOf(vault.readProfileKey()) }
     var offlineMode by remember { mutableStateOf(false) }
+    val missedUpdates = remember { MissedUpdates() }
     // Everything not yet confirmed by Core for this worker profile: the network chip and per-card «не отправлено».
     val pendingSummary by remember(profileKey) {
         profileKey?.let { offlineRepository.observePendingSummary(it) } ?: kotlinx.coroutines.flow.flowOf(ru.urbelyx.staff.offline.PendingSummary.Empty)
@@ -283,6 +284,7 @@ fun WorkApp(
             restoreCachedAssignments(key)
         }
         offlineMode = false
+        missedUpdates.loaded()
         reports.refresh(activeToken, staff = false)
         val key = profileKey
         val login = session?.login
@@ -312,6 +314,7 @@ fun WorkApp(
             foremanDepartments = withContext(Dispatchers.IO) { activeApi.departments(activeToken) }
             refreshWorkers()
             offlineMode = false
+            missedUpdates.loaded()
             return
         }
         val cacheKey = staffProfileKey
@@ -371,6 +374,7 @@ fun WorkApp(
         handoverInbox = if (staffSession?.capabilities?.contains("queue.read") == true) runCatching { withContext(Dispatchers.IO) { activeApi.openHandovers(activeToken).filter { it.forMe } } }.getOrDefault(handoverInbox) else emptyList()
         error = null
         offlineMode = false
+        missedUpdates.loaded()
     }
     fun applyUnauthorized(failure: Exception) {
         if (failure is WorkerApiException && failure.status == 401) {
@@ -381,6 +385,7 @@ fun WorkApp(
             error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure)
             // Сотруднику нет связи видно и на значке; вернётся — экран обновится сам, как у работника (catchUp).
             if (lostConnection(failure, staff = staffSession != null)) offlineMode = true
+            if (coreUnavailable(failure)) missedUpdates.missed(error)
         }
     }
     suspend fun openStaffApplication(applicationId: Long) {
@@ -598,7 +603,7 @@ fun WorkApp(
                 if (workersOpen && !workersAreHome(staffSession)) refreshWorkers()
             } else if (session != null) refreshList()
             // Сообщение о сбое связи больше не верно; любое другое человек ещё не прочитал.
-            error = if (wasOffline) null else shown
+            error = missedUpdates.messageAfterLoading(shown, wasOffline)
             if (wasOffline && staffSession != null && foremanAssignees.isEmpty()) loadAssignees()
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (failure: WorkerApiException) { if (failure.status == 401) applyUnauthorized(failure)
@@ -621,8 +626,13 @@ fun WorkApp(
                 signals.refresh(activeToken)
                 // Вход закрыли: заявки с адресами и телефонами не должны ждать, пока человек сам нажмёт «Обновить».
                 if (signals.signedOut && token == activeToken) { applyUnauthorized(WorkerApiException(401, "")); return@LaunchedEffect }
-                // Ядро ответило, а на экране ещё «нет сети»: связь вернулась, список и отметку обновляем сами.
-                if (offlineMode && !signals.stale) catchUp()
+                if (signals.stale) {
+                    // Экран никто не трогал, а новых заявок он уже не видит: говорим об этом и запоминаем, что список надо перечитать.
+                    missedUpdates.missed()
+                    if (signals.unreachable && staffSession != null && token == activeToken) offlineMode = true
+                }
+                // Ядро снова отвечает: список и отметку обновляем сами.
+                else if (offlineMode || missedUpdates.pending) catchUp()
             }
             delay(SIGNALS_REFRESH_MS)
         }
@@ -1967,6 +1977,9 @@ internal fun syncRow(item: ru.urbelyx.staff.offline.PendingItem, publicNumber: S
 
 /** Не дошли до ядра у вошедшего сотрудника. Ответ ядра с отказом и неудачный вход — не потеря связи. */
 internal fun lostConnection(failure: Exception, staff: Boolean): Boolean = staff && failure is IOException
+
+/** Ядро не ответило или ответило сбоем: список на экране мог устареть. */
+internal fun coreUnavailable(failure: Exception): Boolean = failure is IOException || (failure is WorkerApiException && failure.status >= 500)
 
 /** Что-то, что на этом экране ещё ждало отправки, дошло до ядра. Отправленное раньше, до открытия экрана, не считается. */
 internal fun newlyDelivered(before: List<WorkerOutboxEntity>, now: List<WorkerOutboxEntity>): Boolean {

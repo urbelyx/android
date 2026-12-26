@@ -29,6 +29,8 @@ internal class SignalsState(private val api: SignalsApi?) {
     var stale by mutableStateOf(false); private set
     /** Ядро больше не признаёт этот вход: его закрыли, пока телефон был без связи или приложение открыто. */
     var signedOut = false; private set
+    /** Последний запрос не дошёл до ядра: связи нет. Отказ или сбой самого ядра сюда не входит. */
+    var unreachable = false; private set
     var busy by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
     var notice by mutableStateOf<String?>(null); private set
@@ -44,7 +46,7 @@ internal class SignalsState(private val api: SignalsApi?) {
     /** Без ответа сервера остаётся прежнее: из-за сбоя связи авария с экрана не пропадает. */
     suspend fun refresh(token: String) {
         if (notice != null && System.currentTimeMillis() - noticeAt > NOTICE_MS) notice = null
-        signedOut = false
+        signedOut = false; unreachable = false
         val loaded = quietly { it.mine(token) }
         stale = loaded == null
         if (signedOut) return
@@ -113,6 +115,7 @@ internal class SignalsState(private val api: SignalsApi?) {
     private suspend fun <T> quietly(load: (SignalsApi) -> T): T? = api?.let { source ->
         try { withContext(Dispatchers.IO) { load(source) } } catch (failure: CancellationException) { throw failure } catch (failure: Exception) {
             if (failure is WorkerApiException && failure.status == 401) signedOut = true
+            if (failure is IOException) unreachable = true
             null
         }
     }

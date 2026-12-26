@@ -207,7 +207,10 @@ fun ForemanQueueScreen(
             }
         }
         if (error != null) item { Column(Modifier.padding(horizontal = 16.dp)) { ErrorMessage(error) } }
-        if (loading && applications.isEmpty()) item { CircularProgressIndicator(Modifier.padding(24.dp).testTag("foreman_queue_loading"), color = p.accent) }
+        if (loading && applications.isEmpty()) item {
+            // Высота в экран: иначе на пустом списке строка выбора службы съезжала бы вниз прямо под пальцем.
+            androidx.compose.foundation.layout.Box(Modifier.fillParentMaxHeight()) { CircularProgressIndicator(Modifier.padding(24.dp).testTag("foreman_queue_loading"), color = p.accent) }
+        }
         if (!loading && applications.isEmpty() && error == null) item {
             Column(Modifier.padding(horizontal = 16.dp)) { Panel {
                 if (!listKnown) Text("Список ещё не загружен. Нажмите «Обновить», когда появится связь.", Modifier.padding(vertical = 8.dp).testTag("queue_unknown"), color = p.ink, fontSize = 15.sp)
