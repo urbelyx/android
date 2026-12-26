@@ -89,9 +89,11 @@ fun WorkerTasksScreen(
         tags = listOf("worker_filter_all", "worker_filter_urgent", "worker_filter_returned", "worker_filter_review")) { filter = it }
     LazyColumn(
         Modifier.fillMaxSize().testTag("worker_task_list"),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // Список держится за первую строку. Пока человек в самом верху, это она: новая авария встаёт на глазах, а не выше экрана.
+        item(key = "top") { Spacer(Modifier.height(0.dp)) }
         if (error != null) item { Column(Modifier.padding(horizontal = 16.dp)) { ErrorMessage(error) } }
         if (notice != null) item(key = "notice") { Column(Modifier.padding(horizontal = 16.dp)) { SuccessMessage(notice) } }
         // Предложения — над заявками при любом фильтре: на них ждут ответа.

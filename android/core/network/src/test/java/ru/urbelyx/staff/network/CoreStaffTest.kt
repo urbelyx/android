@@ -122,8 +122,31 @@ class CoreStaffTest {
         val absence = JSONObject(core.calls.first { it.url.path == "/absences" }.text())
         assertEquals(PERSON, absence.getString("personId"))
         assertEquals("sick", absence.getString("kind"))
-        assertTrue(absence.getString("startsAt").startsWith("2030-01-02T00:00"))
-        assertTrue(absence.getString("endsAt").startsWith("2030-01-04T00:00"))
+        // С секундами: без них ядро отвечает 400 «Неверный запрос», и больничный не записывался.
+        assertTrue(absence.getString("startsAt").startsWith("2030-01-02T00:00:00"))
+        assertTrue(absence.getString("endsAt").startsWith("2030-01-04T00:00:00"))
+    }
+
+    /** Без выбранной службы и в карточке все были «Свободен», даже больной и занятый. */
+    @Test
+    fun workloadIsShownWithoutChosenService() {
+        val other = "55555555-5555-4555-8555-555555555555"
+        val sick = "66666666-6666-4666-8666-666666666666"
+        val people = """{"id":"$PERSON","name":"Пётр","memberships":[{"serviceId":"$SERVICE"},{"serviceId":"$other"}],"active":true,"hasLogin":true}"""
+        val core = stub(mapOf(
+            "GET /people?active=true" to (200 to """{"items":[$people,{"id":"$sick","name":"Анна","memberships":[{"serviceId":"$other"}],"active":true,"hasLogin":true}]}"""),
+            "GET /people/$PERSON" to (200 to people),
+            "GET /tasks/workload?serviceId=$SERVICE" to (403 to """{"code":"forbidden","message":"Нет прав"}"""),
+            "GET /tasks/workload?serviceId=$other" to (200 to """{"items":[{"personId":"$PERSON","name":"Пётр","absent":false,"open":3,"inProgress":1,"overdue":1},{"personId":"$sick","name":"Анна","absent":true,"open":0,"inProgress":0}]}"""),
+        ))
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        api.me("c-load")
+        val (petr, anna) = api.workers("c-load", null)
+        assertEquals("Занят: 3 в работе", petr.statusLabel)
+        assertEquals(1, petr.load.overdue)
+        assertEquals("Отсутствует", anna.statusLabel)
+        assertEquals("одной службы хватило на обоих", 1, core.calls.count { it.url.path == "/tasks/workload" })
+        assertEquals("чужая служба не мешает карточке", "Занят: 3 в работе", api.worker("c-load", petr.id).worker.statusLabel)
     }
 
     @Test

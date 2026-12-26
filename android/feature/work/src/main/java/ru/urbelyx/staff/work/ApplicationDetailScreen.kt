@@ -91,6 +91,8 @@ fun DetailScreen(
     failedPhotos: Int = 0,
 ) {
     val task = details.application
+    // Черновик другой заявки сюда попасть не должен: его текст ушёл бы в чужой отчёт.
+    @Suppress("NAME_SHADOWING") val draft = draft?.takeIf { it.applicationId == task.id }
     val context = LocalContext.current
     var report by remember(task.id) { mutableStateOf(draft?.completionText.orEmpty()) }
     var progressReport by remember(task.id) { mutableStateOf(draft?.progressText.orEmpty()) }

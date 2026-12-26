@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
 
 /** Сотрудники и службы ядра в виде исполнителей и подразделений старого приложения. */
@@ -28,7 +29,7 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
     fun workers(token: String, departmentId: Long?): List<StaffWorker> {
         val service = departmentId?.let { serviceUuid(token, it) }
         val list = http.json("GET", "/people" + CoreHttp.query("serviceId" to service, "active" to "true"), token).optJSONArray("items").objects()
-        val load = service?.takeIf { seesTasks(token) }?.let { runCatching { workload(token, it) }.getOrNull() }.orEmpty()
+        val load = if (service != null) workloadOrNothing(token, service) else workloads(token, list)
         return list.map { toWorker(token, it, load[it.getString("id")]) }
     }
 
@@ -38,7 +39,7 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
         val open = if (!seesTasks(token)) emptyList() else tasks.list(token, "?assigneeId=${CoreHttp.q(person.getString("id"))}&status=assigned&status=in_progress&status=done&sort=due&limit=100")
         val now = java.time.Instant.now()
         val channels = runCatching { http.json("GET", "/people/${person.getString("id")}/messenger", token).optJSONArray("items").objects() }.getOrDefault(emptyList())
-        return StaffWorkerCard(toWorker(token, person, null).copy(channels = channels.map { row ->
+        return StaffWorkerCard(toWorker(token, person, workloads(token, listOf(person))[person.getString("id")]).copy(channels = channels.map { row ->
             StaffWorkerChannel(row.optString("channel"), "MAX", linked = true, enabled = true, lastDeliveredAt = row.coreText("lastTestAt"), lastError = null)
         }), open.map { task ->
             val due = task.coreText("dueAt")
@@ -103,6 +104,28 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
             .put("awaitingReview", 0)
     }
 
+    /**
+     * Занятость, когда служба не выбрана. Ядро считает её по службам, но в каждой отдаёт все заявки человека,
+     * поэтому хватает одной из его служб: спрашиваем самые людные, пока не узнаем про всех.
+     */
+    private fun workloads(token: String, people: List<JSONObject>): Map<String, JSONObject> {
+        val found = mutableMapOf<String, JSONObject>()
+        val asked = mutableSetOf<String>()
+        while (true) {
+            val next = people.filter { it.getString("id") !in found }
+                .flatMap { it.optJSONArray("memberships").objects().map { m -> m.getString("serviceId") } }.filter { it !in asked }
+                .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: return found
+            asked += next
+            workloadOrNothing(token, next).forEach { (id, row) -> found.putIfAbsent(id, row) }
+        }
+    }
+
+    /** Нет права на занятость этой службы — без неё. Обрыв связи не прячем: иначе все выглядели бы свободными. */
+    private fun workloadOrNothing(token: String, service: String): Map<String, JSONObject> = when {
+        !seesTasks(token) -> emptyMap()
+        else -> try { workload(token, service) } catch (refusal: WorkerApiException) { if (refusal.status in setOf(400, 403, 404)) emptyMap() else throw refusal }
+    }
+
     private fun workload(token: String, service: String): Map<String, JSONObject> =
         http.json("GET", "/tasks/workload?serviceId=${CoreHttp.q(service)}", token).optJSONArray("items").objects().associateBy { it.getString("personId") }
 
@@ -139,9 +162,9 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
         http.json("GET", "/people/specialties", token).optJSONArray("items").objects().associate { it.optString("code") to it.optString("title") }
     }.getOrDefault(emptyMap()).also { specialtiesCache[token] = it }
 
-    /** Начало дня (дата YYYY-MM-DD) в поясе телефона, в виде времени для ядра. */
+    /** Начало дня (дата YYYY-MM-DD) в поясе телефона, в виде времени для ядра. Секунды нужны: без них ядро отвечает 400, а toString их опускает. */
     private fun dayStart(date: String, plusDays: Long = 0): String =
-        LocalDate.parse(date).plusDays(plusDays).atStartOfDay(ZoneId.systemDefault()).toOffsetDateTime().toString()
+        LocalDate.parse(date).plusDays(plusDays).atStartOfDay(ZoneId.systemDefault()).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
 
     private companion object {
         val servicesCache = ConcurrentHashMap<String, List<JSONObject>>()

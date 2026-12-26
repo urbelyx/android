@@ -790,7 +790,10 @@ fun WorkApp(
                 scheduleStaffSync(); notice = appContext.getString(R.string.staff_saved_offline_will_send); return
             }
             workerCard?.let { opened -> workerCard = runCatching { withContext(Dispatchers.IO) { activeApi.worker(activeToken, opened.worker.id) } }.getOrDefault(opened) }
+            // Обновление списка стирает сообщения, а отказ ядра человек ещё не видел: без него действие выглядело бы выполненным.
+            val refusal = error
             runCatching { refreshWorkers() }
+            if (refusal != null) error = refusal
         } catch (failure: Exception) { applyUnauthorized(failure) } finally { busy = false }
     }
     suspend fun executeAssignment(assigneeId: Long) {
@@ -1015,6 +1018,8 @@ fun WorkApp(
         }
     }
     LaunchedEffect(profileKey, selected?.application?.id) {
+        // Прежний черновик убираем сразу: следующая заявка или другой работник его видеть не должны.
+        cachedDraft = null
         val key = profileKey ?: return@LaunchedEffect
         val id = selected?.application?.id ?: return@LaunchedEffect
         cachedDraft = withContext(Dispatchers.IO) { offlineRepository.draft(key, id) }
@@ -1725,7 +1730,7 @@ fun WorkApp(
                         busy = busy || storingPhotos,
                         error = error,
                         notice = notice,
-                        draft = cachedDraft,
+                        draft = cachedDraft?.takeIf { it.profileKey == profileKey },
                         queued = queuedOperations,
                         attachmentCount = attachmentCount,
                         offline = offlineMode,
