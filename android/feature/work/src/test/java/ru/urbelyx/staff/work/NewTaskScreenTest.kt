@@ -29,6 +29,7 @@ import ru.urbelyx.staff.network.HandoverService
 import ru.urbelyx.staff.network.HouseChoice
 import ru.urbelyx.staff.network.NewTaskOptions
 import ru.urbelyx.staff.network.WorkTypeChoice
+import ru.urbelyx.staff.network.WorkerApiException
 import java.io.IOException
 
 /** «Новая заявка», «Отменить заявку» и передача диспетчером: что видно и что уходит. Правила проверяет ядро. */
@@ -91,10 +92,19 @@ class NewTaskScreenTest {
         var reason = ""
         compose.setContent { StaffUiTheme { ApplicationExtraActions(application(), setOf(CANCEL_CAPABILITY), busy = false, onWithoutVisit = { _, _ -> }, onResidentReply = {}) { reason = it } } }
         compose.onNodeWithTag("card_cancel").performClick()
+        // Причина не выбрана заранее, и без неё не отменить.
+        compose.onNodeWithTag("cancel_confirm").assertIsNotEnabled()
         assertEquals("", reason)
         compose.onNodeWithTag("cancel_reason_2").performClick()
         compose.onNodeWithTag("cancel_confirm").performClick()
         assertEquals("Житель отказался", reason)
+    }
+
+    @Test fun refusalDoesNotAskToRefreshWhatIsAlreadyFresh() {
+        val stale = WorkerApiException(409, "Обновите карточку и повторите", "stale_version")
+        assertTrue(cardRefusal(stale, reread = true)!!.contains("на экране свежая"))
+        assertEquals(stale.message, cardRefusal(stale, reread = false))
+        assertEquals("Опасность не снята", cardRefusal(WorkerApiException(409, "Опасность не снята", "emergency_active"), reread = true))
     }
 
     @Test fun cancelAndTransferDependOnRightsAndState() {
