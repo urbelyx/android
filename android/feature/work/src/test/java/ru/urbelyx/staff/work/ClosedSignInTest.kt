@@ -1,5 +1,6 @@
 package ru.urbelyx.staff.work
 
+import androidx.compose.runtime.snapshots.Snapshot
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -29,7 +30,13 @@ class ClosedSignInTest {
         override fun getErrorStream() = ByteArrayInputStream(body)
     }
 
-    @Test fun onlyRefusedSignInCountsAsClosed() = runBlocking {
+    @Test fun onlyRefusedSignInCountsAsClosed() {
+        // SignalsState держит состояние Compose. Пишем в отдельный снимок: записи в общее состояние вне экрана мешали экранным тестам, идущим следом.
+        val snapshot = Snapshot.takeMutableSnapshot()
+        try { snapshot.enter { runBlocking { check() } } } finally { snapshot.dispose() }
+    }
+
+    private suspend fun check() {
         var answer: () -> Int = { throw IOException("нет сети") }
         val signals = state { answer() }
         signals.refresh("t"); assertFalse("нет сети", signals.signedOut)
