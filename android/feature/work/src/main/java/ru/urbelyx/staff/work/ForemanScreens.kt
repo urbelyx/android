@@ -323,6 +323,7 @@ internal fun ForemanApplicationHeader(application: ForemanApplication) {
         Text("Срок истёк: ${StaffLanguage.dateTime(context, application.dueAt)}", Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.danger.copy(alpha = .1f)).padding(14.dp),
             color = p.danger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
+    if (application.dangerEnds.isNotEmpty()) { Spacer(Modifier.height(10.dp)); DangerEndNote(application.dangerEnds) }
     // Метка реестра должников, как у оператора в панели: учитывать при разговоре с жителем, заявку она не отменяет.
     application.debtMark?.let { mark ->
         Spacer(Modifier.height(10.dp))

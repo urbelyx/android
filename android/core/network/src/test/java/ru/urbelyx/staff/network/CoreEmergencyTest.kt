@@ -49,11 +49,34 @@ class CoreEmergencyTest {
         assertTrue(StaffPriority.isEmergency(opened.application.priority))
         // У обычной заявки лишнего запроса нет.
         assertFalse(details(200 to list, "", "e-3").second.paths().any { it.endsWith("/dangers") })
-        // Аварию устранили: пометка осталась, но опасность в карточке больше не показывается.
-        val (after, core) = details(200 to list, ""","hazard":"gas","emergency":false""", "e-5")
-        assertTrue(after.dangers.isEmpty())
-        assertFalse(StaffPriority.isEmergency(after.application.priority))
-        assertFalse(core.paths().any { it.endsWith("/dangers") })
+    }
+
+    private val ended = """{"items":[
+        {"id":"d1","title":"газ","state":"resolved","places":[],"endedAt":"2026-12-26T10:00:01.100Z","endedBy":{"id":"c1","name":"Сафин Р. Р."}},
+        {"id":"d2","title":"прорыв горячей воды","state":"resolved","places":[],"endedAt":"2026-12-26T10:00:01.200Z","endedBy":{"id":"c1","name":"Сафин Р. Р."}},
+        {"id":"d3","title":"газ","state":"dismissed","places":[],"endedAt":"2026-12-26T08:00:00.000Z","endedBy":{"id":"u1","name":"Иванова Елена"}},
+        {"id":"d4","title":"дым","state":"closed","places":[],"endedAt":"2026-12-26T11:00:00.000Z","endedBy":null}]}"""
+
+    /** «Пахнет газом» в описании остаётся: и работник, и начальник видят, что опасность сняли, кто и когда. */
+    @Test fun resolvedEmergencySaysWhoEndedIt() {
+        val over = ""","hazard":"gas","emergency":false"""
+        val expected = listOf(DangerEnd(true, listOf("прорыв горячей воды", "газ"), "Сафин Р. Р.", "2026-12-26T10:00:01.200Z"))
+        val worker = details(200 to ended, over, "e-5").first
+        assertEquals(expected, worker.dangerEnds)
+        assertTrue(worker.dangers.isEmpty() && !StaffPriority.isEmergency(worker.application.priority))
+        val core = CoreStub(mapOf("GET /tasks" to (200 to """{"items":[${CoreStub.task("new", over)}]}"""),
+            "GET /tasks/$TASK" to (200 to CoreStub.task("new", over)), "GET /tasks/$TASK/dangers" to (200 to ended)))
+        assertEquals(expected, StaffMobileApi(ROOT) { core.open(it) }.application("e-6", 41).dangerEnds)
+        // Подробности не пришли — заявка всё равно открывается.
+        assertTrue(details(500 to """{"code":"internal","message":"сбой"}""", over, "e-7").first.dangerEnds.isEmpty())
+    }
+
+    /** Сняли не всё или опасность назвали снова: авария идёт, успокаивать «устранена» нельзя. */
+    @Test fun whileEmergencyGoesOnNothingIsCalledResolved() {
+        val again = ended.replaceFirst("[", """[{"id":"d5","title":"газ","state":"active","places":["подъезд 2"],"endedAt":null,"endedBy":null},""")
+        val opened = details(200 to again, ""","hazard":"gas","emergency":true""", "e-8").first
+        assertEquals(listOf("газ (подъезд 2)"), opened.dangers)
+        assertTrue(opened.dangerEnds.isEmpty())
     }
 
     @Test fun withoutVisitSendsTheChosenKind() {

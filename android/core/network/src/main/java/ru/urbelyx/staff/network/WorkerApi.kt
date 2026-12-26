@@ -40,6 +40,8 @@ data class ApplicationDetails(
     val application: WorkerApplication, val attachments: List<WorkerAttachment>,
     /** Какие опасности назвали и ещё не закончили: название и места, как в сигнале. */
     val dangers: List<String> = emptyList(),
+    /** Чем закончилась авария; пусто — её не было или она идёт. */
+    val dangerEnds: List<DangerEnd> = emptyList(),
 )
 
 /**
@@ -53,6 +55,7 @@ class WorkerApi(
     private val openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
 ) {
     private val http = CoreHttp(baseUrl, appVersionName, { update -> onAppUpdate?.invoke(update) }, openConnection)
+    private val dangers = CoreDangers(http)
     private val tasks = CoreTasks(http)
     private val talk = CoreResidentTalk(http, tasks)
     private val offers = CoreOffers(http)
@@ -109,17 +112,9 @@ class WorkerApi(
                 val photoId = photo.getString("id")
                 WorkerAttachment(CoreIds.number(photoId), "${http.root}/tasks/${task.getString("id")}/photos/$photoId")
             },
-            if (StaffPriority.isEmergency(application.priority)) dangers(token, task.getString("id")) else emptyList(),
+            dangers.active(token, task), dangers.ended(token, task),
         )
     }
-
-    /** Подробность к заявке: если ядро её не отдало, заявка всё равно открывается и остаётся помеченной аварией. */
-    private fun dangers(token: String, taskId: String): List<String> = try {
-        http.json("GET", "/tasks/$taskId/dangers", token).optJSONArray("items").objects().filter { it.optString("state") == "active" }.map(SignalDanger::fromJson).map { it.text }
-    } catch (failure: WorkerApiException) {
-        if (failure.status == 401) throw failure
-        emptyList()
-    } catch (_: java.io.IOException) { emptyList() }
 
     /** Переписка с жителем по заявке; null — её нет. Исполнитель только читает. */
     fun residentTalk(token: String, id: Long): ResidentTalk? = talk.load(token, id)

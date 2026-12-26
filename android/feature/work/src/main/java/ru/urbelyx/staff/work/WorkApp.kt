@@ -440,7 +440,7 @@ fun WorkApp(
                 activeApi.reviewCompletion(activeToken, operation.applicationId, operation.reportId, operation.decision, operation.note, operation.operationId,
                     offlineRepository.seenVersion(operation.operationId))
             }
-            foremanSelected = updated
+            foremanSelected = updated.copy(dangerEnds = foremanSelected?.takeIf { it.id == updated.id }?.dangerEnds.orEmpty())
             withContext(Dispatchers.IO) { offlineRepository.confirmCompletionReview(operation) }
             pendingReview = null; pendingReviewOperations = pendingReviewOperations.filterNot { it.operationId == operation.operationId }
             refreshForemanList()

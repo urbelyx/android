@@ -91,6 +91,8 @@ data class ForemanApplication(
     val version: Int? = null,
     /** Когда работник отметил «выполнено»: от этого времени заявка ждёт приёмки. Пусто — не сдана. */
     val doneAt: String = "",
+    /** Чем закончилась авария; пусто — её не было или она идёт. Есть только в карточке, не в очереди. */
+    val dangerEnds: List<DangerEnd> = emptyList(),
 )
 /** Вместо номера службы: заявки всех служб, которые человеку видны. Настоящий номер службы всегда больше нуля. */
 const val ALL_SERVICES = 0L
@@ -121,6 +123,7 @@ class StaffMobileApi(
     private val openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
 ) {
     private val http = CoreHttp(baseUrl, appVersionName, onAppUpdate, openConnection)
+    private val dangers = CoreDangers(http)
     private val tasks = CoreTasks(http)
     private val people = CorePeople(http, tasks)
     private val debts = CoreDebts(http)
@@ -287,7 +290,8 @@ class StaffMobileApi(
         }
     }
 
-    fun application(token: String, id: Long): ForemanApplication = CoreTasks.toForeman(tasks.get(token, id))
+    fun application(token: String, id: Long): ForemanApplication =
+        tasks.get(token, id).let { CoreTasks.toForeman(it).copy(dangerEnds = dangers.ended(token, it)) }
 
     fun history(token: String, applicationId: Long): List<StaffHistoryEvent> =
         http.json("GET", "/tasks/${tasks.ref(token, applicationId).id}/history", token).optJSONArray("items").objects().map { row ->
