@@ -39,7 +39,7 @@ class NewTaskScreenTest {
 
     private val types = (1..10).map { WorkTypeChoice("w$it", if (it == 10) "Засор канализации" else "Работа $it") }
     private val options = NewTaskOptions(types, listOf(HandoverService("s1", "ЖЭУ-1")), everywhere = true)
-    private val state = NewTaskState().apply { openFor("1") }
+    private val state by lazy { NewTaskState().apply { openFor("1") } }
 
     @Test fun formIsFilledFromTheDirectoryAndSent() {
         var sent = 0
