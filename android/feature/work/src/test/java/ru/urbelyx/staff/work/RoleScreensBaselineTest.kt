@@ -92,7 +92,7 @@ class RoleScreensBaselineTest {
 
     @Test fun workerApplicationDetail() = shot("worker_application_detail") {
         DetailScreen(details = ApplicationDetails(task(102, "in_progress", "Нет света в подъезде"), emptyList()), busy = false, error = null, notice = null,
-            onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
+            onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
             offline = false, onDraftChanged = { _, _ -> }, onPhotosSelected = { _, _ -> }, createCameraCaptureUri = { null }, cleanupCameraCapture = {})
     }
 
@@ -102,14 +102,14 @@ class RoleScreensBaselineTest {
 
     @Test fun workerReturnedReport() = shot("worker_returned_report") {
         DetailScreen(details = ApplicationDetails(returnedTask, emptyList()), busy = false, error = null, notice = null,
-            onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
+            onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
             offline = false, onDraftChanged = { _, _ -> }, onPhotosSelected = { _, _ -> }, createCameraCaptureUri = { null }, cleanupCameraCapture = {})
     }
 
     @Test fun workerSeesWhatToFixInReturnedReport() {
         compose.setContent {
             DetailScreen(details = ApplicationDetails(returnedTask, emptyList()), busy = false, error = null, notice = null,
-                onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
+                onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
                 offline = false, onDraftChanged = { _, _ -> }, onPhotosSelected = { _, _ -> }, createCameraCaptureUri = { null }, cleanupCameraCapture = {})
         }
         compose.onNodeWithText("Что исправить").assertExists()
@@ -122,7 +122,7 @@ class RoleScreensBaselineTest {
             powerOffSince = null, noticeDeliveredOn = "2026-10-29", noticeMethod = "заказным письмом", allowedFrom = "2026-11-18", cancelled = false,
             requiresMeterReading = true, requiresSealNumber = true, outcomes = ru.urbelyx.staff.network.FieldWork.DEFAULT_OUTCOMES, result = null)
         DetailScreen(details = ApplicationDetails(task(105, "in_progress", "Приостановление электроснабжения").copy(fieldWork = work), emptyList()), busy = false, error = null, notice = null,
-            onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
+            onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
             offline = false, onDraftChanged = { _, _ -> }, onPhotosSelected = { _, _ -> }, createCameraCaptureUri = { null }, cleanupCameraCapture = {})
     }
 

@@ -18,13 +18,30 @@ internal object CoreReports {
         "cancel" -> "Отменена"
         "classify" -> "Изменён вид работ"
         "escalate" -> "Передана выше"
+        "wait" -> "Отложена: " + waitWords(row.coreText("reason"), row.coreText("waitUntil"))
+        "wait_ended" -> when (row.coreText("reason")) {
+            "expired" -> "Пришёл день возврата"
+            "danger" -> "Больше не ждёт: началась авария"
+            else -> "Больше не ждёт"
+        }
         "note" -> "Промежуточный отчёт"
         "photo_added" -> "Добавлено фото"
         "photo_removed" -> "Убрано фото"
         "resident_reply" -> "Ответ жителю"
         "resident_message" -> "Житель написал по заявке"
         "resident_rated" -> "Житель оценил работу"
-        else -> "Изменена"
+        "report_received" -> "Пришёл отчёт работника"
+        "report_held" -> "Отчёт сохранён, ждёт решения"
+        "report_confirmed" -> "Работник подтвердил отчёт"
+        "report_other_work" -> "Работник сделал другое"
+        "report_moved" -> "Отчёт передан вместе с заявкой"
+        "report_opinion" -> "Заключение по отчёту"
+        "report_taken" -> "Отчёт взяли на разбор"
+        "report_accepted" -> "Отчёт принят"
+        "report_rejected" -> "Отчёт не принят"
+        "report_recheck" -> "Назначена повторная проверка"
+        "report_replaced" -> "Отчёт заменён исправленным"
+        else -> if (action.startsWith("report_")) "Отчёт с телефона" else "Изменена"
     }
 
     /**

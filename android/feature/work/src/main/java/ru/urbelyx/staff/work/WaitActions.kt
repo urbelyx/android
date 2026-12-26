@@ -1,0 +1,164 @@
+package ru.urbelyx.staff.work
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import ru.urbelyx.staff.design.StaffLanguage
+import ru.urbelyx.staff.design.ui.Panel
+import ru.urbelyx.staff.design.ui.PrimaryButton
+import ru.urbelyx.staff.design.ui.SecondaryButton
+import ru.urbelyx.staff.design.ui.StaffTextField
+import ru.urbelyx.staff.design.ui.staffPalette
+import ru.urbelyx.staff.network.ForemanApplication
+import ru.urbelyx.staff.network.StaffMobileSession
+import ru.urbelyx.staff.network.StaffPriority
+import ru.urbelyx.staff.network.TaskWait
+import ru.urbelyx.staff.network.WaitReason
+
+const val WAIT_CAPABILITY = "application.wait"
+internal const val WAIT_ENDED_NOTICE = "Заявка больше не ждёт."
+/** Больше ядро не примет. */
+private const val WAIT_NOTE_MAX = 200
+private const val WAIT_DAYS_MAX = 366L
+private const val DAY_MILLIS = 86_400_000L
+private val WAITABLE = setOf("new", "needs_clarification", "in_progress")
+
+/** Откладывают порученную или начатую работу. Аварию не откладывают. */
+internal fun canWait(status: String, priority: String): Boolean = status in WAITABLE && !StaffPriority.isEmergency(priority)
+
+/** Отложить может исполнитель свою заявку, а в своей службе — мастер, начальник и заместитель. Окончательно решает ядро. */
+internal fun canWait(application: ForemanApplication, session: StaffMobileSession?): Boolean =
+    session != null && application.assigneeUserId != null && canWait(application.status, application.priority) &&
+        (WAIT_CAPABILITY in session.capabilities || canWorkOn(application, session))
+
+/** Итог для человека. [wait] = null — в пояснении назвали опасность: такую заявку ядро не откладывает, а зовёт людей. */
+internal fun waitNotice(wait: TaskWait?): String =
+    wait?.let { "${it.text}. Заявка отложена." } ?: "Не отложено: в пояснении названа опасность, ответственных уже вызывают."
+
+/** «Ждёт материал до 30.12» в карточке заявки. Спокойным цветом: срок и просрочка показаны рядом и важнее. */
+@Composable
+internal fun WaitMark(wait: TaskWait) {
+    val p = staffPalette
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.muted.copy(alpha = .12f)).padding(14.dp).testTag("wait_mark")) {
+        Text(wait.text, color = p.ink, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+        if (wait.note.isNotBlank()) Text(wait.note, Modifier.padding(top = 4.dp), color = p.ink, fontSize = 15.sp, lineHeight = 21.sp)
+        if (wait.byName.isNotBlank()) Text(wait.byName, Modifier.padding(top = 4.dp), color = p.muted, fontSize = 13.sp)
+    }
+}
+
+/**
+ * «Отложить», а у отложенной — «Продолжить» и «Изменить день». Форма открывается прямо в карточке, а не окном:
+ * случайное касание мимо не прячет набранное. Пока ядро не ответило, форма остаётся: при отказе или обрыве всё на месте.
+ * Причину и день заранее не отмечаем, их выбирает человек.
+ */
+@Composable
+internal fun WaitActions(applicationId: Long, wait: TaskWait?, enabled: Boolean, onWait: (WaitReason, until: String, note: String) -> Unit, onResume: () -> Unit) {
+    val p = staffPalette
+    // Ключ — само ожидание: сохранилось новое, форма закрылась; отказали — ожидание прежнее, форма открыта.
+    val saved = "$applicationId:${wait?.reason}:${wait?.until}:${wait?.note}"
+    var editing by rememberSaveable(saved) { mutableStateOf(false) }
+    var reason by rememberSaveable(saved) { mutableStateOf(wait?.reason.orEmpty()) }
+    var until by rememberSaveable(saved) { mutableStateOf(wait?.until.orEmpty()) }
+    var note by rememberSaveable(saved) { mutableStateOf(wait?.note.orEmpty()) }
+    if (!editing) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (wait != null) SecondaryButton("Продолжить", onClick = onResume, enabled = enabled, modifier = Modifier.testTag("wait_resume"), height = 52.dp)
+            SecondaryButton(if (wait != null) "Изменить день" else "Отложить", onClick = { editing = true }, enabled = enabled, modifier = Modifier.testTag("wait_open"), height = 52.dp)
+        }
+        return
+    }
+    val chosen = WaitReason.entries.firstOrNull { it.code == reason }
+    val tomorrow = StaffLanguage.clock().atZone(ZoneId.systemDefault()).toLocalDate().plusDays(1)
+    val day = runCatching { LocalDate.parse(until) }.getOrNull()
+    val changed = wait == null || reason != wait.reason || until != wait.until || note.trim() != wait.note
+    val problem = when {
+        chosen == null -> "Выберите, чего ждём."
+        day == null -> "Выберите, когда вернуться."
+        day < tomorrow -> "Вернуться можно не раньше завтрашнего дня."
+        else -> null
+    }
+    Panel {
+        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(if (wait != null) "Изменить ожидание" else "Чего ждём", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Column(Modifier.selectableGroup()) {
+                WaitReason.entries.forEach { option ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = option == chosen, enabled = enabled, role = Role.RadioButton) { reason = option.code }
+                        .testTag("wait_reason_${option.code}"), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = option == chosen, onClick = null)
+                        Text(option.label, Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp), color = p.ink, fontSize = 16.sp, lineHeight = 21.sp)
+                    }
+                }
+            }
+            WaitDayRow(day, tomorrow, enabled) { until = it.toString() }
+            StaffTextField(note, { note = it.take(WAIT_NOTE_MAX) }, "Пояснение (необязательно)", singleLine = false, minLines = 2, modifier = Modifier.testTag("wait_note"))
+            Text(problem ?: "Срок заявки не изменится, просрочка останется видна. До этого дня звать по ней не будем.", Modifier.testTag("wait_hint"), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
+            PrimaryButton(if (wait != null) "Сохранить" else "Отложить", onClick = { chosen?.let { onWait(it, until, note.trim()) } },
+                enabled = enabled && problem == null && changed, modifier = Modifier.testTag("wait_send"))
+            TextButton(onClick = { editing = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Отмена", color = p.muted) }
+        }
+    }
+}
+
+private val DAY_TEXT = DateTimeFormatter.ofPattern("d MMMM, EEEE", Locale("ru"))
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WaitDayRow(day: LocalDate?, tomorrow: LocalDate, enabled: Boolean, onDay: (LocalDate) -> Unit) {
+    val p = staffPalette
+    var picking by rememberSaveable { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, onClickLabel = "Выбрать день") { picking = true }.padding(vertical = 6.dp).testTag("wait_day"),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Вернуться к заявке", color = p.muted, fontSize = 13.sp)
+            Text(day?.format(DAY_TEXT) ?: "День не выбран", color = p.ink, fontSize = 16.sp, lineHeight = 22.sp)
+        }
+        Text(if (day == null) "Выбрать" else "Изменить", color = if (enabled) p.accent else p.muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+    if (!picking) return
+    val first = tomorrow.toEpochDay()
+    val dates = rememberDatePickerState(
+        initialSelectedDateMillis = day?.toEpochDay()?.takeIf { it >= first }?.times(DAY_MILLIS), initialDisplayedMonthMillis = (day?.toEpochDay() ?: first).coerceAtLeast(first) * DAY_MILLIS,
+        selectableDates = object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = Math.floorDiv(utcTimeMillis, DAY_MILLIS) in first until first + WAIT_DAYS_MAX
+        },
+    )
+    DatePickerDialog(onDismissRequest = { picking = false },
+        confirmButton = {
+            TextButton(onClick = { dates.selectedDateMillis?.let { onDay(LocalDate.ofEpochDay(Math.floorDiv(it, DAY_MILLIS))) }; picking = false },
+                enabled = dates.selectedDateMillis != null, modifier = Modifier.testTag("wait_day_done")) { Text("Готово") }
+        },
+        dismissButton = { TextButton(onClick = { picking = false }) { Text("Отмена") } }) { DatePicker(dates) }
+}

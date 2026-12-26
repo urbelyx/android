@@ -70,6 +70,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.PersonOff
 import androidx.compose.material.icons.outlined.HourglassBottom
 import androidx.compose.material.icons.outlined.Sync
@@ -97,7 +98,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -419,9 +422,17 @@ fun QuickFilters(items: List<Pair<String, Int?>>, selected: Int, tags: List<Stri
 
 data class Req(
     val number: String, val topic: String, val address: String, val due: String, val status: String, val tone: Tone,
-    val overdue: Boolean = false, val assignee: String? = null, val urgent: Boolean = false, val unsent: Boolean = false,
+    val overdue: Boolean = false, val assignee: String? = null,
+    /** Слово срочности: «Срочно», «Возможная авария», «Авария». null — обычная. */
+    val urgent: String? = null, val unsent: Boolean = false,
     /** Срок истекает сегодня: оранжевая полоса и срок, блок поднимается вверх списка. */
     val dueSoon: Boolean = false,
+    /** Чья это работа и насколько сложная — у заявки, которую ещё не приняли. */
+    val work: String = "",
+    /** Карточку не открыть, прочитать название больше негде: оно показывается целиком. */
+    val wholeTopic: Boolean = false,
+    /** «Ждёт материал до 30.12» — отложена. null — не ждёт. */
+    val waiting: String? = null,
 )
 
 private val ICON_SLOT = 22.dp
@@ -429,39 +440,63 @@ private val ICON_SLOT = 22.dp
 /**
  * Карточка заявки. Полоса слева — срочность (просрочено красным, срок сегодня оранжевым), иначе цвет статуса.
  * Сетка: одна левая линия текста; иконки адреса/срока/исполнителя — в колонке фиксированной ширины;
- * метка статуса — по центру первой строки названия; номер справа — по линии текста срока.
+ * метка статуса — по центру первой строки названия; номер справа — по линии текста срока, при крупном шрифте — под ним.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun RequestCard(r: Req, modifier: Modifier = Modifier, assigneeTag: String? = null, action: (@Composable () -> Unit)? = null) {
     val stripe = when { r.overdue -> p.danger; r.dueSoon -> p.warning; else -> toneColor(r.tone) }
     val dueColor = when { r.overdue -> p.danger; r.dueSoon -> p.warning; else -> p.muted }
+    val largeFont = LocalDensity.current.fontScale > 1.1f
     Row(modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(14.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(14.dp))) {
         Box(Modifier.width(4.dp).fillMaxHeight().background(stripe))
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Text(r.topic, Modifier.weight(1f), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.width(10.dp))
-                Box(Modifier.height(22.dp), contentAlignment = Alignment.Center) { CardStatus(r.status, r.tone, r.overdue) }
-            }
-            if (r.urgent || r.unsent) {
+            // Крупный шрифт: рядом с меткой названию не хватает ширины, метка встаёт над ним.
+            val statusAbove = r.wholeTopic && largeFont
+            if (statusAbove) {
+                CardStatus(r.status, r.tone, r.overdue)
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (r.urgent) CardTag(Icons.Filled.Bolt, "Срочно", p.danger)
+            }
+            Row(verticalAlignment = Alignment.Top) {
+                Text(r.topic, Modifier.weight(1f), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp,
+                    maxLines = if (r.wholeTopic) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                if (!statusAbove) {
+                    Spacer(Modifier.width(10.dp))
+                    // Высота — как у первой строки названия: растёт со шрифтом, поэтому метка не обрезается.
+                    Box(Modifier.height(with(LocalDensity.current) { 22.sp.toDp() }), contentAlignment = Alignment.Center) { CardStatus(r.status, r.tone, r.overdue) }
+                }
+            }
+            if (r.urgent != null || r.unsent || r.waiting != null) {
+                Spacer(Modifier.height(6.dp))
+                // Крупный шрифт: две метки рядом не помещаются, вторая переходит на новую строку.
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    r.urgent?.let { CardTag(Icons.Filled.Bolt, it, p.danger) }
                     if (r.unsent) CardTag(Icons.Outlined.CloudOff, "Не отправлено", p.warning)
+                    r.waiting?.let { CardTag(Icons.Outlined.Schedule, it, p.muted) }
                 }
             }
             Spacer(Modifier.height(8.dp))
             CardLine(Icons.Outlined.Place, r.address, p.ink.copy(alpha = .85f))
             Spacer(Modifier.height(4.dp))
+            if (r.work.isNotBlank()) {
+                CardLine(Icons.Outlined.Build, r.work, p.muted)
+                Spacer(Modifier.height(4.dp))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(ICON_SLOT), contentAlignment = Alignment.CenterStart) {
                     Icon(if (r.overdue || r.dueSoon) Icons.Outlined.HourglassBottom else Icons.Outlined.Schedule, null, Modifier.size(16.dp), tint = dueColor)
                 }
                 // Срок важнее номера: длинный номер (IRKC-20261122-…) сокращается сам, а срок показывается целиком.
                 Text(r.due, Modifier.alignByBaseline().testTag("request_due"), color = dueColor, fontSize = 14.sp, fontWeight = if (r.overdue || r.dueSoon) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.width(8.dp))
-                Text(r.number, Modifier.weight(1f).alignByBaseline(), color = p.muted, fontSize = 12.sp, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                if (!largeFont) {
+                    Spacer(Modifier.width(8.dp))
+                    CardNumber(r.number, Modifier.weight(1f).alignByBaseline(), TextAlign.End)
+                }
+            }
+            // Крупный шрифт: рядом со сроком номеру нет места, он идёт своей строкой по той же левой линии.
+            if (largeFont) {
+                Spacer(Modifier.height(4.dp))
+                CardNumber(r.number, Modifier.padding(start = ICON_SLOT), TextAlign.Start)
             }
             if (r.assignee != null) {
                 Spacer(Modifier.height(4.dp))
@@ -473,6 +508,10 @@ fun RequestCard(r: Req, modifier: Modifier = Modifier, assigneeTag: String? = nu
         }
     }
 }
+
+@Composable
+private fun CardNumber(number: String, modifier: Modifier, align: TextAlign) =
+    Text(number, modifier, color = p.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align)
 
 /** Метка статуса в карточке: цвет статуса; у просроченной — красная «просрочено». */
 @Composable

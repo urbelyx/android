@@ -66,6 +66,7 @@ import ru.urbelyx.staff.design.StaffSectionHeader
 import ru.urbelyx.staff.design.StaffLanguage
 import ru.urbelyx.staff.design.R
 import ru.urbelyx.staff.network.ForemanApplication
+import ru.urbelyx.staff.network.StaffPriority
 import ru.urbelyx.staff.network.StaffAssignee
 import ru.urbelyx.staff.offline.PendingCompletionReviewEntity
 
@@ -99,7 +100,7 @@ fun ForemanDashboard(
         if (error != null) item { Column(padded) { ErrorMessage(error) } }
         item { ru.urbelyx.staff.design.ui.PrimaryButton(stringResource(R.string.staff_open_queue), onClick = onOpenQueue, modifier = padded.testTag("foreman_open_queue")) }
         item { ru.urbelyx.staff.design.ui.SectionTitle(stringResource(R.string.staff_needs_attention), padded) }
-        val attention = applications.filter { it.assigneeUserId == null || it.status == "needs_clarification" || it.status == "awaiting_review" }.take(5)
+        val attention = applications.filter { it.assigneeUserId == null || it.status == "needs_clarification" || it.status == "awaiting_review" || StaffPriority.isEmergency(it.priority) }.sortedWith(foremanUrgencyOrder).take(5)
         if (loading && applications.isEmpty()) item { ru.urbelyx.staff.design.ui.EmptyState(stringResource(R.string.staff_queue_updated), stringResource(R.string.staff_loading_queue), padded) }
         else if (attention.isEmpty()) item { ru.urbelyx.staff.design.ui.EmptyState(stringResource(R.string.staff_needs_attention), stringResource(R.string.staff_no_attention_items), padded) }
         items(attention, key = { it.id }) { item -> ForemanApplicationCard(item, onClick = { onSelect(item) }) }
@@ -131,6 +132,18 @@ fun ForemanQueueScreen(
     aiSuggestions: List<ru.urbelyx.staff.network.AiSuggestion> = emptyList(), pendingAiIds: Set<Long> = emptySet(), aiEnabled: Boolean = true,
     onAiDecide: (ru.urbelyx.staff.network.AiSuggestion, Boolean) -> Unit = { _, _ -> }, onAiOpen: (ru.urbelyx.staff.network.AiSuggestion) -> Unit = {},
     canAssign: Boolean = false, onAssign: (ForemanApplication) -> Unit = {}, canReview: Boolean = false,
+    /** Просьбы других служб и споры, которые ждут решения этого человека; null — таких нет. */
+    handovers: (@Composable () -> Unit)? = null,
+    /** Отчёты с телефонов, которые ждут подтверждения или решения; null — таких нет. */
+    reports: (@Composable () -> Unit)? = null,
+    /** Первым выбором — «Все службы»; тогда в карточке видно, чья заявка. */
+    allServices: Boolean = false,
+    /** Сколько заявок всего, если показаны не все. */
+    cutFrom: Int? = null,
+    /** Этот ли список просили: без связи новую вкладку или службу не загрузить, и «заявок нет» говорить нельзя. */
+    listKnown: Boolean = true,
+    offline: Boolean = false,
+    listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
 ) {
     val context = LocalContext.current
     val p = staffPalette
@@ -138,14 +151,24 @@ fun ForemanQueueScreen(
     var localTab by remember { mutableStateOf(0) }
     val open: (ForemanApplication) -> Boolean = { foremanTone(it) !in setOf(Tone.DONE, Tone.REVIEW) }
     val unassigned = applications.filter { it.assigneeUserId == null && foremanTone(it) != Tone.DONE }
-    val urgent = applications.filter { open(it) && (StaffLanguage.isOverdue(it.dueAt) || StaffLanguage.isDueToday(it.dueAt) || it.priority in setOf("high", "urgent", "emergency")) }
+    val urgent = applications.filter { open(it) && (StaffLanguage.isOverdue(it.dueAt) || StaffLanguage.isDueToday(it.dueAt) || StaffPriority.isUrgent(it.priority)) }
     val review = applications.filter { foremanTone(it) == Tone.REVIEW }
     // Число у вкладки остаётся, пока грузится другая: без этого подписи то теряют, то получают число и строка дёргается.
-    val knownCounts = remember { mutableStateMapOf<String, Int>() }
-    if (!loading) androidx.compose.runtime.SideEffect { knownCounts[filter] = applications.size }
-    fun countFor(key: String): Int? = if (key == filter && !loading) applications.size else filterCounts[key] ?: knownCounts[key]
-    val shown = (if (showDispatchFilters) applications else when (localTab) { 1 -> unassigned; 2 -> urgent; 3 -> review; else -> applications }).sortedWith(foremanUrgencyOrder)
-    LazyColumn(Modifier.fillMaxSize().testTag("foreman_queue"), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+    val knownCounts = remember(selectedDepartmentId) { mutableStateMapOf<String, Int>() }
+    val loadedCount = cutFrom ?: applications.size
+    if (!loading && listKnown) androidx.compose.runtime.SideEffect { knownCounts[filter] = loadedCount }
+    fun countFor(key: String): Int? = if (key == filter && !loading && listKnown) loadedCount else filterCounts[key] ?: knownCounts[key]
+    val reviewing = if (showDispatchFilters) filter == "awaiting_review" else localTab == 3
+    // Порядок разбирает даты каждой заявки: при всех службах их сотни, на каждую перерисовку это заметно.
+    val shown = remember(applications, showDispatchFilters, localTab, reviewing) {
+        (if (showDispatchFilters) applications else when (localTab) { 1 -> unassigned; 2 -> urgent; 3 -> review; else -> applications })
+            .sortedWith(if (reviewing) reviewOrder else foremanUrgencyOrder)
+    }
+    // Службу выбрали прямо здесь, и заявок в ней мало: место под списком держит строку выбора под пальцем.
+    // Иначе она съезжала, и второе касание попадало на «Подтвердить аварию» в сигнале выше.
+    // Новая вкладка открывается с начала, там это место не нужно: короткий список пролистывался бы до пустого экрана.
+    var serviceChosen by remember(filter) { mutableStateOf(false) }
+    LazyColumn(Modifier.fillMaxSize().testTag("foreman_queue"), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.testTag("foreman_summary")) {
                 if (showDispatchFilters) FilterTabs(queueFilters.map { (key, label) -> context.getString(label) to countFor(key) },
@@ -161,6 +184,7 @@ fun ForemanQueueScreen(
                 }
             }
         }
+        if (handovers != null) item(key = "handovers") { Column(Modifier.padding(horizontal = 16.dp)) { handovers() } }
         // Подсказки ИИ-инженера по заявкам подразделений: «Да / Нет» прямо из очереди.
         if (aiSuggestions.isNotEmpty()) item {
             Column(Modifier.padding(horizontal = 16.dp).testTag("ai_suggestions"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -171,9 +195,11 @@ fun ForemanQueueScreen(
                 }
             }
         }
+        if (reports != null) item(key = "reports") { Column(Modifier.padding(horizontal = 16.dp)) { reports() } }
         if (departments.size > 1) item {
-            QuickFilters(departments.map { it.name to null }, departments.indexOfFirst { it.id == selectedDepartmentId }.coerceAtLeast(0),
-                onSelect = { onDepartmentSelected(departments[it].id) }, tags = departments.map { "foreman_department_${it.id}" })
+            val choices = if (allServices) listOf(ru.urbelyx.staff.network.StaffDepartment(ru.urbelyx.staff.network.ALL_SERVICES, ALL_SERVICES_TITLE)) + departments else departments
+            QuickFilters(choices.map { it.name to null }, choices.indexOfFirst { it.id == selectedDepartmentId }.coerceAtLeast(0),
+                onSelect = { serviceChosen = true; onDepartmentSelected(choices[it].id) }, tags = choices.map { "foreman_department_${it.id}" })
         }
         items(pendingReviews, key = { "pending-review-${it.applicationId}" }) { operation ->
             Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.warning.copy(alpha = .12f))
@@ -185,24 +211,41 @@ fun ForemanQueueScreen(
             }
         }
         if (error != null) item { Column(Modifier.padding(horizontal = 16.dp)) { ErrorMessage(error) } }
-        if (loading && applications.isEmpty()) item { CircularProgressIndicator(Modifier.padding(24.dp).testTag("foreman_queue_loading"), color = p.accent) }
+        if (loading && applications.isEmpty()) item {
+            // Высота в экран: иначе на пустом списке строка выбора службы съезжала бы вниз прямо под пальцем.
+            androidx.compose.foundation.layout.Box(Modifier.fillParentMaxHeight()) { CircularProgressIndicator(Modifier.padding(24.dp).testTag("foreman_queue_loading"), color = p.accent) }
+        }
         if (!loading && applications.isEmpty() && error == null) item {
             Column(Modifier.padding(horizontal = 16.dp)) { Panel {
+                if (!listKnown) Text("Список ещё не загружен. Нажмите «Обновить», когда появится связь.", Modifier.padding(vertical = 8.dp).testTag("queue_unknown"), color = p.ink, fontSize = 15.sp)
+                else {
                 Text(stringResource(R.string.staff_queue_empty), Modifier.padding(top = 8.dp), color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                 Text(stringResource(R.string.staff_queue_empty_filter), Modifier.padding(top = 4.dp, bottom = 10.dp), color = p.muted, fontSize = 14.sp)
+                }
             } }
+        }
+        if (cutFrom != null && !loading) item(key = "queue_cut") {
+            Text(if (offline) "Без связи видно ${applications.size} заявок из $cutFrom. Остальные загрузятся, когда она появится."
+                else "Показаны ${applications.size} заявок из $cutFrom. Чтобы увидеть остальные, выберите " + if (allServices && selectedDepartmentId == ru.urbelyx.staff.network.ALL_SERVICES) "одну службу." else "другую вкладку.",
+                Modifier.padding(horizontal = 16.dp).testTag("queue_cut"), color = p.muted, fontSize = 14.sp)
         }
         items(shown, key = { it.id }) { item ->
             val assignable = canAssign && item.assigneeUserId == null && open(item) && item.status != "closed"
             val reviewable = canReview && foremanTone(item) == Tone.REVIEW
-            ForemanApplicationCard(item, onClick = { onSelect(item) }, action = when {
+            ForemanApplicationCard(item, showService = allServices && selectedDepartmentId == ru.urbelyx.staff.network.ALL_SERVICES, onClick = { onSelect(item) }, action = when {
                 assignable -> ({ CardButton("Назначить", Icons.Filled.PersonAdd, primary = true, tag = "foreman_assign_inline_${item.id}") { onAssign(item) } })
                 reviewable -> ({ CardButton("Проверить отчёт", Icons.Filled.CheckCircle, primary = true, tag = "foreman_review_inline_${item.id}") { onSelect(item) } })
                 else -> null
             })
         }
+        if (serviceChosen && shown.size < SHORT_LIST) item(key = "short_list_space") { Spacer(Modifier.fillParentMaxHeight()) }
     }
 }
+
+/** Столько карточек заведомо выше экрана телефона: места под списком уже не нужно. */
+private const val SHORT_LIST = 10
+
+internal const val ALL_SERVICES_TITLE = "Все службы"
 
 @Composable
 fun ForemanApplicationScreen(
@@ -210,7 +253,7 @@ fun ForemanApplicationScreen(
     onAssigneePickerOpen: () -> Unit, onLoadAssignees: () -> Unit, onBack: () -> Unit,
     aiSuggestions: List<ru.urbelyx.staff.network.AiSuggestion> = emptyList(), pendingAiIds: Set<Long> = emptySet(),
     onAiDecide: (ru.urbelyx.staff.network.AiSuggestion, Boolean) -> Unit = { _, _ -> },
-    /** «Закрыть без отчёта» / «Ответить жителю»; null — у роли нет этих прав, пустого места в карточке нет. */
+    /** «Без выезда» / «Ответить жителю»; null — у роли нет этих прав, пустого места в карточке нет. */
     extraActions: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -244,6 +287,13 @@ fun ForemanApplicationScreen(
     }
 }
 
+/** Ядро само подбирает исполнителя: что сказать вместо «Не назначен». */
+private fun dispatchLabel(application: ForemanApplication): Int? = when (application.dispatch) {
+    "waiting_shift" -> R.string.staff_dispatch_waiting_shift
+    "queued", "offering" -> R.string.staff_dispatch_offering
+    else -> null
+}
+
 /** «Исполнитель · имя» as one line (the text E2E tests look for); without an assignee a label and a status pill. */
 @Composable
 internal fun AssigneeLine(application: ForemanApplication) {
@@ -251,7 +301,7 @@ internal fun AssigneeLine(application: ForemanApplication) {
     if (application.assigneeName.isBlank()) {
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.staff_assignee), Modifier.weight(1f), color = p.muted, fontSize = 13.sp)
-            ru.urbelyx.staff.design.ui.StatusPill(stringResource(R.string.staff_assignee_none), Tone.RETURNED, Modifier.testTag("staff_assignee_none"))
+            ru.urbelyx.staff.design.ui.StatusPill(stringResource(dispatchLabel(application) ?: R.string.staff_assignee_none), if (application.dispatch.isEmpty()) Tone.RETURNED else Tone.NEW, Modifier.testTag("staff_assignee_none"))
         }
     } else Text(stringResource(R.string.staff_assignee_label, application.assigneeName),
         Modifier.padding(vertical = 8.dp), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
@@ -266,13 +316,18 @@ internal fun ForemanApplicationHeader(application: ForemanApplication) {
     Spacer(Modifier.height(8.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         ru.urbelyx.staff.design.ui.StatusPill(StaffLanguage.status(context, application.status), foremanTone(application))
-        if (application.priority in setOf("high", "urgent", "emergency")) { Spacer(Modifier.width(10.dp)); Text("Срочно", color = p.danger, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+        UrgencyMark(application.priority)
     }
     if (StaffLanguage.isOverdue(application.dueAt) && foremanTone(application) !in setOf(Tone.DONE, Tone.REVIEW)) {
         Spacer(Modifier.height(10.dp))
         Text("Срок истёк: ${StaffLanguage.dateTime(context, application.dueAt)}", Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.danger.copy(alpha = .1f)).padding(14.dp),
             color = p.danger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
+    application.wait?.let {
+        Spacer(Modifier.height(10.dp))
+        WaitMark(it)
+    }
+    if (application.dangerEnds.isNotEmpty()) { Spacer(Modifier.height(10.dp)); DangerEndNote(application.dangerEnds) }
     // Метка реестра должников, как у оператора в панели: учитывать при разговоре с жителем, заявку она не отменяет.
     application.debtMark?.let { mark ->
         Spacer(Modifier.height(10.dp))
@@ -336,7 +391,7 @@ fun ForemanAssigneePickerDialog(
 }
 
 @Composable
-private fun ForemanApplicationCard(application: ForemanApplication, onClick: () -> Unit, action: (@Composable () -> Unit)? = null) {
+private fun ForemanApplicationCard(application: ForemanApplication, showService: Boolean = false, onClick: () -> Unit, action: (@Composable () -> Unit)? = null) {
     val context = LocalContext.current
     val overdue = StaffLanguage.isOverdue(application.dueAt) && foremanTone(application) !in setOf(Tone.DONE, Tone.REVIEW)
     RequestCard(
@@ -345,8 +400,9 @@ private fun ForemanApplicationCard(application: ForemanApplication, onClick: () 
             due = StaffLanguage.deadline(application.dueAt),
             dueSoon = !overdue && foremanTone(application) !in setOf(Tone.DONE, Tone.REVIEW) && StaffLanguage.isDueToday(application.dueAt),
             status = StaffLanguage.status(context, application.status), tone = foremanTone(application), overdue = overdue,
-            assignee = application.assigneeName.ifBlank { "Не назначен" },
-            urgent = application.priority in setOf("high", "urgent", "emergency"),
+            assignee = application.assigneeName.ifBlank { dispatchLabel(application)?.let { stringResource(it) } ?: "Не назначен" },
+            urgent = urgencyWord(application.priority),
+            work = if (showService) application.departmentName else "", waiting = application.wait?.text,
         ),
         modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clickable(onClick = onClick).testTag("foreman_application_${application.id}"),
         assigneeTag = "foreman_assignee_${application.id}",
@@ -365,21 +421,6 @@ private fun CardButton(text: String, icon: androidx.compose.ui.graphics.vector.I
         Text(text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
-
-/** Сверху — просроченные и со сроком сегодня, дальше по сроку; проверка и закрытые — в конце. */
-private val foremanUrgencyOrder: Comparator<ForemanApplication> = compareBy<ForemanApplication>(
-    { item ->
-        val open = foremanTone(item) !in setOf(Tone.DONE, Tone.REVIEW)
-        when {
-            open && StaffLanguage.isOverdue(item.dueAt) -> 0
-            open && StaffLanguage.isDueToday(item.dueAt) -> 1
-            open -> 2
-            foremanTone(item) == Tone.REVIEW -> 3
-            else -> 4
-        }
-    },
-    { item -> StaffLanguage.dueInstant(item.dueAt) ?: java.time.Instant.MAX },
-)
 
 @Composable
 private fun SummaryValue(label: String, value: String) {

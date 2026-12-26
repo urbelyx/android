@@ -1,0 +1,277 @@
+package ru.urbelyx.staff.offline
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import java.io.IOException
+import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import ru.urbelyx.staff.network.ApplicationDetails
+import ru.urbelyx.staff.network.NewTaskReport
+import ru.urbelyx.staff.network.WorkerApiException
+import ru.urbelyx.staff.network.WorkerApplication
+import ru.urbelyx.staff.network.WorkerPhotoUploadResult
+
+/** Отчёт без сети: уходит первым, фото — следом, и ничего не застревает, что бы ни случилось с заявкой. Данные выдуманные. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], manifest = Config.NONE)
+class OfflineReportTest {
+    private lateinit var database: OfflineDatabase
+    private lateinit var repository: WorkerOfflineRepository
+    private lateinit var profile: String
+    private val seen = """{"taskId":"11111111-1111-4111-8111-111111111111","seen":{"title":"Течь","address":{"text":"ул. Учебная, 1"}}}"""
+    private val app = WorkerApplication(41L, "№41", "Течь", "normal", "new", "ул. Учебная, 1", "Течь", "", "", "", "", "", "", "", seenContent = seen)
+
+    @Before fun open() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = Room.inMemoryDatabaseBuilder(context, OfflineDatabase::class.java).allowMainThreadQueries().build()
+        repository = WorkerOfflineRepository(context, database, EncryptedAttachmentStore(context) { SecretKeySpec(ByteArray(32) { 7 }, "AES") })
+        profile = repository.saveProfile("https://core.example.test", "worker", "Иван")
+        repository.saveApplication(profile, app)
+    }
+
+    @After fun close() = database.close()
+
+    private suspend fun photo(vararg bytes: Byte) = repository.addDraftAttachment(profile, app.id, "image/jpeg", bytes).attachmentId
+    private suspend fun run(core: FakeCore) = WorkerOutboxProcessor(repository, core, profile, "worker").runPass()
+    private suspend fun states() = database.dao().allOperations().sortedBy { it.createdAt }.map { it.kind to it.state }
+
+    @Test fun reportGoesFirstAndPhotosFollow() = runBlocking {
+        val photos = listOf(photo(1), photo(2))
+        repository.enqueueCompletion(profile, app, "Заменил кран", performedAt = 1_000L)
+        val core = FakeCore(app)
+        assertEquals(PassResult.COMPLETE, run(core))
+        assertEquals("report", core.log.first())
+        assertEquals(photos.map { "photo:$it" }.toSet(), core.log.drop(1).toSet())
+        val report = core.reports.single()
+        assertEquals("11111111-1111-4111-8111-111111111111", report.taskId)
+        assertEquals("""{"title":"Течь","address":{"text":"ул. Учебная, 1"}}""", report.seen)
+        assertEquals(1_000L, report.performedAt)
+        assertTrue(report.composedAt > 1_000L)
+        assertTrue(states().all { it.second == "ACKED" })
+    }
+
+    @Test fun transferredTaskDoesNotStopReport() = runBlocking {
+        repository.enqueueStart(profile, app)
+        photo(1)
+        repository.enqueueCompletion(profile, app, "Заменил кран")
+        val core = FakeCore(app).apply { taskGone = true }
+        run(core); run(core)
+        assertEquals(1, core.reports.size)
+        assertEquals(2, core.log.size)
+        // Отклонённое «начать работу» после отчёта больше не висит в «Ждут отправки».
+        assertEquals(listOf("START" to "CANCELLED", "COMPLETE" to "ACKED", "PHOTO" to "ACKED"), states())
+    }
+
+    @Test fun lostAnswerRepeatsSameReport() = runBlocking {
+        photo(1)
+        repository.enqueueCompletion(profile, app, "Заменил кран")
+        val core = FakeCore(app).apply { loseAnswers = 2 }
+        assertEquals(PassResult.RETRY, run(core))
+        assertEquals(PassResult.RETRY, run(core))
+        assertEquals(PassResult.COMPLETE, run(core))
+        assertEquals(1, core.reports.map { it.id }.distinct().size)
+        assertEquals(1, core.operations.distinct().size)
+        assertTrue(states().all { it.second == "ACKED" })
+    }
+
+    @Test fun pressingSendTwiceKeepsOneReportAndNewTextReplacesUnsent() = runBlocking {
+        photo(1)
+        val first = repository.enqueueCompletion(profile, app, "Заменил кран")
+        assertEquals(first.operationId, repository.enqueueCompletion(profile, app, "Заменил кран").operationId)
+        val second = repository.enqueueCompletion(profile, app, "Заменил кран и прокладку")
+        assertNotEquals(first.operationId, second.operationId)
+        val core = FakeCore(app)
+        run(core)
+        assertEquals(listOf("Заменил кран и прокладку"), core.reports.map { it.text })
+        assertEquals(2, core.log.size)
+    }
+
+    @Test fun refusedReportCanBeSentAgainWithItsPhotos() = runBlocking {
+        val id = photo(1)
+        repository.enqueueCompletion(profile, app, "Заменил кран")
+        val core = FakeCore(app).apply { refuse = "Отчёт по этой заявке уже отправлен" }
+        run(core)
+        assertEquals("CONFLICT", states().first { it.first == "COMPLETE" }.second)
+        core.refuse = null
+        repository.enqueueCompletion(profile, app, "Заменил кран")
+        run(core)
+        assertEquals(listOf(id), core.reports.single().photoIds)
+    }
+
+    @Test fun correctionKeepsPhotosAlreadyOnServer() = runBlocking {
+        val sent = photo(1)
+        repository.enqueueCompletion(profile, app, "Заменил кран")
+        val core = FakeCore(app)
+        run(core)
+        val added = photo(2)
+        repository.enqueueCompletion(profile, app, "Заменил кран, фото счётчика добавил")
+        run(core)
+        assertEquals(setOf(sent, added), core.reports.last().photoIds.toSet())
+        assertEquals(listOf("report", "photo:$sent", "report", "photo:$added"), core.log)
+    }
+
+    @Test fun changedCardKeepsWhatWorkerSawInQueuedReport() = runBlocking {
+        repository.enqueueCompletion(profile, app, "Заменил кран")
+        repository.saveApplication(profile, app.copy(seenContent = seen.replace("Учебная", "Другая")))
+        val core = FakeCore(app)
+        run(core)
+        assertTrue(core.reports.single().seen.contains("Учебная"))
+    }
+
+    private val secretSeen = """{"taskId":"11111111-1111-4111-8111-111111111111","seen":{"title":"Течь у Петровой","workTypeTitle":"Течь","address":{"text":"ул. Учебная, 1","premise":"77","entrance":"3"},"description":"Петрова просит срочно"}}"""
+    private val secret = app.copy(
+        topic = "Течь у Петровой", address = "ул. Учебная, 1, подъезд 3, кв. 77", description = "Петрова просит срочно",
+        completionReviewNote = "Петрова не согласна", completionResult = "Сделано у Петровой", seenContent = secretSeen,
+    )
+
+    /** Всё, что лежит в базе телефона по заявкам: карточки, запомненное содержание, очередь отчётов. */
+    private suspend fun stored() = listOf(
+        database.dao().allApplications(), database.dao().metadata("seen_content:$profile:${app.id}"), database.dao().allOperations().map { it.payload },
+    ).toString()
+
+    private suspend fun assertNoResidentData() = stored().let { text ->
+        listOf("Петров", "кв. 77", "premise", "подъезд").forEach { assertTrue("осталось «$it»: $text", it !in text) }
+    }
+
+    @Test fun reassignedTaskKeepsReportButLosesResidentData() = runBlocking {
+        repository.saveApplication(profile, secret)
+        photo(1)
+        repository.enqueueCompletion(profile, secret, "Заменил кран")
+        repository.markApplicationRevoked(profile, app.id)
+        val row = repository.cachedApplicationEntry(profile, app.id)!!
+        assertEquals(listOf("REVOKED", "Течь", "ул. Учебная, 1", ""), listOf(row.assignmentState, row.topic, row.address, row.description))
+        assertEquals("Заменил кран", repository.draft(profile, app.id)?.completionText)
+        // Отчёт составлен до передачи: уходит ровно тем, чем был, со снимком, а после ответа сервера копии нет и в очереди.
+        val core = FakeCore(app).apply { taskGone = true }
+        assertEquals(PassResult.COMPLETE, run(core))
+        assertEquals("Петрова просит срочно", org.json.JSONObject(core.reports.single().seen).getString("description"))
+        assertEquals(2, core.log.size)
+        assertNoResidentData()
+    }
+
+    @Test fun residentPhoneStaysOnlyWhileTheTaskIsMine() = runBlocking {
+        val key = "resident_phone:$profile:${app.id}"
+        val open = app.copy(residentPhone = "+70000000001")
+        repository.saveApplication(profile, open)
+        assertEquals("+70000000001", repository.cachedApplication(profile, app.id)?.residentPhone)
+        // Передали: номера нет ни на экране, ни в базе телефона.
+        repository.markApplicationRevoked(profile, app.id)
+        assertEquals("", repository.cachedApplication(profile, app.id)?.residentPhone)
+        assertNull(database.dao().metadata(key))
+        // Заявка пропала из списка: то же самое.
+        repository.saveApplications(profile, listOf(open))
+        assertEquals("+70000000001", repository.cachedApplication(profile, app.id)?.residentPhone)
+        repository.saveApplications(profile, emptyList())
+        assertNull(database.dao().metadata(key))
+        // Ядро перестало отдавать номер: сохранённый не остаётся.
+        repository.saveApplication(profile, open)
+        repository.saveApplication(profile, app)
+        assertNull(database.dao().metadata(key))
+    }
+
+    @Test fun waitingIsRememberedUntilItEnds() = runBlocking {
+        val wait = ru.urbelyx.staff.network.TaskWait("material", "2030-12-30", "насос", "Пётр")
+        suspend fun saved() = repository.cachedApplicationEntry(profile, app.id)?.let { repository.withWait(it).wait }
+        repository.saveApplication(profile, app.copy(wait = wait))
+        assertEquals(wait, saved())
+        assertEquals(wait, repository.cachedApplication(profile, app.id)?.wait)
+        repository.saveApplication(profile, app)
+        assertNull("продолжили", saved())
+        repository.saveApplications(profile, listOf(app.copy(wait = wait)))
+        repository.markApplicationRevoked(profile, app.id)
+        assertNull("передали другому", saved())
+    }
+
+    @Test fun reportWrittenAfterReassignmentStillFindsItsTask() = runBlocking {
+        repository.saveApplication(profile, secret)
+        repository.saveApplications(profile, emptyList())
+        assertNoResidentData()
+        val core = FakeCore(app).apply { taskGone = true }
+        repository.enqueueCompletion(profile, repository.cachedApplication(profile, app.id)!!, "Заменил кран")
+        run(core)
+        assertEquals("11111111-1111-4111-8111-111111111111", core.reports.single().taskId)
+        assertEquals("", core.reports.single().seen)
+    }
+
+    @Test fun taskThatCameBackIsShownInFullAgain() = runBlocking {
+        repository.saveApplication(profile, secret)
+        repository.markApplicationRevoked(profile, app.id)
+        repository.saveApplications(profile, emptyList())
+        assertEquals("REVOKED", repository.cachedApplicationEntry(profile, app.id)?.assignmentState)
+        repository.saveApplications(profile, listOf(secret))
+        val row = repository.cachedApplicationEntry(profile, app.id)!!
+        assertEquals(listOf("ACTIVE", secret.address), listOf(row.assignmentState, row.address))
+        assertEquals(secretSeen, database.dao().metadata("seen_content:$profile:${app.id}"))
+    }
+
+    @Test fun dataLeftByPreviousAppVersionIsRemovedOnNextRefresh() = runBlocking {
+        database.dao().saveApplication(secret.toCache(profile).copy(assignmentState = "STALE"))
+        database.dao().deleteMetadata("seen_content:$profile:${app.id}")
+        repository.saveApplications(profile, emptyList())
+        assertNoResidentData()
+        assertEquals("Заявка", repository.cachedApplicationEntry(profile, app.id)?.topic)
+    }
+
+    @Test fun electricianKeepsResultFormWithoutDebtorData() = runBlocking {
+        val work = ru.urbelyx.staff.network.FieldWork("cutoff", "Отключить", "Петрова", 9_876.0, 5, null, null, null, null, false, true, true,
+            ru.urbelyx.staff.network.FieldWork.DEFAULT_OUTCOMES, null)
+        repository.saveApplication(profile, secret.copy(fieldWork = work))
+        repository.markApplicationRevoked(profile, app.id)
+        assertNoResidentData()
+        val left = repository.cachedApplication(profile, app.id)!!.fieldWork!!
+        assertNull(left.debt)
+        assertTrue(left.requiresSealNumber)
+    }
+
+    @Test fun onlyStreetAndHouseRemain() {
+        mapOf(
+            "ул. Учебная, 1, подъезд 3, кв. 77" to "ул. Учебная, 1", "ул. Учебная, 12а кв 5" to "ул. Учебная, 12а",
+            "ул. Учебная 12, 2 подъезд, 3 этаж" to "ул. Учебная 12", "ул. Учебная, 5-12" to "ул. Учебная, 5",
+            "ул. Учебная, 5, домофон 12, тел. +7 900" to "ул. Учебная, 5", "п. Учебный, ул. Подгорная, 7/1" to "п. Учебный, ул. Подгорная, 7/1",
+            "" to "",
+        ).forEach { (full, short) -> assertEquals(short, ResidentPrivacy.streetAndHouse(full)) }
+    }
+
+    @Test fun reportOfPreviousAppVersionIsStillReadAsText() {
+        assertNull(QueuedReport.decode("Заменил кран."))
+        assertNull(QueuedReport.decode("{не разобрать"))
+    }
+
+    private class FakeCore(private val app: WorkerApplication) : WorkerSyncGateway {
+        var taskGone = false
+        var loseAnswers = 0
+        var refuse: String? = null
+        val log = mutableListOf<String>()
+        val reports = mutableListOf<NewTaskReport>()
+        val operations = mutableListOf<String>()
+
+        private fun answer() { if (loseAnswers > 0) { loseAnswers--; throw IOException("ответ потерян") } }
+        override fun me() = "worker"
+        override fun application(id: Long) = if (taskGone) throw WorkerApiException(404, "Передана", "task_transferred") else ApplicationDetails(app, emptyList())
+        override fun start(id: Long, operationId: String) = app.copy(status = "in_progress")
+        override fun progress(id: Long, operationId: String, text: String) = app
+        override fun uploadPhoto(id: Long, operationId: String, mimeType: String, bytes: ByteArray): WorkerPhotoUploadResult = error("фото отчёта идёт в отчёт")
+        override fun complete(id: Long, operationId: String, text: String): WorkerApplication = error("прежний способ не используется")
+        override fun sendReport(id: Long, operationId: String, report: NewTaskReport) {
+            refuse?.let { throw WorkerApiException(409, it, "report_exists") }
+            log += "report"; reports += report; operations += operationId
+            answer()
+        }
+        override fun sendReportPhoto(reportId: String, photoId: String, mimeType: String, bytes: ByteArray) {
+            check(reports.any { it.id == reportId && photoId in it.photoIds })
+            log += "photo:$photoId"
+            answer()
+        }
+    }
+}
