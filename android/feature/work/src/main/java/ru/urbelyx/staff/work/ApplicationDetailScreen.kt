@@ -158,6 +158,7 @@ fun DetailScreen(
             Text("Опасность: ${details.dangers.joinToString(", ")}", Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.danger.copy(alpha = .1f)).padding(14.dp).testTag("task_dangers"),
                 color = p.danger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
+        if (details.dangerEnds.isNotEmpty()) item(key = "danger_ends") { DangerEndNote(details.dangerEnds) }
         task.fieldWork?.let { work -> item { FieldWorkInfo(work) } }
         if (overdue) item {
             Text("Срок истёк: ${formatWorkDeadline(task.dueAt)}", Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.danger.copy(alpha = .1f)).padding(14.dp), color = p.danger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)

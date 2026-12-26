@@ -119,6 +119,13 @@ class MinorFixesScreensTest {
     @Test fun detailFont130() = shot("detail_danger_font130", fontScale = 1.3f) { Detail() }
     @Test fun detailFont200() = shot("detail_danger_font200", fontScale = 2f) { Detail() }
 
+    @Test fun detailSaysWhoEndedTheEmergency() {
+        val end = ru.urbelyx.staff.network.DangerEnd(true, listOf("газ"), "Сафин Р. Р.", "2026-12-25T10:00:00Z")
+        compose.setContent { StaffUiTheme { DangerEndNote(listOf(end)) } }
+        compose.onNodeWithText("Авария устранена: газ").assertExists()
+        compose.onNodeWithText("Сафин Р. Р.", substring = true).assertExists()
+    }
+
     @Composable private fun WithoutVisit() = Column(Modifier.padding(24.dp)) { WithoutVisitForm(ResolveKind.SOLVED_BY_PHONE, {}, "Объяснили, как перекрыть воду", {}) }
 
     @Test fun withoutVisit() = shot("without_visit") { WithoutVisit() }

@@ -327,6 +327,7 @@ internal fun ForemanApplicationHeader(application: ForemanApplication) {
         Spacer(Modifier.height(10.dp))
         WaitMark(it)
     }
+    if (application.dangerEnds.isNotEmpty()) { Spacer(Modifier.height(10.dp)); DangerEndNote(application.dangerEnds) }
     // Метка реестра должников, как у оператора в панели: учитывать при разговоре с жителем, заявку она не отменяет.
     application.debtMark?.let { mark ->
         Spacer(Modifier.height(10.dp))
