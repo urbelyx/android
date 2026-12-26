@@ -889,8 +889,9 @@ fun WorkApp(
             try {
                 if (vault.readAccountType() == "staff") {
                     val activeStaffApi = staffApi ?: throw IllegalArgumentException(appContext.getString(R.string.staff_no_server_profile))
-                    val profile = try { withContext(Dispatchers.IO) { activeStaffApi.me(existingToken) } } catch (failure: IOException) {
-                        // Нет связи: открываем с сохранённым списком, как у работника. Вернётся — экран обновится сам (catchUp).
+                    val profile = try { withContext(Dispatchers.IO) { activeStaffApi.me(existingToken) } } catch (failure: Exception) {
+                        // Нет связи или ядро отвечает сбоем: открываем с сохранённым списком, как у работника. Вернётся — экран обновится сам (catchUp).
+                        if (!coreUnavailable(failure)) throw failure
                         withContext(Dispatchers.IO) { offlineRepository.staffLists.session(existingToken) } ?: throw failure
                     }
                     token = existingToken
@@ -912,20 +913,20 @@ fun WorkApp(
                 try {
                     refreshList()
                 } catch (failure: Exception) {
-                    if (failure is IOException) {
-                        offlineMode = true
+                    if (coreUnavailable(failure)) {
+                        if (failure is IOException) offlineMode = true else missedUpdates.missed()
                         restoreCachedAssignments(key)
                     } else applyUnauthorized(failure)
                 }
             } catch (failure: Exception) {
                 val key = vault.readProfileKey()
-                if (failure is IOException && key != null) {
+                if ((failure is IOException || coreUnavailable(failure) && vault.readAccountType() != "staff") && key != null) {
                     val cached = withContext(Dispatchers.IO) { offlineRepository.profile(key) }
                     if (cached != null && cached.baseUrl.equals(baseUrl.trim().trimEnd('/'), ignoreCase = true)) {
                         token = existingToken
                         profileKey = key
                         session = WorkerSession(existingToken, cached.login, cached.displayName)
-                        offlineMode = true
+                        if (failure is IOException) offlineMode = true else missedUpdates.missed()
                         restoreCachedAssignments(key)
                     } else applyUnauthorized(failure)
                 } else applyUnauthorized(failure)
@@ -1056,6 +1057,16 @@ fun WorkApp(
     val openWorkerTask: (WorkerApplication) -> Unit = { task ->
                                 scope.launch {
                                     loading = true; error = null
+                                    // Ядро недоступно: заявку, которая уже есть на телефоне, открываем из сохранённого.
+                                    suspend fun openSaved(failure: Exception) {
+                                        val entry = profileKey?.let { withContext(Dispatchers.IO) { offlineRepository.cachedApplicationEntry(it, task.id) } }
+                                        if (entry != null) {
+                                            selected = ApplicationDetails(offlineRepository.withPhone(entry), emptyList())
+                                            selectedAssignmentState = entry.assignmentState
+                                            if (failure is IOException) offlineMode = true else missedUpdates.missed()
+                                        }
+                                        else applyUnauthorized(failure)
+                                    }
                                     try {
                                         val detail = withContext(Dispatchers.IO) { api!!.application(token!!, task.id) }
                                         selected = detail
@@ -1064,14 +1075,7 @@ fun WorkApp(
                                             withContext(Dispatchers.IO) { offlineRepository.saveApplication(it, detail.application) }
                                             staleApplications = staleApplications.filterNot { stale -> stale.id == task.id }
                                         }
-                                    } catch (failure: IOException) {
-                                        val entry = profileKey?.let { withContext(Dispatchers.IO) { offlineRepository.cachedApplicationEntry(it, task.id) } }
-                                        if (entry != null) {
-                                            selected = ApplicationDetails(offlineRepository.withPhone(entry), emptyList())
-                                            selectedAssignmentState = entry.assignmentState
-                                            offlineMode = true
-                                        }
-                                        else applyUnauthorized(failure)
+                                    } catch (failure: IOException) { openSaved(failure)
                                     } catch (failure: WorkerApiException) {
                                         if (failure.status == 404 || failure.status == 403) {
                                             val key = profileKey
@@ -1087,7 +1091,8 @@ fun WorkApp(
                                                     } else appContext.getString(R.string.staff_revoke_draft_preserved)
                                                 }
                                             }
-                                        } else applyUnauthorized(failure)
+                                        } else if (coreUnavailable(failure)) openSaved(failure)
+                                        else applyUnauthorized(failure)
                                     } catch (failure: Exception) { applyUnauthorized(failure) }
                                     finally { loading = false }
                                 }
