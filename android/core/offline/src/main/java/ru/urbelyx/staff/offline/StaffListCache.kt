@@ -1,9 +1,12 @@
 package ru.urbelyx.staff.offline
 
+import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 import ru.urbelyx.staff.network.ForemanApplication
 import ru.urbelyx.staff.network.StaffDepartment
+import ru.urbelyx.staff.network.StaffMobileSession
+import ru.urbelyx.staff.network.StaffModule
 import ru.urbelyx.staff.network.StaffPriority
 
 /**
@@ -24,10 +27,46 @@ class StaffListCache(private val dao: OfflineDao, private val now: () -> Long = 
         runCatching { JSONArray(entry.json).let { rows -> (0 until rows.length()).map { rows.getJSONObject(it).let { row -> StaffDepartment(row.getLong("id"), row.getString("name")) } } } }.getOrNull()
     }
 
+    /**
+     * Кто вошёл и что ему видно: чтобы без связи открыть приложение с сохранённым списком, а не выбрасывать на экран входа.
+     * Права здесь только для вида экранов, каждое действие проверяет ядро. Ключ входа не храним, только его отпечаток:
+     * запись от прежнего входа к новому не подойдёт.
+     */
+    suspend fun saveSession(session: StaffMobileSession) =
+        dao.saveStaffList(StaffListCacheEntity(SESSION, SESSION, sessionJson(session), now()))
+
+    suspend fun session(token: String): StaffMobileSession? =
+        dao.staffList(SESSION, SESSION)?.let { entry -> runCatching { parseSession(entry.json, token) }.getOrNull() }
+
     suspend fun clear(profileKey: String) = dao.clearStaffLists(profileKey)
 
     companion object {
         private const val DEPARTMENTS = "departments"
+        private const val SESSION = "session"
+
+        private fun fingerprint(token: String): String =
+            MessageDigest.getInstance("SHA-256").digest(token.toByteArray()).joinToString("") { "%02x".format(it) }
+
+        internal fun sessionJson(s: StaffMobileSession): String = JSONObject().put("token", fingerprint(s.token)).put("id", s.id).put("login", s.login).put("name", s.displayName)
+            .put("capabilities", JSONArray(s.capabilities)).put("departments", JSONArray(s.departmentIds))
+            .put("modules", JSONArray(s.modules.map { m -> JSONObject().put("id", m.id).put("version", m.version).put("capabilities", JSONArray(m.capabilities))
+                .put("title", m.title ?: JSONObject.NULL).put("icon", m.icon).put("order", m.order).put("screen", m.screen) })).toString()
+
+        /** null — запись осталась от другого входа. */
+        internal fun parseSession(json: String, token: String): StaffMobileSession? {
+            val row = JSONObject(json)
+            if (row.getString("token") != fingerprint(token)) return null
+            fun strings(a: JSONArray) = (0 until a.length()).map { a.getString(it) }.toSet()
+            val departments = row.getJSONArray("departments")
+            val modules = row.getJSONArray("modules")
+            return StaffMobileSession(token, row.getLong("id"), row.getString("login"), row.getString("name"), strings(row.getJSONArray("capabilities")),
+                (0 until departments.length()).map { departments.getLong(it) },
+                (0 until modules.length()).map { modules.getJSONObject(it) }.map { m ->
+                    StaffModule(m.getString("id"), m.getInt("version"), strings(m.getJSONArray("capabilities")), if (m.isNull("title")) null else m.getString("title"),
+                        m.getString("icon"), m.getInt("order"), m.getString("screen"))
+                })
+        }
+
         internal fun queueScope(departmentId: Long, filter: String) = "queue:$departmentId:$filter"
 
         /** Одна запись базы больше 2 МБ не читается: большую очередь храним началом, аварии в него попадают всегда. */

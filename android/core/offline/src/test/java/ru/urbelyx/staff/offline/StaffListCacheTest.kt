@@ -6,6 +6,8 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import ru.urbelyx.staff.network.ForemanApplication
 import ru.urbelyx.staff.network.StaffDebtMark
+import ru.urbelyx.staff.network.StaffMobileSession
+import ru.urbelyx.staff.network.StaffModule
 import ru.urbelyx.staff.offline.StaffListCache.Companion.parseQueue
 import ru.urbelyx.staff.offline.StaffListCache.Companion.queueScope
 import ru.urbelyx.staff.offline.StaffListCache.Companion.toJson
@@ -28,6 +30,15 @@ class StaffListCacheTest {
         val withMark = app(4, 7).copy(debtMark = StaffDebtMark(debtor = true, powerOff = false, text = "должник"))
         val restored = parseQueue(org.json.JSONArray(listOf(withMark.toJson())).toString()).single()
         assertNull(restored.debtMark)
+    }
+
+    @Test fun signedInPersonOpensOfflineOnlyWithTheSameSignIn() {
+        val session = StaffMobileSession("secret-token", 7, "login", "Диспетчер", setOf("queue.read", "queue.all_services"), listOf(1, 2),
+            listOf(StaffModule("workers", 1, setOf("workers.read")), StaffModule("archive", 1, emptySet(), title = "Архив", icon = "archive", order = 60, screen = "view")))
+        val json = StaffListCache.sessionJson(session)
+        assertEquals(session, StaffListCache.parseSession(json, "secret-token"))
+        assertNull("другой вход", StaffListCache.parseSession(json, "other"))
+        assertEquals("ключ входа не хранится", false, "secret-token" in json)
     }
 
     @Test fun hugeQueueIsStoredFromTheStartWithEmergencies() {

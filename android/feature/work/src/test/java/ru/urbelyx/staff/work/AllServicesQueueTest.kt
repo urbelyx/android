@@ -1,13 +1,21 @@
 package ru.urbelyx.staff.work
 
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,6 +70,37 @@ class AllServicesQueueTest {
         compose.onNodeWithTag("queue_cut").assertExists()
         compose.onNodeWithTag("foreman_department_2").performClick()
         assertEquals(2L, chosen)
+    }
+
+    /** Без связи открыли вкладку, которой на телефоне ещё нет. */
+    @Test fun unknownListIsNotCalledEmpty() {
+        compose.setContent {
+            StaffUiTheme {
+                ForemanQueueScreen(applications = emptyList(), departments = services, selectedDepartmentId = ALL_SERVICES, loading = false, error = null,
+                    onDepartmentSelected = {}, onRefresh = {}, onSelect = {}, showDispatchFilters = true, allServices = true, listKnown = false,
+                    filter = "awaiting_review", filterCounts = mapOf("awaiting_review" to 37))
+            }
+        }
+        compose.onNodeWithTag("queue_unknown").assertIsDisplayed()
+        compose.onNodeWithText("37", substring = true).assertExists()
+    }
+
+    /** Карточка закрывает список; после «Назад» он на том же месте. */
+    @Test fun listKeepsItsPlaceAfterTheCard() {
+        var card by mutableStateOf(false)
+        lateinit var state: LazyListState
+        compose.setContent {
+            StaffUiTheme {
+                state = rememberLazyListState()
+                if (card) Text("карточка") else ForemanQueueScreen(applications = (1L..60L).map { application(2).copy(id = it) }, departments = services,
+                    selectedDepartmentId = ALL_SERVICES, loading = false, error = null, onDepartmentSelected = {}, onRefresh = {}, onSelect = {}, listState = state)
+            }
+        }
+        compose.onNodeWithTag("foreman_queue").performScrollToIndex(40)
+        val place = compose.runOnIdle { state.firstVisibleItemIndex }
+        assertTrue(place > 20)
+        card = true; compose.waitForIdle(); card = false; compose.waitForIdle()
+        assertEquals(place, compose.runOnIdle { state.firstVisibleItemIndex })
     }
 
     private fun application(service: Long?) = ForemanApplication(id = 7, publicNumber = "№7", status = "new", priority = "normal", topic = "Течь", address = "ул. Учебная, 1",

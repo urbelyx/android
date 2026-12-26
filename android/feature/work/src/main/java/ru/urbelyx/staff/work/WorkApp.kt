@@ -197,6 +197,9 @@ fun WorkApp(
     var loginRequestBusy by remember { mutableStateOf(false) }
     var foremanAssignees by remember { mutableStateOf<List<StaffAssignee>>(emptyList()) }
     var queueFilter by remember { mutableStateOf("active") }
+    // Живёт дольше экрана очереди: после карточки список остаётся на том же месте, с начала — только другая служба или вкладка.
+    val queueListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(foremanDepartmentId, queueFilter) { queueListState.scrollToItem(0) }
     var reviewReports by remember { mutableStateOf<List<StaffCompletionReport>>(emptyList()) }
     var reviewHistory by remember { mutableStateOf<List<StaffHistoryEvent>>(emptyList()) }
     var reviewPhotos by remember { mutableStateOf<Map<Long, ByteArray>>(emptyMap()) }
@@ -322,6 +325,9 @@ fun WorkApp(
                 withContext(Dispatchers.IO) { offlineRepository.staffLists.queue(cacheKey, cachedDepartmentId, queueFilter) }?.let { cached ->
                     if (foremanDepartmentId == null) foremanDepartmentId = cachedDepartmentId
                     foremanApplications = cached; foremanListScope = wantedScope; foremanCutFrom = null
+                } ?: run {
+                    // Эту вкладку или службу раньше не открывали. Прежние заявки под новой подписью читались бы как её собственные.
+                    foremanApplications = emptyList(); foremanListScope = null; foremanCutFrom = null
                 }
             }
         }
@@ -823,7 +829,10 @@ fun WorkApp(
             try {
                 if (vault.readAccountType() == "staff") {
                     val activeStaffApi = staffApi ?: throw IllegalArgumentException(appContext.getString(R.string.staff_no_server_profile))
-                    val profile = withContext(Dispatchers.IO) { activeStaffApi.me(existingToken) }
+                    val profile = try { withContext(Dispatchers.IO) { activeStaffApi.me(existingToken) } } catch (failure: IOException) {
+                        // Нет связи: открываем с сохранённым списком, как у работника. Вернётся — экран обновится сам (catchUp).
+                        withContext(Dispatchers.IO) { offlineRepository.staffLists.session(existingToken) } ?: throw failure
+                    }
                     token = existingToken
                     staffSession = profile
                     staffProfileKey = offlineRepository.staffProfileKey(baseUrl, profile.id)
@@ -892,6 +901,7 @@ fun WorkApp(
         }
     }
 
+    LaunchedEffect(staffSession) { staffSession?.let { signedIn -> withContext(Dispatchers.IO) { runCatching { offlineRepository.staffLists.saveSession(signedIn) } } } }
     LaunchedEffect(profileKey) {
         val key = profileKey ?: return@LaunchedEffect
         offlineRepository.observeOutbox(key).collect {
@@ -1376,7 +1386,9 @@ fun WorkApp(
                                         scheduleStaffSync()
                                         session = WorkerSession(staff.token, staff.login, staff.displayName)
                                         foremanDepartments = withContext(Dispatchers.IO) { activeApi.departments(staff.token) }
-                                        foremanDepartmentId = null
+                                        foremanDepartmentId = null; foremanListScope = null
+                                        // Вкладку выбирал прежний человек.
+                                        queueFilter = "active"
                                         foremanApplications = emptyList(); foremanCounts = emptyMap()
                                         workersOpen = false; workerCard = null; workersList = emptyList(); workersDepartmentId = null
                                         area = if (staff.capabilities.contains("application.completion_review")) StaffArea.WORK else StaffArea.HOME
@@ -1598,10 +1610,11 @@ fun WorkApp(
                             departments = foremanDepartments,
                             selectedDepartmentId = foremanDepartmentId,
                             loading = loading, error = error,
-                            onDepartmentSelected = { selectedId -> foremanDepartmentId = selectedId; scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
+                            onDepartmentSelected = { selectedId -> if (selectedId != foremanDepartmentId) foremanCounts = emptyMap(); foremanDepartmentId = selectedId; scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
                             filter = queueFilter,
                             showDispatchFilters = staffSession?.capabilities?.contains("queue.read") == true,
                             filterCounts = foremanCounts, cutFrom = foremanCutFrom,
+                            listKnown = foremanListScope == "$foremanDepartmentId:$queueFilter", listState = queueListState,
                             allServices = seesAllServices(staffSession, foremanDepartments),
                             pendingReviews = pendingReviewOperations,
                             reports = listSlot("Отчёты ждут"),

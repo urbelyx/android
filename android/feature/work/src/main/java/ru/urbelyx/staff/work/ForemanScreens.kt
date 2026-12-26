@@ -140,6 +140,9 @@ fun ForemanQueueScreen(
     allServices: Boolean = false,
     /** Сколько заявок всего, если показаны не все. */
     cutFrom: Int? = null,
+    /** Этот ли список просили: без связи новую вкладку или службу не загрузить, и «заявок нет» говорить нельзя. */
+    listKnown: Boolean = true,
+    listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
 ) {
     val context = LocalContext.current
     val p = staffPalette
@@ -150,17 +153,17 @@ fun ForemanQueueScreen(
     val urgent = applications.filter { open(it) && (StaffLanguage.isOverdue(it.dueAt) || StaffLanguage.isDueToday(it.dueAt) || StaffPriority.isUrgent(it.priority)) }
     val review = applications.filter { foremanTone(it) == Tone.REVIEW }
     // Число у вкладки остаётся, пока грузится другая: без этого подписи то теряют, то получают число и строка дёргается.
-    val knownCounts = remember { mutableStateMapOf<String, Int>() }
+    val knownCounts = remember(selectedDepartmentId) { mutableStateMapOf<String, Int>() }
     val loadedCount = cutFrom ?: applications.size
-    if (!loading) androidx.compose.runtime.SideEffect { knownCounts[filter] = loadedCount }
-    fun countFor(key: String): Int? = if (key == filter && !loading) loadedCount else filterCounts[key] ?: knownCounts[key]
+    if (!loading && listKnown) androidx.compose.runtime.SideEffect { knownCounts[filter] = loadedCount }
+    fun countFor(key: String): Int? = if (key == filter && !loading && listKnown) loadedCount else filterCounts[key] ?: knownCounts[key]
     val reviewing = if (showDispatchFilters) filter == "awaiting_review" else localTab == 3
     // Порядок разбирает даты каждой заявки: при всех службах их сотни, на каждую перерисовку это заметно.
     val shown = remember(applications, showDispatchFilters, localTab, reviewing) {
         (if (showDispatchFilters) applications else when (localTab) { 1 -> unassigned; 2 -> urgent; 3 -> review; else -> applications })
             .sortedWith(if (reviewing) reviewOrder else foremanUrgencyOrder)
     }
-    LazyColumn(Modifier.fillMaxSize().testTag("foreman_queue"), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize().testTag("foreman_queue"), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.testTag("foreman_summary")) {
                 if (showDispatchFilters) FilterTabs(queueFilters.map { (key, label) -> context.getString(label) to countFor(key) },
@@ -206,8 +209,11 @@ fun ForemanQueueScreen(
         if (loading && applications.isEmpty()) item { CircularProgressIndicator(Modifier.padding(24.dp).testTag("foreman_queue_loading"), color = p.accent) }
         if (!loading && applications.isEmpty() && error == null) item {
             Column(Modifier.padding(horizontal = 16.dp)) { Panel {
+                if (!listKnown) Text("Список ещё не загружен. Нажмите «Обновить», когда появится связь.", Modifier.padding(vertical = 8.dp).testTag("queue_unknown"), color = p.ink, fontSize = 15.sp)
+                else {
                 Text(stringResource(R.string.staff_queue_empty), Modifier.padding(top = 8.dp), color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                 Text(stringResource(R.string.staff_queue_empty_filter), Modifier.padding(top = 4.dp, bottom = 10.dp), color = p.muted, fontSize = 14.sp)
+                }
             } }
         }
         if (cutFrom != null && !loading) item(key = "queue_cut") {
