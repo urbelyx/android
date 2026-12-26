@@ -62,6 +62,10 @@ class WorkerOffersState {
     /** Обновить список. Сбой не мешает остальному экрану: остаётся прежний список, повтор — при следующем обновлении. */
     suspend fun refresh(api: WorkerApi, token: String) {
         val fresh = withContext(Dispatchers.IO) { runCatching { api.offers(token) }.getOrNull() } ?: return
+        show(fresh)
+    }
+
+    fun show(fresh: List<WorkerOffer>) {
         items = fresh
         // Заявку изменили: предложение уже другое, причину отказа от прежнего не отправляем.
         if (fresh.none { it.key == declining?.key }) declining = null
