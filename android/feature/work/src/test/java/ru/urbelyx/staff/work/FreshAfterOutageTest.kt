@@ -1,5 +1,6 @@
 package ru.urbelyx.staff.work
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,7 +20,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import ru.urbelyx.staff.design.ui.NetworkChip
 import ru.urbelyx.staff.design.ui.StaffUiTheme
+import ru.urbelyx.staff.design.ui.SyncSheet
 import ru.urbelyx.staff.network.ALL_SERVICES
 import ru.urbelyx.staff.network.ForemanApplication
 import ru.urbelyx.staff.network.StaffDepartment
@@ -43,6 +46,27 @@ class FreshAfterOutageTest {
         assertFalse(updates.pending)
         assertNull("сбой прошёл", updates.messageAfterLoading("Не удалось связаться", wasOffline = false))
         assertEquals("другое сообщение не прочитано", "Заявку уже изменили", updates.messageAfterLoading("Заявку уже изменили", wasOffline = false))
+    }
+
+    /** Найдено на контрольной сборке 26.12: ядро отвечало 503, а экран работника выглядел свежим. */
+    @Test fun silentCoreIsShownAsOldData() {
+        var stale by mutableStateOf(false)
+        var offline by mutableStateOf(false)
+        val updates = MissedUpdates { stale = it }
+        compose.setContent { StaffUiTheme { Column {
+            NetworkChip(offline = offline, pending = 0, stale = stale)
+            SyncSheet(offline = offline, rows = emptyList(), stale = stale, onDismiss = {}, onSend = {})
+        } } }
+        compose.onNodeWithText("данные старые").assertDoesNotExist()
+        compose.runOnIdle { updates.missed() }
+        compose.onNodeWithText("данные старые").assertIsDisplayed()
+        compose.onNodeWithText("Данные старые").assertIsDisplayed()
+        compose.onNodeWithText("Всё отправлено").assertDoesNotExist()
+        compose.runOnIdle { offline = true }
+        compose.onNodeWithText("нет сети").assertIsDisplayed()
+        compose.runOnIdle { offline = false; updates.loaded() }
+        compose.onNodeWithText("данные старые").assertDoesNotExist()
+        compose.onNodeWithText("Всё отправлено").assertIsDisplayed()
     }
 
     @Test fun refusalIsNotAnOutage() {

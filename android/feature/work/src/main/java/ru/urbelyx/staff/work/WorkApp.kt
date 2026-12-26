@@ -253,7 +253,9 @@ fun WorkApp(
     var noticeOperationId by remember { mutableStateOf<String?>(null) }
     var profileKey by remember { mutableStateOf(vault.readProfileKey()) }
     var offlineMode by remember { mutableStateOf(false) }
-    val missedUpdates = remember { MissedUpdates() }
+    // Ядро не отвечает: на экране прежние данные, и человек должен это видеть, даже когда интернет есть.
+    var listStale by remember { mutableStateOf(false) }
+    val missedUpdates = remember { MissedUpdates { listStale = it } }
     val quietRefresh = remember { QuietRefresh() }
     // Everything not yet confirmed by Core for this worker profile: the network chip and per-card «не отправлено».
     val pendingSummary by remember(profileKey) {
@@ -924,8 +926,9 @@ fun WorkApp(
             try {
                 if (vault.readAccountType() == "staff") {
                     val activeStaffApi = staffApi ?: throw IllegalArgumentException(appContext.getString(R.string.staff_no_server_profile))
-                    val profile = try { withContext(Dispatchers.IO) { activeStaffApi.me(existingToken) } } catch (failure: IOException) {
-                        // Нет связи: открываем с сохранённым списком, как у работника. Вернётся — экран обновится сам (catchUp).
+                    val profile = try { withContext(Dispatchers.IO) { activeStaffApi.me(existingToken) } } catch (failure: Exception) {
+                        // Нет связи или ядро отвечает сбоем: открываем с сохранённым списком, как у работника. Вернётся — экран обновится сам (catchUp).
+                        if (!coreUnavailable(failure)) throw failure
                         withContext(Dispatchers.IO) { offlineRepository.staffLists.session(existingToken) } ?: throw failure
                     }
                     token = existingToken
@@ -947,20 +950,20 @@ fun WorkApp(
                 try {
                     refreshList()
                 } catch (failure: Exception) {
-                    if (failure is IOException) {
-                        offlineMode = true
+                    if (coreUnavailable(failure)) {
+                        if (failure is IOException) offlineMode = true else missedUpdates.missed()
                         restoreCachedAssignments(key)
                     } else applyUnauthorized(failure)
                 }
             } catch (failure: Exception) {
                 val key = vault.readProfileKey()
-                if (failure is IOException && key != null) {
+                if ((failure is IOException || coreUnavailable(failure) && vault.readAccountType() != "staff") && key != null) {
                     val cached = withContext(Dispatchers.IO) { offlineRepository.profile(key) }
                     if (cached != null && cached.baseUrl.equals(baseUrl.trim().trimEnd('/'), ignoreCase = true)) {
                         token = existingToken
                         profileKey = key
                         session = WorkerSession(existingToken, cached.login, cached.displayName)
-                        offlineMode = true
+                        if (failure is IOException) offlineMode = true else missedUpdates.missed()
                         restoreCachedAssignments(key)
                     } else applyUnauthorized(failure)
                 } else applyUnauthorized(failure)
@@ -1091,6 +1094,16 @@ fun WorkApp(
     val openWorkerTask: (WorkerApplication) -> Unit = { task ->
                                 scope.launch {
                                     loading = true; error = null
+                                    // Ядро недоступно: заявку, которая уже есть на телефоне, открываем из сохранённого.
+                                    suspend fun openSaved(failure: Exception) {
+                                        val entry = profileKey?.let { withContext(Dispatchers.IO) { offlineRepository.cachedApplicationEntry(it, task.id) } }
+                                        if (entry != null) {
+                                            selected = ApplicationDetails(offlineRepository.withPhone(entry), emptyList())
+                                            selectedAssignmentState = entry.assignmentState
+                                            if (failure is IOException) offlineMode = true else missedUpdates.missed()
+                                        }
+                                        else applyUnauthorized(failure)
+                                    }
                                     try {
                                         val detail = withContext(Dispatchers.IO) { api!!.application(token!!, task.id) }
                                         selected = detail
@@ -1099,14 +1112,7 @@ fun WorkApp(
                                             withContext(Dispatchers.IO) { offlineRepository.saveApplication(it, detail.application) }
                                             staleApplications = staleApplications.filterNot { stale -> stale.id == task.id }
                                         }
-                                    } catch (failure: IOException) {
-                                        val entry = profileKey?.let { withContext(Dispatchers.IO) { offlineRepository.cachedApplicationEntry(it, task.id) } }
-                                        if (entry != null) {
-                                            selected = ApplicationDetails(offlineRepository.withPhone(entry), emptyList())
-                                            selectedAssignmentState = entry.assignmentState
-                                            offlineMode = true
-                                        }
-                                        else applyUnauthorized(failure)
+                                    } catch (failure: IOException) { openSaved(failure)
                                     } catch (failure: WorkerApiException) {
                                         if (failure.status == 404 || failure.status == 403) {
                                             val key = profileKey
@@ -1122,7 +1128,8 @@ fun WorkApp(
                                                     } else appContext.getString(R.string.staff_revoke_draft_preserved)
                                                 }
                                             }
-                                        } else applyUnauthorized(failure)
+                                        } else if (coreUnavailable(failure)) openSaved(failure)
+                                        else applyUnauthorized(failure)
                                     } catch (failure: Exception) { applyUnauthorized(failure) }
                                     finally { loading = false }
                                 }
@@ -1352,11 +1359,11 @@ fun WorkApp(
                     ru.urbelyx.staff.design.ui.TopBar("Отчёт по №${report.taskNumber}", report.workTypeTitle.ifBlank { null }, onBack = { reports.close() }, backTag = "report_back")
                 } else if (workerView && selected != null) {
                     ru.urbelyx.staff.design.ui.TopBar(selected!!.application.publicNumber, selected!!.application.topic, onBack = { selected = null; error = null; notice = null }) {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = pendingSummary.waiting, failed = pendingSummary.problems, onClick = { syncSheetOpen = true })
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = pendingSummary.waiting, failed = pendingSummary.problems, onClick = { syncSheetOpen = true })
                     }
                 } else if (workerView) {
                     ru.urbelyx.staff.design.ui.TopBar(stringResource(R.string.staff_my_applications), session!!.displayName.ifBlank { session!!.login }, onMenu = openMenu) {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = pendingSummary.waiting, failed = pendingSummary.problems, onClick = { syncSheetOpen = true })
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = pendingSummary.waiting, failed = pendingSummary.problems, onClick = { syncSheetOpen = true })
                         IconButton(onClick = {
                             scope.launch {
                                 loading = true; error = null
@@ -1368,22 +1375,21 @@ fun WorkApp(
                     ru.urbelyx.staff.design.ui.TopBar(foremanSelected!!.publicNumber, foremanSelected!!.topic, onBack = {
                         foremanSelected = null; foremanAssigneePickerOpen = false; error = null; notice = null
                         reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap()
-                    }) { ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true }) }
+                    }) { ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true }) }
                 } else if (session != null && newTask.shownTo(staffSession?.id?.toString())) {
-                    ru.urbelyx.staff.design.ui.TopBar("Новая заявка", null, onBack = { newTask.close(); error = null; notice = null }, backTag = "new_task_back") {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
-                    }
+                    StateTopBar("Новая заявка", null, HeaderNetwork(offlineMode, listStale, staffPendingSummary.waiting, staffPendingSummary.problems), onNetwork = { syncSheetOpen = true },
+                        onBack = { newTask.close(); error = null; notice = null }, backTag = "new_task_back")
                 } else if (session != null && staffSession != null && signals.tab != null) {
                     ru.urbelyx.staff.design.ui.TopBar("Сигналы", session!!.displayName.takeIf { it.isNotBlank() }, onMenu = openMenu) {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode || signals.stale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode || signals.stale && signals.unreachable, stale = listStale || signals.stale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
                         IconButton(onClick = { scope.launch { token?.let { signals.refresh(it) } } }, modifier = Modifier.testTag("refresh_signals")) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.staff_refresh)) }
                     }
                 } else if (session != null && staffSession != null && sectionState.isOpen) {
                     val sectionTitle = staffSession!!.modules.firstOrNull { it.id == sectionState.sectionId }?.title ?: sectionState.page?.title.orEmpty()
                     if (sectionState.card != null) ru.urbelyx.staff.design.ui.TopBar(sectionTitle, null, onBack = { sectionState.closeCard() }, backTag = "section_card_back") {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
                     } else ru.urbelyx.staff.design.ui.TopBar(sectionTitle, session!!.displayName.takeIf { it.isNotBlank() }, onMenu = openMenu) {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
                         IconButton(onClick = { runSection { activeApi, activeToken -> sectionState.reload(activeApi, activeToken, sectionFailure) } },
                             enabled = !sectionState.loading, modifier = Modifier.testTag("refresh_section")) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.staff_refresh)) }
                     }
@@ -1391,10 +1397,10 @@ fun WorkApp(
                     val card = workerCard
                     if (card != null) ru.urbelyx.staff.design.ui.TopBar("Исполнитель", card.worker.departments.joinToString(", ") { it.name }.ifBlank { null },
                         onBack = { workerCard = null; error = null; notice = null }, backTag = "worker_card_back") {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
                     } else ru.urbelyx.staff.design.ui.TopBar("Исполнители",
                         listOf(foremanDepartments.firstOrNull { it.id == workersDepartmentId }?.name ?: "Все ЖЭУ", session!!.displayName).filter { it.isNotBlank() }.joinToString(" · "), onMenu = openMenu) {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
                         IconButton(onClick = {
                             scope.launch {
                                 loading = true; error = null
@@ -1404,12 +1410,12 @@ fun WorkApp(
                     }
                 } else if (session != null && staffSession != null && area != StaffArea.MORE) {
                     val departmentName = if (foremanDepartmentId == ru.urbelyx.staff.network.ALL_SERVICES) ALL_SERVICES_TITLE else foremanDepartments.firstOrNull { it.id == foremanDepartmentId }?.name.orEmpty()
-                    ru.urbelyx.staff.design.ui.TopBar(
+                    StateTopBar(
                         if (queueFilter == "awaiting_review") "На проверке" else "Очередь",
                         listOf(departmentName, session!!.displayName).filter { it.isNotBlank() }.joinToString(" · "),
+                        HeaderNetwork(offlineMode, listStale, staffPendingSummary.waiting, staffPendingSummary.problems), onNetwork = { syncSheetOpen = true },
                         onMenu = openMenu,
                     ) {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
                         if (CREATE_CAPABILITY in staffSession!!.capabilities) IconButton(onClick = { error = null; notice = null; newTask.openFor(staffSession!!.id.toString()) },
                             modifier = Modifier.testTag("new_task")) { Icon(Icons.Default.Add, contentDescription = "Новая заявка") }
                         IconButton(onClick = {
@@ -1428,7 +1434,7 @@ fun WorkApp(
                         onBack = if (detailOpen) ({ selected = null; foremanSelected = null; error = null; notice = null }) else null,
                         onMenu = if (detailOpen) null else openMenu,
                     ) {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = if (staffSession != null) staffPendingSummary.waiting else pendingSummary.waiting, failed = if (staffSession != null) staffPendingSummary.problems else pendingSummary.problems, onClick = { syncSheetOpen = true })
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = if (staffSession != null) staffPendingSummary.waiting else pendingSummary.waiting, failed = if (staffSession != null) staffPendingSummary.problems else pendingSummary.problems, onClick = { syncSheetOpen = true })
                         if (!detailOpen && area == StaffArea.WORK) IconButton(onClick = {
                             scope.launch {
                                 loading = true; error = null
@@ -1897,7 +1903,7 @@ fun WorkApp(
             val summary = if (staffSession != null) staffPendingSummary else pendingSummary
             val numbers = (applications.map { it.id to it.publicNumber } + foremanApplications.map { it.id to it.publicNumber }).toMap()
             ru.urbelyx.staff.design.ui.SyncSheet(
-                offline = offlineMode,
+                offline = offlineMode, stale = listStale,
                 rows = summary.items.map { item -> syncRow(item, numbers[item.applicationId]) },
                 onDismiss = { syncSheetOpen = false },
                 onSend = {
