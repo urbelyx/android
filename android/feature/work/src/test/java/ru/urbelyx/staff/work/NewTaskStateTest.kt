@@ -2,7 +2,7 @@ package ru.urbelyx.staff.work
 
 import androidx.compose.runtime.saveable.SaverScope
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -116,10 +116,9 @@ class NewTaskStateTest {
         assertFalse(state.shownTo("1") || state.shownTo(null))
     }
 
-    @Test fun secondTapAndLateAnswerDoNothing() = runBlocking(Dispatchers.Unconfined) {
-        val state = filled()
+    @Test fun secondTapAndLateAnswerDoNothing() = filled().let { state -> runBlocking {
         val answer = CompletableDeferred<Long>()
-        val first = async { state.send({ _, _ -> answer.await() }, {}) }
+        val first = async(start = CoroutineStart.UNDISPATCHED) { state.send({ _, _ -> answer.await() }, {}) }
         assertTrue(state.busy)
         assertNull(state.send({ _, _ -> error("второй отправки быть не должно") }, {}))
         // Пока ждали, человек вышел, вошёл другой: чужое ему не возвращается.
@@ -127,5 +126,5 @@ class NewTaskStateTest {
         answer.completeExceptionally(IOException())
         assertNull(first.await())
         assertEquals("Моё" to null, state.draft.text to state.error)
-    }
+    } }
 }
