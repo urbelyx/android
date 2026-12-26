@@ -70,7 +70,8 @@ fun DetailScreen(
     onBack: () -> Unit,
     onStart: (Long) -> Unit,
     onProgress: (Long, String) -> Unit,
-    onComplete: (Long, String, List<Uri>, FieldResult?) -> Unit,
+    /** Последнее — «Когда выполнено»; null — только что. */
+    onComplete: (Long, String, List<Uri>, FieldResult?, Long?) -> Unit,
     draft: WorkerDraftEntity?,
     queued: List<WorkerOutboxEntity>,
     attachmentCount: Int,
@@ -84,6 +85,10 @@ fun DetailScreen(
     takePendingCameraCapture: (Long) -> Uri? = { null },
     /** Переписка с жителем; null — её нет, пустого места в карточке не остаётся. */
     residentTalk: (@Composable () -> Unit)? = null,
+    /** Отчёты по этой заявке, которые ждут или решены: свои и прежнего исполнителя. */
+    reports: (@Composable () -> Unit)? = null,
+    /** Снимки, которые не удалось сохранить на телефоне: отчёт уйдёт без них. */
+    failedPhotos: Int = 0,
 ) {
     val task = details.application
     val context = LocalContext.current
@@ -97,6 +102,7 @@ fun DetailScreen(
     var fieldMeter by rememberSaveable(task.id) { mutableStateOf(task.fieldWork?.result?.meterReading.orEmpty()) }
     var fieldSeal by rememberSaveable(task.id) { mutableStateOf(task.fieldWork?.result?.sealNumber.orEmpty()) }
     val fieldResult = fieldWork?.let { fieldOutcome.takeIf { it.isNotBlank() }?.let { FieldResult(it, fieldMeter.ifBlank { null }, fieldSeal.ifBlank { null }) } }
+    var performedAt by rememberSaveable(task.id) { mutableStateOf<Long?>(null) }
     LaunchedEffect(task.id, draft?.revision) {
         if (draft != null) {
             progressReport = draft.progressText
@@ -124,8 +130,9 @@ fun DetailScreen(
     val p = staffPalette
     val canReport = task.status in setOf("new", "in_progress", "needs_clarification") && task.completionReportState != "awaiting_review"
     val canStart = task.status in setOf("new", "needs_clarification")
-    val reportReady = !busy && !accessRevoked && if (fieldWork != null) fieldResult != null && fieldResult.missing(fieldWork) == null else report.trim().length >= 5
-    val sendReport = { onComplete(task.id, if (fieldWork != null && fieldResult != null) fieldReportText(fieldWork, fieldResult, report) else report, selectedPhotos, fieldResult) }
+    // Заявка уже не у работника: действия с ней закрыты, но отчёт о сделанном он сдать может — решит ответственный.
+    val reportReady = !busy && if (fieldWork != null) fieldResult != null && fieldResult.missing(fieldWork) == null else report.trim().length >= 5
+    val sendReport = { onComplete(task.id, if (fieldWork != null && fieldResult != null) fieldReportText(fieldWork, fieldResult, report) else report, selectedPhotos, fieldResult, performedAt) }
     val overdue = StaffLanguage.isOverdue(task.dueAt) && workerTone(task) !in setOf(Tone.DONE, Tone.REVIEW)
     val queuedOps = queued.filter { it.applicationId == task.id }
     Column(Modifier.fillMaxSize()) {
@@ -140,8 +147,12 @@ fun DetailScreen(
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ru.urbelyx.staff.design.ui.StatusPill(StaffLanguage.status(context, task.status), workerTone(task))
-                if (task.priority in setOf("high", "urgent", "emergency")) { Spacer(Modifier.width(10.dp)); Text("Срочно", color = p.danger, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                UrgencyMark(task.priority)
             }
+        }
+        if (details.dangers.isNotEmpty()) item(key = "dangers") {
+            Text("Опасность: ${details.dangers.joinToString(", ")}", Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.danger.copy(alpha = .1f)).padding(14.dp).testTag("task_dangers"),
+                color = p.danger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
         task.fieldWork?.let { work -> item { FieldWorkInfo(work) } }
         if (overdue) item {
@@ -161,6 +172,8 @@ fun DetailScreen(
                 if (details.attachments.isNotEmpty()) InfoField("Фото", stringResource(R.string.staff_photos_in_application, details.attachments.size))
             }
         }
+        if (task.residentPhone.isNotBlank() && !accessRevoked) item(key = "resident_phone") { CallResidentButton(task.residentPhone) }
+        if (reports != null) item(key = "task_reports") { reports() }
         if (residentTalk != null) item(key = "resident_talk") { residentTalk() }
         if (task.departmentPhone.isNotBlank()) item {
             SecondaryButton("Позвонить в ЖЭУ · ${task.departmentPhone}", onClick = {
@@ -202,7 +215,7 @@ fun DetailScreen(
             Panel {
             Spacer(Modifier.height(8.dp))
             if (fieldWork != null) {
-                FieldResultForm(fieldWork, fieldOutcome, fieldMeter, fieldSeal, enabled = !busy && !accessRevoked,
+                FieldResultForm(fieldWork, fieldOutcome, fieldMeter, fieldSeal, enabled = !busy,
                     onOutcome = { fieldOutcome = it }, onMeterReading = { fieldMeter = it }, onSealNumber = { fieldSeal = it })
                 Spacer(Modifier.height(10.dp))
             }
@@ -212,9 +225,10 @@ fun DetailScreen(
                 modifier = Modifier.fillMaxWidth().testTag("worker_result_field"),
                 label = { Text(if (fieldWork != null) "Комментарий (необязательно)" else stringResource(R.string.staff_completion_result)) },
                 placeholder = { Text(stringResource(R.string.staff_completion_placeholder)) },
-                minLines = 3, maxLines = 5, shape = StaffFieldShape, colors = staffFieldColors(), readOnly = accessRevoked,
+                minLines = 3, maxLines = 5, shape = StaffFieldShape, colors = staffFieldColors(),
             )
-            Spacer(Modifier.height(10.dp))
+            PerformedAtRow(performedAt, enabled = !busy) { performedAt = it }
+            Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SecondaryButton(stringResource(R.string.staff_take_photo), onClick = {
                     val uri = createCameraCaptureUri(task.id)
@@ -224,10 +238,11 @@ fun DetailScreen(
                         cameraCaptureUri = uri
                         camera.launch(uri)
                     }
-                }, enabled = !busy && !accessRevoked, modifier = Modifier.weight(1f).testTag("worker_take_photo"), height = 50.dp)
+                }, enabled = !busy, modifier = Modifier.weight(1f).testTag("worker_take_photo"), height = 50.dp)
                 SecondaryButton(if (selectedPhotos.isEmpty()) stringResource(R.string.staff_choose_photos) else stringResource(R.string.staff_selected_photos, selectedPhotos.size),
-                    onClick = { photoPicker.launch("image/*") }, enabled = !busy && !accessRevoked, modifier = Modifier.weight(1f).testTag("worker_add_photos"), height = 50.dp)
+                    onClick = { photoPicker.launch("image/*") }, enabled = !busy, modifier = Modifier.weight(1f).testTag("worker_add_photos"), height = 50.dp)
             }
+            if (failedPhotos > 0) Text("Не сохранилось фото: $failedPhotos. Снимите ещё раз, отчёт уйдёт без него.", Modifier.padding(top = 8.dp), color = p.danger, fontSize = 14.sp, lineHeight = 20.sp)
             if (selectedPhotos.isNotEmpty()) Text(stringResource(R.string.staff_photo_upload_note), Modifier.padding(top = 8.dp), color = p.muted, fontSize = 13.sp)
             Text(stringResource(R.string.staff_report_does_not_close), Modifier.padding(top = 8.dp, bottom = 12.dp), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
             }

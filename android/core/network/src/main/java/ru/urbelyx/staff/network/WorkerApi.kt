@@ -28,11 +28,19 @@ data class WorkerApplication(
     val completionReviewNote: String = "",
     /** Заявка пришла из чата жителя: у неё может быть переписка. У сохранённой на телефоне копии — всегда «нет». */
     val residentReachable: Boolean = false,
+    /** Содержание заявки, каким его видит работник (CoreTasks.seen). Пусто — копия сохранена прежней версией приложения. */
+    val seenContent: String = "",
+    /** Телефон жителя: ядро отдаёт его, только пока заявка у этого работника. До принятия и после передачи — пусто. */
+    val residentPhone: String = "",
 )
 
 data class WorkerAttachment(val id: Long, val url: String, val clientOperationId: String? = null)
 data class WorkerPhotoUploadResult(val attachmentId: Long, val replayed: Boolean)
-data class ApplicationDetails(val application: WorkerApplication, val attachments: List<WorkerAttachment>)
+data class ApplicationDetails(
+    val application: WorkerApplication, val attachments: List<WorkerAttachment>,
+    /** Какие опасности назвали и ещё не закончили: название и места, как в сигнале. */
+    val dangers: List<String> = emptyList(),
+)
 
 /**
  * Запросы исполнителя к ядру новой платформы (договор `urbelyx/api`). Методы и данные — прежние,
@@ -47,6 +55,7 @@ class WorkerApi(
     private val http = CoreHttp(baseUrl, appVersionName, { update -> onAppUpdate?.invoke(update) }, openConnection)
     private val tasks = CoreTasks(http)
     private val talk = CoreResidentTalk(http, tasks)
+    private val offers = CoreOffers(http)
 
     fun login(login: String, password: String, deviceLabel: String = "Urbelyx Staff Android"): WorkerSession {
         val result = StaffAppLoginApi(baseUrl, appVersionName, onAppUpdate, openConnection).login(login, password)
@@ -79,17 +88,38 @@ class WorkerApi(
         return tasks.list(token, query).map(CoreTasks::toWorker)
     }
 
+    /** Заявки, которые мне предложили и на которые я ещё не ответил, и свободные, которые я могу взять сам. */
+    fun offers(token: String): List<WorkerOffer> = offers.list(token)
+
+    /** Принять: кто первым — за тем заявка. Уже взял другой — 409 с понятным текстом ядра. */
+    fun acceptOffer(token: String, offer: WorkerOffer, operationId: String): WorkerApplication =
+        CoreTasks.toWorker(offers.accept(token, offer, operationId))
+
+    /** Отказаться; ответ — предложения, которые остались. */
+    fun declineOffer(token: String, offer: WorkerOffer, reason: OfferDeclineReason, operationId: String): List<WorkerOffer> =
+        offers.decline(token, offer, reason, operationId)
+
     fun application(token: String, id: Long): ApplicationDetails {
         val task = tasks.get(token, id)
         val photos = http.json("GET", "/tasks/${task.getString("id")}/photos", token).optJSONArray("items").objects()
+        val application = CoreTasks.toWorker(task)
         return ApplicationDetails(
-            CoreTasks.toWorker(task),
+            application,
             photos.map { photo ->
                 val photoId = photo.getString("id")
                 WorkerAttachment(CoreIds.number(photoId), "${http.root}/tasks/${task.getString("id")}/photos/$photoId")
             },
+            if (StaffPriority.isEmergency(application.priority)) dangers(token, task.getString("id")) else emptyList(),
         )
     }
+
+    /** Подробность к заявке: если ядро её не отдало, заявка всё равно открывается и остаётся помеченной аварией. */
+    private fun dangers(token: String, taskId: String): List<String> = try {
+        http.json("GET", "/tasks/$taskId/dangers", token).optJSONArray("items").objects().filter { it.optString("state") == "active" }.map(SignalDanger::fromJson).map { it.text }
+    } catch (failure: WorkerApiException) {
+        if (failure.status == 401) throw failure
+        emptyList()
+    } catch (_: java.io.IOException) { emptyList() }
 
     /** Переписка с жителем по заявке; null — её нет. Исполнитель только читает. */
     fun residentTalk(token: String, id: Long): ResidentTalk? = talk.load(token, id)

@@ -10,11 +10,13 @@ import java.util.concurrent.ConcurrentHashMap
 internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTasks) {
 
     /** Службы, которые видит сотрудник: при охвате «вся организация» — все, иначе свои. */
-    fun services(token: String, me: JSONObject): List<JSONObject> = servicesCache[token] ?: run {
+    fun services(token: String, me: JSONObject): List<JSONObject> {
         val wide = CoreSessions.grants(me).values.flatten().contains("org")
+        // Запоминаем только большой список организации: свои службы приходят вместе с правами и могли измениться.
+        servicesCache[token]?.takeIf { wide }?.let { return it }
         val list = if (wide) http.json("GET", "/services", token).optJSONArray("items").objects()
         else me.optJSONArray("memberships").objects().map { JSONObject().put("id", it.getString("serviceId")).put("title", it.optString("serviceName")) }
-        list.distinctBy { it.getString("id") }.onEach { CoreIds.number(it.getString("id")) }.also { servicesCache[token] = it }
+        return list.distinctBy { it.getString("id") }.onEach { CoreIds.number(it.getString("id")) }.also { if (wide) servicesCache[token] = it }
     }
 
     fun serviceUuid(token: String, number: Long): String = CoreIds.uuid(number)
@@ -28,13 +30,14 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
     fun workers(token: String, departmentId: Long?): List<StaffWorker> {
         val service = departmentId?.let { serviceUuid(token, it) }
         val list = http.json("GET", "/people" + CoreHttp.query("serviceId" to service, "active" to "true"), token).optJSONArray("items").objects()
-        val load = service?.let { runCatching { workload(token, it) }.getOrNull() }.orEmpty()
+        val load = service?.takeIf { seesTasks(token) }?.let { runCatching { workload(token, it) }.getOrNull() }.orEmpty()
         return list.map { toWorker(token, it, load[it.getString("id")]) }
     }
 
     fun worker(token: String, id: Long): StaffWorkerCard {
         val person = http.json("GET", "/people/${uuid(token, id)}", token)
-        val open = tasks.list(token, "?assigneeId=${CoreHttp.q(person.getString("id"))}&status=assigned&status=in_progress&status=done&sort=due&limit=100")
+        // Администратор и ответственный за сотрудников заявок не видят: ядро ответило бы 403, и карточка не открылась бы.
+        val open = if (!seesTasks(token)) emptyList() else tasks.list(token, "?assigneeId=${CoreHttp.q(person.getString("id"))}&status=assigned&status=in_progress&status=done&sort=due&limit=100")
         val now = java.time.Instant.now()
         val channels = runCatching { http.json("GET", "/people/${person.getString("id")}/messenger", token).optJSONArray("items").objects() }.getOrDefault(emptyList())
         return StaffWorkerCard(toWorker(token, person, null).copy(channels = channels.map { row ->
@@ -105,11 +108,14 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
     private fun workload(token: String, service: String): Map<String, JSONObject> =
         http.json("GET", "/tasks/workload?serviceId=${CoreHttp.q(service)}", token).optJSONArray("items").objects().associateBy { it.getString("personId") }
 
+    private fun seesTasks(token: String): Boolean = CoreSessions.grants(CoreSessions.me(http, token)).containsKey("tasks.view")
+
     private fun toWorker(token: String, person: JSONObject, load: JSONObject?): StaffWorker {
         val services = services(token, CoreSessions.me(http, token)).associate { it.getString("id") to it.optString("title") }
         val offline = person.optString("availability") == "offline"
         val absent = load?.optBoolean("absent") == true && !offline
         val labels = specialtyLabels(token)
+        val hidden = !seesTasks(token)
         return StaffWorker(
             id = CoreIds.number(person.getString("id")),
             name = person.optString("name"),
@@ -118,7 +124,7 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
                 StaffDepartment(CoreIds.number(m.getString("serviceId")), services[m.getString("serviceId")] ?: m.optString("serviceName"))
             },
             state = when { offline -> "offline"; absent -> "leave"; (load?.optInt("open") ?: 0) > 0 -> "busy"; else -> "available" },
-            statusLabel = when { offline -> "Не на связи"; absent -> "Отсутствует"; (load?.optInt("open") ?: 0) > 0 -> "Занят: ${load?.optInt("open")} в работе"; else -> "Свободен" },
+            statusLabel = when { offline -> "Не на связи"; absent -> "Отсутствует"; (load?.optInt("open") ?: 0) > 0 -> "Занят: ${load?.optInt("open")} в работе"; hidden -> "На связи"; else -> "Свободен" },
             statusUntil = load?.coreText("absentUntil")?.take(10),
             assignable = !offline && !absent && person.optBoolean("active", true),
             notAssignableReason = if (offline) "Не на связи" else if (absent) "Отсутствует" else null,
@@ -127,6 +133,7 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
             specialties = person.optJSONArray("specialties")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty().map { StaffSpecialty(it, labels[it] ?: it) },
             channels = emptyList(),
             active = person.optBoolean("active", true) && person.optBoolean("hasLogin", true),
+            tasksHidden = hidden,
         )
     }
 
