@@ -70,8 +70,10 @@ data class StaffPushMessage(
         private val HANDOVER_DECISIONS = setOf("transfer_request", "transfer_dispute")
         /** Просьба и спор — сигналы, их канал («Просрочки и назначения») называет ядро; здесь только сообщения об итоге. */
         private val HANDOVER_CHANNELS = mapOf("handover_moved" to StaffPushChannel.TRANSFER, "handover_kept" to StaffPushChannel.TRANSFER, "handover_emergency" to StaffPushChannel.INCIDENT)
-        /** Запись исполнителя к заявке (видит диспетчер): открывает заявку, звонить ради неё незачем. */
-        private val NOTE_CHANNELS = mapOf("task_note" to StaffPushChannel.REPORT_REVIEW)
+        /** Запись исполнителя к заявке (видит диспетчер): открывает заявку, звонить ради неё незачем. Пришёл день отложенной заявки — работа снова ваша, как новая. */
+        private val NOTE_CHANNELS = mapOf("task_note" to StaffPushChannel.REPORT_REVIEW, "wait_over" to StaffPushChannel.ASSIGNED,
+            // Тот же день, а исполнителя нет: руководителю, заявке нужен другой человек.
+            "wait_over_away" to StaffPushChannel.ESCALATED)
         /** Отчёты с телефона — в готовых каналах: новый канал человеку пришлось бы настраивать заново. */
         private val REPORT_CHANNELS = mapOf("report_arrived" to "report_review", "report_review" to "report_review", "report_accepted" to "report_review",
             "report_rejected" to "report_returned", "report_closed" to "assigned", "report_confirm" to "report_returned", "report_review_late" to "report_review")

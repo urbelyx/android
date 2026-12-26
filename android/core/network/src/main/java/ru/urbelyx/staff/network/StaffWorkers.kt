@@ -27,7 +27,8 @@ data class StaffWorker(
     val tasksHidden: Boolean = false,
 )
 
-data class StaffWorkerLoad(val active: Int, val inProgress: Int, val overdue: Int, val awaitingReview: Int)
+/** [waiting] — отложенные: в [active] не входят, сейчас они человека не занимают. */
+data class StaffWorkerLoad(val active: Int, val inProgress: Int, val overdue: Int, val awaitingReview: Int, val waiting: Int = 0)
 data class StaffSpecialty(val code: String, val label: String)
 data class StaffWorkerChannel(val kind: String, val label: String, val linked: Boolean, val enabled: Boolean, val lastDeliveredAt: String?, val lastError: String?)
 data class StaffWorkerApplication(val id: Long, val publicNumber: String, val topic: String, val status: String, val dueAt: String?, val overdue: Boolean, val transferable: Boolean)

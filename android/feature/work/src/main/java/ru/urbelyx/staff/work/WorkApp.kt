@@ -272,7 +272,7 @@ fun WorkApp(
         val freshCutoff = System.currentTimeMillis() - WorkerOfflineRepository.CACHE_ACTIVE_TTL_MILLIS
         val active = cached.filter { it.assignmentState == "ACTIVE" && it.cachedAt >= freshCutoff }
         val stale = cached - active.toSet()
-        applications = active.map { it.toApplication() }
+        applications = active.map { offlineRepository.withWait(it) }
         staleApplications = stale.map { it.toApplication() }
     }
     suspend fun refreshList() {
@@ -695,7 +695,7 @@ fun WorkApp(
     )
     val cardExtraActions: (@Composable () -> Unit)? = foremanSelected?.takeIf { opened ->
         signals.ofTask.isNotEmpty() || cardTalk.visible || reports.ofTask.isNotEmpty() || opened.handover != null ||
-            opened.residentPhone.isNotBlank() || canWorkOn(opened, staffSession) ||
+            opened.residentPhone.isNotBlank() || canWorkOn(opened, staffSession) || canWait(opened, staffSession) ||
             staffSession?.capabilities.orEmpty().let { canRequestHandover(opened, it) || canTransfer(opened, it) || canCancel(opened, it) } || staffSession?.let { extraActionsFor(opened, it.capabilities).let { (close, reply) -> close || reply } } == true
     }?.let { opened -> @Composable { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val profile = staffSession
@@ -721,6 +721,18 @@ fun WorkApp(
                 withContext(Dispatchers.IO) { activeApi.transferTask(activeToken, id, service.id, reason, key, opened.version) }
                 runCatching { openStaffApplication(id) }
                 "Заявка передана: ${service.title}."
+            } },
+        )
+        if (canWait(opened, profile)) WaitActions(opened.id, opened.wait, enabled = !busy && !loading,
+            onWait = { reason, until, note -> runCardAction("wait", "${opened.version}:${reason.code}:$until:$note") { activeApi, activeToken, id, key ->
+                val fresh = withContext(Dispatchers.IO) { activeApi.waitTask(activeToken, id, reason, until, note, key, opened.version) }
+                runCatching { openStaffApplication(id) }
+                waitNotice(fresh.wait)
+            } },
+            onResume = { runCardAction("resume", "${opened.version}") { activeApi, activeToken, id, key ->
+                withContext(Dispatchers.IO) { activeApi.resumeTask(activeToken, id, key, opened.version) }
+                runCatching { openStaffApplication(id) }
+                WAIT_ENDED_NOTICE
             } },
         )
         reportsSlot("Отчёты с телефона", reports.ofTask)?.invoke()
@@ -1042,6 +1054,39 @@ fun WorkApp(
                 attachmentCount = it.count { photo -> photo.state != "IMPORT_FAILED" }
                 failedPhotos = it.count { photo -> photo.state == "IMPORT_FAILED" }
             }
+        }
+    }
+
+    /** Работник откладывает свою заявку или возвращает её в работу. Только при связи: можно ли отложить, решает ядро. */
+    fun runWait(payload: String, call: (WorkerApi, String, Long, String) -> WorkerApplication) {
+        val activeApi = api ?: return
+        val activeToken = token ?: return
+        val task = selected?.application ?: return
+        if (busy) return
+        val slot = "${task.id}:${task.wait?.until}:$payload"
+        val key = cardActionKeys.getOrPut(slot) { java.util.UUID.randomUUID().toString() }
+        /** Свежая заявка: и на экран, и на телефон — иначе сохранённая копия вернула бы прежнюю пометку. */
+        suspend fun show(fresh: WorkerApplication) {
+            profileKey?.let { profile -> withContext(Dispatchers.IO) { offlineRepository.saveApplication(profile, fresh) }; restoreCachedAssignments(profile) }
+            if (selected?.application?.id == fresh.id) selected = selected?.copy(application = fresh)
+        }
+        scope.launch {
+            busy = true; error = null; notice = null
+            try {
+                val fresh = withContext(Dispatchers.IO) { call(activeApi, activeToken, task.id, key) }
+                cardActionKeys.remove(slot)
+                show(fresh)
+                notice = if (payload == "resume") WAIT_ENDED_NOTICE else waitNotice(fresh.wait)
+            } catch (failure: WorkerApiException) {
+                if (failure.status in 400..499 && failure.status != 401 && failure.status != 429) cardActionKeys.remove(slot)
+                if (failure.status == 409) runCatching { show(withContext(Dispatchers.IO) { activeApi.application(activeToken, task.id) }.application) }
+                if (failure.status == 401) applyUnauthorized(failure) else error = failure.message
+            } catch (_: IOException) {
+                error = "Нет связи. Повторите, когда появится интернет: действие не выполнится дважды."
+            } catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                applyUnauthorized(failure)
+            } finally { busy = false }
         }
     }
 
@@ -1807,6 +1852,11 @@ fun WorkApp(
                             ResidentTalkCard(talk, enabled = true, loadPhoto = { photoId, small -> api!!.residentPhoto(token!!, selected!!.application.id, photoId, small) }, onRead = null)
                         } },
                         reports = reportsSlot("Отчёты по заявке", reports.ofTask),
+                        waiting = selected!!.application.takeIf { selectedAssignmentState == "ACTIVE" && !offlineMode && canWait(it.status, it.priority) }?.let { task -> @Composable {
+                            WaitActions(task.id, task.wait, enabled = !busy && !loading,
+                                onWait = { reason, until, note -> runWait("wait:${reason.code}:$until:$note") { activeApi, activeToken, id, key -> activeApi.waitTask(activeToken, id, reason, until, note, key) } },
+                                onResume = { runWait("resume") { activeApi, activeToken, id, key -> activeApi.resumeTask(activeToken, id, key) } })
+                        } },
                         failedPhotos = failedPhotos,
                     )
                     else -> when (area) {

@@ -431,6 +431,8 @@ data class Req(
     val work: String = "",
     /** Карточку не открыть, прочитать название больше негде: оно показывается целиком. */
     val wholeTopic: Boolean = false,
+    /** «Ждёт материал до 30.12» — отложена. null — не ждёт. */
+    val waiting: String? = null,
 )
 
 private val ICON_SLOT = 22.dp
@@ -464,12 +466,13 @@ fun RequestCard(r: Req, modifier: Modifier = Modifier, assigneeTag: String? = nu
                     Box(Modifier.height(with(LocalDensity.current) { 22.sp.toDp() }), contentAlignment = Alignment.Center) { CardStatus(r.status, r.tone, r.overdue) }
                 }
             }
-            if (r.urgent != null || r.unsent) {
+            if (r.urgent != null || r.unsent || r.waiting != null) {
                 Spacer(Modifier.height(6.dp))
                 // Крупный шрифт: две метки рядом не помещаются, вторая переходит на новую строку.
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     r.urgent?.let { CardTag(Icons.Filled.Bolt, it, p.danger) }
                     if (r.unsent) CardTag(Icons.Outlined.CloudOff, "Не отправлено", p.warning)
+                    r.waiting?.let { CardTag(Icons.Outlined.Schedule, it, p.muted) }
                 }
             }
             Spacer(Modifier.height(8.dp))

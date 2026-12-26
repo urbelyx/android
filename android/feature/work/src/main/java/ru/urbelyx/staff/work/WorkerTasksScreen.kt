@@ -140,7 +140,7 @@ private fun WorkerTaskCard(task: WorkerApplication, unsent: Boolean, stale: Bool
             number = task.publicNumber, topic = task.topic,
             address = task.address.ifBlank { "Адрес не указан" } + if (stale) " · не сверено" else "",
             due = due, status = StaffLanguage.status(context, task.status), tone = workerTone(task),
-            overdue = overdue, urgent = urgencyWord(task.priority), unsent = unsent, dueSoon = dueSoon,
+            overdue = overdue, urgent = urgencyWord(task.priority), unsent = unsent, dueSoon = dueSoon, waiting = task.wait?.text,
         ),
         modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clickable(onClick = onClick).testTag("task_${task.id}"),
     )

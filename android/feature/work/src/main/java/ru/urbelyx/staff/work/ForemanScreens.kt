@@ -323,6 +323,10 @@ internal fun ForemanApplicationHeader(application: ForemanApplication) {
         Text("Срок истёк: ${StaffLanguage.dateTime(context, application.dueAt)}", Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.danger.copy(alpha = .1f)).padding(14.dp),
             color = p.danger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
+    application.wait?.let {
+        Spacer(Modifier.height(10.dp))
+        WaitMark(it)
+    }
     // Метка реестра должников, как у оператора в панели: учитывать при разговоре с жителем, заявку она не отменяет.
     application.debtMark?.let { mark ->
         Spacer(Modifier.height(10.dp))
@@ -397,7 +401,7 @@ private fun ForemanApplicationCard(application: ForemanApplication, showService:
             status = StaffLanguage.status(context, application.status), tone = foremanTone(application), overdue = overdue,
             assignee = application.assigneeName.ifBlank { dispatchLabel(application)?.let { stringResource(it) } ?: "Не назначен" },
             urgent = urgencyWord(application.priority),
-            work = if (showService) application.departmentName else "",
+            work = if (showService) application.departmentName else "", waiting = application.wait?.text,
         ),
         modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clickable(onClick = onClick).testTag("foreman_application_${application.id}"),
         assigneeTag = "foreman_assignee_${application.id}",

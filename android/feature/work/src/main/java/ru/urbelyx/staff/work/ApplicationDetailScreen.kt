@@ -87,6 +87,8 @@ fun DetailScreen(
     residentTalk: (@Composable () -> Unit)? = null,
     /** Отчёты по этой заявке, которые ждут или решены: свои и прежнего исполнителя. */
     reports: (@Composable () -> Unit)? = null,
+    /** «Отложить» или «Продолжить»; null — сейчас нельзя: авария, сдана, нет связи. */
+    waiting: (@Composable () -> Unit)? = null,
     /** Снимки, которые не удалось сохранить на телефоне: отчёт уйдёт без них. */
     failedPhotos: Int = 0,
 ) {
@@ -160,6 +162,7 @@ fun DetailScreen(
         if (overdue) item {
             Text("Срок истёк: ${formatWorkDeadline(task.dueAt)}", Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.danger.copy(alpha = .1f)).padding(14.dp), color = p.danger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
+        task.wait?.let { item(key = "wait_mark") { WaitMark(it) } }
         if (attachmentCount > 0) item {
             Text(stringResource(R.string.staff_local_and_uploaded_photos, attachmentCount), Modifier.padding(horizontal = 4.dp), color = p.muted, fontSize = 13.sp)
         }
@@ -182,6 +185,7 @@ fun DetailScreen(
                 runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:${task.departmentPhone}"))) }
             }, modifier = Modifier.testTag("worker_call_department"), icon = Icons.Filled.Call, height = 50.dp)
         }
+        if (waiting != null) item(key = "wait_actions") { waiting() }
         if (task.completionReportState.isNotBlank()) item {
             Text(stringResource(R.string.staff_report_state_line, StaffLanguage.reportState(context, task.completionReportState)),
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.accentSoft).padding(14.dp), color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)

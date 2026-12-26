@@ -180,6 +180,19 @@ class OfflineReportTest {
         assertNull(database.dao().metadata(key))
     }
 
+    @Test fun waitingIsRememberedUntilItEnds() = runBlocking {
+        val wait = ru.urbelyx.staff.network.TaskWait("material", "2030-12-30", "насос", "Пётр")
+        suspend fun saved() = repository.cachedApplicationEntry(profile, app.id)?.let { repository.withWait(it).wait }
+        repository.saveApplication(profile, app.copy(wait = wait))
+        assertEquals(wait, saved())
+        assertEquals(wait, repository.cachedApplication(profile, app.id)?.wait)
+        repository.saveApplication(profile, app)
+        assertNull("продолжили", saved())
+        repository.saveApplications(profile, listOf(app.copy(wait = wait)))
+        repository.markApplicationRevoked(profile, app.id)
+        assertNull("передали другому", saved())
+    }
+
     @Test fun reportWrittenAfterReassignmentStillFindsItsTask() = runBlocking {
         repository.saveApplication(profile, secret)
         repository.saveApplications(profile, emptyList())

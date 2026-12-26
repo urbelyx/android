@@ -60,7 +60,7 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
                 absent -> "Отсутствует"
                 row.optInt("open") > 0 -> "Занят: ${row.optInt("open")} в работе"
                 else -> "Свободен"
-            }
+            } + if (absent) "" else waitingToo(row.optInt("waiting"))
             StaffAssignee(
                 id = CoreIds.number(row.getString("personId")), name = row.optString("name"), departmentId = departmentId,
                 available = !absent, availabilityLabel = label,
@@ -145,12 +145,13 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
                 StaffDepartment(CoreIds.number(m.getString("serviceId")), services[m.getString("serviceId")] ?: m.optString("serviceName"))
             },
             state = when { offline -> "offline"; absent -> "leave"; (load?.optInt("open") ?: 0) > 0 -> "busy"; else -> "available" },
-            statusLabel = when { offline -> "Не на связи"; absent -> "Отсутствует"; (load?.optInt("open") ?: 0) > 0 -> "Занят: ${load?.optInt("open")} в работе"; hidden -> "На связи"; else -> "Свободен" },
+            statusLabel = when { offline -> "Не на связи"; absent -> "Отсутствует"; (load?.optInt("open") ?: 0) > 0 -> "Занят: ${load?.optInt("open")} в работе"; hidden -> "На связи"; else -> "Свободен" } +
+                if (offline || absent) "" else waitingToo(load?.optInt("waiting") ?: 0),
             statusUntil = load?.coreText("absentUntil")?.take(10),
             assignable = !offline && !absent && person.optBoolean("active", true),
             notAssignableReason = if (offline) "Не на связи" else if (absent) "Отсутствует" else null,
             manualAvailability = person.coreText("availability"),
-            load = StaffWorkerLoad(load?.optInt("open") ?: 0, load?.optInt("inProgress") ?: 0, load?.optInt("overdue") ?: 0, load?.optInt("review") ?: 0),
+            load = StaffWorkerLoad(load?.optInt("open") ?: 0, load?.optInt("inProgress") ?: 0, load?.optInt("overdue") ?: 0, load?.optInt("review") ?: 0, load?.optInt("waiting") ?: 0),
             specialties = person.optJSONArray("specialties")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty().map { StaffSpecialty(it, labels[it] ?: it) },
             channels = emptyList(),
             active = person.optBoolean("active", true) && person.optBoolean("hasLogin", true),

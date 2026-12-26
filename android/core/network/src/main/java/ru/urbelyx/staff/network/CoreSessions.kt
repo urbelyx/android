@@ -45,6 +45,8 @@ internal object CoreSessions {
             if ("service" in grants["tasks.handover"].orEmpty()) add("application.handover")
             // Без согласия другой службы передаёт только диспетчер: право на всю организацию.
             if ("org" in grants["tasks.handover"].orEmpty() && "org" in grants["tasks.assign"].orEmpty()) add("application.transfer")
+            // Откладывают в своей службе мастер, начальник и заместитель. Диспетчер (вся организация) за бригаду не откладывает.
+            if (listOf("tasks.assign", "tasks.confirm").any { grants[it].orEmpty().let { scopes -> "service" in scopes && "org" !in scopes } }) add("application.wait")
             if (wide("tasks.create")) add("application.create")
             if (wide("tasks.cancel")) add("application.cancel")
             // Ответ жителю (POST /tasks/{id}/resident-reply): право tasks.assign и включённая галочка организации.

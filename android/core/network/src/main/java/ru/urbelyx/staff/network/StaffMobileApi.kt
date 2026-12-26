@@ -91,6 +91,8 @@ data class ForemanApplication(
     val version: Int? = null,
     /** Когда работник отметил «выполнено»: от этого времени заявка ждёт приёмки. Пусто — не сдана. */
     val doneAt: String = "",
+    /** Отложена с причиной и днём возврата; null — не ждёт. */
+    val wait: TaskWait? = null,
 )
 /** Вместо номера службы: заявки всех служб, которые человеку видны. Настоящий номер службы всегда больше нуля. */
 const val ALL_SERVICES = 0L
@@ -364,6 +366,14 @@ class StaffMobileApi(
     /** Передать другой службе сразу, без её согласия (диспетчер): исполнитель снимается, срок прежний. */
     fun transferTask(token: String, applicationId: Long, serviceId: String, reason: String, operationId: String, seenVersion: Int?): ForemanApplication =
         CoreTasks.toForeman(tasks.act(token, applicationId, "transfer", JSONObject().put("serviceId", serviceId).put("reason", reason), operationId, seenVersion))
+
+    /** Отложить с причиной до дня [until] или изменить этот день. Срок заявки не двигается. */
+    fun waitTask(token: String, applicationId: Long, reason: WaitReason, until: String, note: String, operationId: String, seenVersion: Int?): ForemanApplication =
+        CoreTasks.toForeman(tasks.wait(token, applicationId, reason, until, note, operationId, seenVersion))
+
+    /** «Продолжить»: заявка больше не ждёт. */
+    fun resumeTask(token: String, applicationId: Long, operationId: String, seenVersion: Int?): ForemanApplication =
+        CoreTasks.toForeman(tasks.resume(token, applicationId, operationId, seenVersion))
 
     /** «Начать работу» по заявке, назначенной на самого сотрудника. */
     fun startOwn(token: String, applicationId: Long, operationId: String): ForemanApplication =

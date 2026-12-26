@@ -32,6 +32,8 @@ data class WorkerApplication(
     val seenContent: String = "",
     /** Телефон жителя: ядро отдаёт его, только пока заявка у этого работника. До принятия и после передачи — пусто. */
     val residentPhone: String = "",
+    /** Отложена с причиной и днём возврата; null — не ждёт. */
+    val wait: TaskWait? = null,
 )
 
 data class WorkerAttachment(val id: Long, val url: String, val clientOperationId: String? = null)
@@ -128,6 +130,13 @@ class WorkerApi(
 
     fun start(token: String, id: Long, operationId: String): WorkerApplication =
         CoreTasks.toWorker(tasks.act(token, id, "start", JSONObject(), operationId))
+
+    /** Отложить свою заявку с причиной до дня [until] или изменить этот день. Срок заявки не двигается. */
+    fun waitTask(token: String, id: Long, reason: WaitReason, until: String, note: String, operationId: String): WorkerApplication =
+        CoreTasks.toWorker(tasks.wait(token, id, reason, until, note, operationId, null))
+
+    /** «Продолжить»: заявка больше не ждёт. */
+    fun resumeTask(token: String, id: Long, operationId: String): WorkerApplication = CoreTasks.toWorker(tasks.resume(token, id, operationId, null))
 
     fun uploadPhoto(token: String, id: Long, operationId: String, mimeType: String, bytes: ByteArray): WorkerPhotoUploadResult {
         require(mimeType in setOf("image/jpeg", "image/png")) { "Нужен снимок JPEG или PNG" }

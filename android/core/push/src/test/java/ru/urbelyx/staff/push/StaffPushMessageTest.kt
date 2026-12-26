@@ -112,6 +112,15 @@ class StaffPushMessageTest {
         assertNull(note.pollingKey)
     }
 
+    /** Пришёл день отложенной заявки: исполнителю в канал заявок, а нет его — руководителю в «Просрочки и назначения». */
+    @Test fun returnDayOpensTheTask() {
+        fun core(type: String) = StaffPushMessage.parse(mapOf("type" to type, "channel" to type, "screen" to "task", "title" to "Сегодня вернуться к заявке №41",
+            "taskId" to "0b5e1c1e-7a5b-4d55-9a3e-5b7d0f4a1c22", "number" to "41"))!!
+        assertEquals(StaffPushChannel.ASSIGNED, core("wait_over").channel)
+        assertEquals(StaffPushChannel.ESCALATED, core("wait_over_away").channel)
+        listOf("wait_over", "wait_over_away").forEach { assertEquals("application" to 41L, core(it).let { push -> push.screen to push.applicationId }) }
+    }
+
     /** Предложение и его снятие: один номер уведомления, чтобы второе убрало первое. */
     @Test fun offerOpensOffersAndOfferClosedStaysSilent() {
         fun core(kind: String) = StaffPushMessage.parse(mapOf("type" to kind, "channel" to kind, "screen" to "offers", "title" to "Вам предложена заявка №41",

@@ -107,6 +107,7 @@ private fun LoadLine(load: StaffWorkerLoad, fontSize: Int = 14) {
         withStyle(SpanStyle(color = p.muted)) { append(if (load.active == 0) "Заявок нет" else "В работе ${load.inProgress} из ${load.active}") }
         if (load.overdue > 0) { withStyle(SpanStyle(color = p.muted)) { append("  ·  ") }; withStyle(SpanStyle(color = p.danger, fontWeight = FontWeight.SemiBold)) { append("просрочено ${load.overdue}") } }
         if (load.awaitingReview > 0) { withStyle(SpanStyle(color = p.muted)) { append("  ·  ") }; withStyle(SpanStyle(color = p.review)) { append("на проверке ${load.awaitingReview}") } }
+        if (load.waiting > 0) withStyle(SpanStyle(color = p.muted)) { append("  ·  ждут ${load.waiting}") }
     }, fontSize = fontSize.sp)
 }
 

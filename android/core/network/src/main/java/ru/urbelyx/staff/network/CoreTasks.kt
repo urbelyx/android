@@ -50,6 +50,16 @@ internal class CoreTasks(private val http: CoreHttp) {
         return http.json("POST", "/tasks/${ref.id}/$action", token, body, operationId).also { CoreIds.remember(it) }
     }
 
+    /** Отложить или изменить ожидание. Опасность в пояснении ядро не откладывает: заявка вернётся без `wait`, а людей позовут. */
+    fun wait(token: String, number: Long, reason: WaitReason, until: String, note: String, operationId: String, seenVersion: Int?): JSONObject =
+        act(token, number, "wait", JSONObject().put("reason", reason.code).put("until", until).apply { if (note.isNotBlank()) put("note", note.trim()) }, operationId, seenVersion)
+
+    /** Вернуть в работу раньше назначенного дня. */
+    fun resume(token: String, number: Long, operationId: String, seenVersion: Int?): JSONObject {
+        val ref = ref(token, number)
+        return http.json("DELETE", "/tasks/${ref.id}/wait?expectedVersion=${seenVersion ?: ref.version}", token, idempotencyKey = operationId).also { CoreIds.remember(it) }
+    }
+
     companion object {
         private const val PAGE = 200
         private const val PAGES = 5
@@ -125,6 +135,7 @@ internal class CoreTasks(private val http: CoreHttp) {
             residentReachable = fromChat(task),
             seenContent = seen(task),
             residentPhone = task.coreText("applicantPhone").orEmpty(),
+            wait = TaskWait.fromJson(task.optJSONObject("wait")),
         )
 
         /**
@@ -167,6 +178,7 @@ internal class CoreTasks(private val http: CoreHttp) {
             fieldWork = FieldWork.fromJson(task.optJSONObject("fieldWork")),
             version = task.optInt("version", 0).takeIf { it > 0 },
             doneAt = task.coreText("doneAt").orEmpty(),
+            wait = TaskWait.fromJson(task.optJSONObject("wait")),
         )
     }
 }

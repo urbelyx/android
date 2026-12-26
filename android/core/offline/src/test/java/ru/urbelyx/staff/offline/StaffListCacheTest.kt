@@ -27,6 +27,11 @@ class StaffListCacheTest {
         assertEquals(items, parseQueue(json))
     }
 
+    @Test fun waitingIsSeenWithoutConnection() {
+        val items = listOf(app(3, 7).copy(wait = ru.urbelyx.staff.network.TaskWait("material", "2030-12-30", "насос", "Пётр")))
+        assertEquals(items, parseQueue(org.json.JSONArray(items.map { it.toJson() }).toString()))
+    }
+
     @Test fun stekMarkIsNotStoredInTheListCache() {
         val withMark = app(4, 7).copy(debtMark = StaffDebtMark(debtor = true, powerOff = false, text = "должник"))
         val restored = parseQueue(org.json.JSONArray(listOf(withMark.toJson())).toString()).single()

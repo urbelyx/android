@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.combine
 import org.json.JSONObject
 import ru.urbelyx.staff.network.FieldResult
 import ru.urbelyx.staff.network.NewTaskReport
+import ru.urbelyx.staff.network.TaskWait
 import ru.urbelyx.staff.network.WorkerApplication
 import java.net.URI
 import java.security.MessageDigest
@@ -192,6 +193,7 @@ class WorkerOfflineRepository(
         for (row in dao.cachedApplications(profileKey)) {
             if (row.assignmentState == "ACTIVE") continue
             dao.deleteMetadata(phoneKey(profileKey, row.applicationId))
+            dao.deleteMetadata(waitKey(profileKey, row.applicationId))
             val key = seenKey(profileKey, row.applicationId)
             val seen = dao.metadata(key)
             val stripped = ResidentPrivacy.strip(row, seen)
@@ -206,23 +208,33 @@ class WorkerOfflineRepository(
 
     /**
      * Содержание заявки, показанное работнику: с ним уйдёт отчёт, чтобы ядро заметило, что изменилось без сети.
+     * Ожидание: без связи тоже видно, чего ждём и до какого дня.
      * И телефон жителя: позвонить можно и без интернета. Ядро перестало его отдавать — убираем и с телефона.
      */
     private suspend fun remember(profileKey: String, application: WorkerApplication) {
         val phone = phoneKey(profileKey, application.id)
         if (application.residentPhone.isBlank()) dao.deleteMetadata(phone) else dao.saveMetadata(OfflineMetadataEntity(phone, application.residentPhone))
+        val wait = waitKey(profileKey, application.id)
+        application.wait?.let { dao.saveMetadata(OfflineMetadataEntity(wait, it.toJson().toString())) } ?: dao.deleteMetadata(wait)
         if (application.seenContent.isNotBlank()) dao.saveMetadata(OfflineMetadataEntity(seenKey(profileKey, application.id), application.seenContent))
     }
 
     private fun seenKey(profileKey: String, applicationId: Long) = "$SEEN_CONTENT$profileKey:$applicationId"
+
+    private fun waitKey(profileKey: String, applicationId: Long) = "$TASK_WAIT$profileKey:$applicationId"
 
     private fun phoneKey(profileKey: String, applicationId: Long) = "$RESIDENT_PHONE$profileKey:$applicationId"
 
     suspend fun cachedApplication(profileKey: String, applicationId: Long): WorkerApplication? =
         dao.application(profileKey, applicationId)?.let { withPhone(it) }
 
-    /** Сохранённая заявка вместе с телефоном жителя; у заявки, которой у работника больше нет, телефона нет. */
-    suspend fun withPhone(entry: WorkerApplicationCacheEntity): WorkerApplication = entry.toApplication().copy(
+    /** Сохранённая заявка с пометкой «ждёт»: её видно и в списке. */
+    suspend fun withWait(entry: WorkerApplicationCacheEntity): WorkerApplication = entry.toApplication().copy(
+        wait = if (entry.assignmentState == "ACTIVE") dao.metadata(waitKey(entry.profileKey, entry.applicationId))?.let { runCatching { TaskWait.fromJson(JSONObject(it)) }.getOrNull() } else null,
+    )
+
+    /** Сохранённая заявка вместе с телефоном жителя и ожиданием; у заявки, которой у работника больше нет, их нет. */
+    suspend fun withPhone(entry: WorkerApplicationCacheEntity): WorkerApplication = withWait(entry).copy(
         residentPhone = if (entry.assignmentState == "ACTIVE") dao.metadata(phoneKey(entry.profileKey, entry.applicationId)).orEmpty() else "",
     )
 
@@ -451,6 +463,8 @@ class WorkerOfflineRepository(
         private const val SEEN_VERSION = "seen_version:"
         /** Ключ в offline_metadata: что работник видел в заявке. */
         private const val SEEN_CONTENT = "seen_content:"
+        /** Ключ в offline_metadata: чего ждёт отложенная заявка. */
+        private const val TASK_WAIT = "task_wait:"
         /** Ключ в offline_metadata: телефон жителя, пока заявка у работника. */
         private const val RESIDENT_PHONE = "resident_phone:"
         const val KIND_START = "START"

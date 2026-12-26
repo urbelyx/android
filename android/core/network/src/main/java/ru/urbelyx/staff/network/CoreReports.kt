@@ -18,6 +18,12 @@ internal object CoreReports {
         "cancel" -> "Отменена"
         "classify" -> "Изменён вид работ"
         "escalate" -> "Передана выше"
+        "wait" -> "Отложена: " + waitWords(row.coreText("reason"), row.coreText("waitUntil"))
+        "wait_ended" -> when (row.coreText("reason")) {
+            "expired" -> "Пришёл день возврата"
+            "danger" -> "Больше не ждёт: началась авария"
+            else -> "Больше не ждёт"
+        }
         "note" -> "Промежуточный отчёт"
         "photo_added" -> "Добавлено фото"
         "photo_removed" -> "Убрано фото"
