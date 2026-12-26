@@ -51,6 +51,7 @@ class StaffListCache(private val dao: OfflineDao, private val now: () -> Long = 
 
         internal fun sessionJson(s: StaffMobileSession): String = JSONObject().put("token", fingerprint(s.token)).put("id", s.id).put("login", s.login).put("name", s.displayName)
             .put("capabilities", JSONArray(s.capabilities)).put("departments", JSONArray(s.departmentIds))
+            .put("serviceRights", JSONObject().apply { s.serviceRights.forEach { (right, ids) -> put(right, JSONArray(ids)) } })
             .put("modules", JSONArray(s.modules.map { m -> JSONObject().put("id", m.id).put("version", m.version).put("capabilities", JSONArray(m.capabilities))
                 .put("title", m.title ?: JSONObject.NULL).put("icon", m.icon).put("order", m.order).put("screen", m.screen) })).toString()
 
@@ -66,7 +67,10 @@ class StaffListCache(private val dao: OfflineDao, private val now: () -> Long = 
                 (0 until modules.length()).map { modules.getJSONObject(it) }.map { m ->
                     StaffModule(m.getString("id"), m.getInt("version"), strings(m.getJSONArray("capabilities")), if (m.isNull("title")) null else m.getString("title"),
                         m.getString("icon"), m.getInt("order"), m.getString("screen"))
-                })
+                },
+                row.getJSONObject("serviceRights").let { rights -> rights.keys().asSequence().associateWith { right ->
+                    rights.getJSONArray(right).let { ids -> (0 until ids.length()).map { ids.getLong(it) }.toSet() }
+                } })
         }
 
         internal fun queueScope(departmentId: Long, filter: String) = "queue:$departmentId:$filter"

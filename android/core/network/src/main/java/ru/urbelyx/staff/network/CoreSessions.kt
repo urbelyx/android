@@ -12,6 +12,9 @@ internal object CoreSessions {
 
     fun me(http: CoreHttp, token: String): JSONObject = cache[token] ?: http.json("GET", "/me", token).also { cache[token] = it }
 
+    /** Права заново: пока приложение открыто, могло начаться или закончиться замещение либо смениться должность. */
+    fun fresh(http: CoreHttp, token: String): JSONObject = http.json("GET", "/me", token).also { cache[token] = it }
+
     fun forget(token: String) { cache.remove(token) }
 
     /** Право ядра и его охват (own / service / org). */
@@ -52,6 +55,29 @@ internal object CoreSessions {
             // Ответ жителю (POST /tasks/{id}/resident-reply): право tasks.assign и включённая галочка организации.
             if (grants.containsKey("tasks.assign") && feature(me, "residentReplies")) add("application.resident_reply")
         }
+    }
+
+    /** Какое право ядра стоит за действием над заявкой или сотрудником. Прав несколько — достаточно любого. */
+    private val PERMISSIONS = mapOf(
+        "queue.read" to listOf("tasks.view"), "application.update" to listOf("tasks.assign"), "application.resident_reply" to listOf("tasks.assign"),
+        "application.completion_review" to listOf("tasks.confirm"), "application.exception_close" to listOf("tasks.resolve"),
+        "application.handover" to listOf("tasks.handover"), "workers.manage" to listOf("people.manage"),
+        "application.create" to listOf("tasks.create"), "application.cancel" to listOf("tasks.cancel"),
+        "application.wait" to listOf("tasks.assign", "tasks.confirm"),
+    )
+
+    /**
+     * Службы, где действует право с охватом «служба»: список прислало ядро (`serviceIds`, договор 0.52.0), сами не выводим.
+     * Мастер одной службы бывает работником в другой: там у него только свои заявки. Права «своё» и «вся организация» сюда не входят.
+     */
+    fun serviceRights(me: JSONObject): Map<String, Set<Long>> {
+        val byPermission = me.optJSONArray("grants").objects().filter { it.optString("scope") == "service" }.associate { grant ->
+            val ids = grant.optJSONArray("serviceIds")
+            grant.optString("permission") to (0 until (ids?.length() ?: 0)).map { CoreIds.number(ids!!.getString(it)) }.toSet()
+        }
+        return PERMISSIONS.mapNotNull { (capability, permissions) ->
+            permissions.mapNotNull { byPermission[it] }.takeIf { it.isNotEmpty() }?.let { capability to it.flatten().toSet() }
+        }.toMap()
     }
 
     /** Галочки организации из `GET /me` → `features` (договор 0.25.1). Нет поля — выключено. */

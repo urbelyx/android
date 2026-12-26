@@ -62,7 +62,7 @@ internal fun canWait(status: String, priority: String): Boolean = status in WAIT
 /** Отложить может исполнитель свою заявку, а в своей службе — мастер, начальник и заместитель. Окончательно решает ядро. */
 internal fun canWait(application: ForemanApplication, session: StaffMobileSession?): Boolean =
     session != null && application.assigneeUserId != null && canWait(application.status, application.priority) &&
-        (WAIT_CAPABILITY in session.capabilities || canWorkOn(application, session))
+        (WAIT_CAPABILITY in session.capabilitiesIn(application.departmentId) || canWorkOn(application, session))
 
 /** Итог для человека. [wait] = null — в пояснении назвали опасность: такую заявку ядро не откладывает, а зовёт людей. */
 internal fun waitNotice(wait: TaskWait?): String =

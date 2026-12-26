@@ -60,6 +60,10 @@ class WaitActionsTest {
         assertFalse("диспетчер", canWait(app("new"), session("application.update")))
         assertTrue("свою", canWait(app("new", assignee = 7), session(OWN_WORK_CAPABILITY)))
         assertFalse("чужую", canWait(app("new", assignee = 8), session(OWN_WORK_CAPABILITY)))
+        // Мастер другой службы, в этой (3) он работник: только свою.
+        val helper = session(WAIT_CAPABILITY, OWN_WORK_CAPABILITY).copy(departmentIds = listOf(3, 4), serviceRights = mapOf(WAIT_CAPABILITY to setOf(4L)))
+        assertFalse("чужую у соседей", canWait(app("new", assignee = 8), helper))
+        assertTrue("свою у соседей", canWait(app("new", assignee = 7), helper))
     }
 
     @Test fun nothingIsChosenForThePerson() {

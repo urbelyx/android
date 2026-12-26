@@ -39,6 +39,34 @@ class CoreStaffTest {
         assertTrue(core.paths().contains("GET /tasks?serviceId=$SERVICE&sort=due&limit=100&status=done"))
     }
 
+    /** Б6: мастер ЖЭУ-1, в соседней службе работник. Где действует право, называет ядро. */
+    @Test
+    fun rightsActOnlyInServicesNamedByCore() {
+        val other = "55555555-5555-4555-8555-555555555555"
+        fun me(where: String) = """{"userId":"${CoreStub.ME}","orgId":"o","name":"Иван","roles":["master"],"grants":[
+            {"permission":"tasks.view","scope":"service","serviceIds":[$where]},{"permission":"tasks.assign","scope":"service","serviceIds":[$where]},
+            {"permission":"tasks.confirm","scope":"service","serviceIds":[]},{"permission":"tasks.complete","scope":"service","serviceIds":[$where]},
+            {"permission":"tasks.create","scope":"service","serviceIds":[$where]},{"permission":"tasks.cancel","scope":"service","serviceIds":[$where]}],
+            "memberships":[{"serviceId":"$SERVICE","serviceName":"ЖЭУ-1"},{"serviceId":"$other","serviceName":"Аварийная"}]}"""
+        val routes = mutableMapOf("GET /me" to (200 to me("\"$SERVICE\"")))
+        val core = CoreStub(routes)
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        val session = api.me("two-services")
+        val (own, foreign) = CoreIds.number(SERVICE) to CoreIds.number(other)
+        assertTrue("application.update" in session.capabilitiesIn(own))
+        assertTrue("application.update" !in session.capabilitiesIn(foreign))
+        listOf("application.wait", "application.cancel", "application.create").forEach {
+            assertTrue(it, it in session.capabilitiesIn(own))
+            assertTrue("$it у соседей", it !in session.capabilitiesIn(foreign))
+        }
+        assertTrue("своя работа есть в обеих", "application.work" in session.capabilitiesIn(foreign))
+        assertTrue("пустой список: нигде", "application.completion_review" !in session.capabilitiesIn(own))
+        assertTrue(!session.canEverywhere("application.update", listOf(own, foreign)))
+        // Замещение началось, пока приложение открыто: права перечитываются, а не берутся из памяти.
+        routes["GET /me"] = 200 to me("\"$SERVICE\",\"$other\"")
+        assertTrue("application.update" in api.me("two-services").capabilitiesIn(foreign))
+    }
+
     @Test
     fun masterStartsAndCompletesOwnTaskThroughCoreRoutes() {
         val master = CoreStub.me("tasks.view" to "service", "tasks.assign" to "service", "tasks.complete" to "service")

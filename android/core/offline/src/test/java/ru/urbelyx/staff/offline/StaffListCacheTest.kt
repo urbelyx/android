@@ -40,7 +40,8 @@ class StaffListCacheTest {
 
     @Test fun signedInPersonOpensOfflineOnlyWithTheSameSignIn() {
         val session = StaffMobileSession("secret-token", 7, "login", "Диспетчер", setOf("queue.read", "queue.all_services"), listOf(1, 2),
-            listOf(StaffModule("workers", 1, setOf("workers.read")), StaffModule("archive", 1, emptySet(), title = "Архив", icon = "archive", order = 60, screen = "view")))
+            listOf(StaffModule("workers", 1, setOf("workers.read")), StaffModule("archive", 1, emptySet(), title = "Архив", icon = "archive", order = 60, screen = "view")),
+            serviceRights = mapOf("application.update" to setOf(1L), "application.handover" to emptySet()))
         val json = StaffListCache.sessionJson(session)
         assertEquals(session, StaffListCache.parseSession(json, "secret-token"))
         assertNull("другой вход", StaffListCache.parseSession(json, "other"))

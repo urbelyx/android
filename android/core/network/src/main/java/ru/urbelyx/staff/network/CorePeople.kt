@@ -11,11 +11,13 @@ import java.util.concurrent.ConcurrentHashMap
 internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTasks) {
 
     /** Службы, которые видит сотрудник: при охвате «вся организация» — все, иначе свои. */
-    fun services(token: String, me: JSONObject): List<JSONObject> = servicesCache[token] ?: run {
+    fun services(token: String, me: JSONObject): List<JSONObject> {
         val wide = CoreSessions.grants(me).values.flatten().contains("org")
+        // Запоминаем только большой список организации: свои службы приходят вместе с правами и могли измениться.
+        servicesCache[token]?.takeIf { wide }?.let { return it }
         val list = if (wide) http.json("GET", "/services", token).optJSONArray("items").objects()
         else me.optJSONArray("memberships").objects().map { JSONObject().put("id", it.getString("serviceId")).put("title", it.optString("serviceName")) }
-        list.distinctBy { it.getString("id") }.onEach { CoreIds.number(it.getString("id")) }.also { servicesCache[token] = it }
+        return list.distinctBy { it.getString("id") }.onEach { CoreIds.number(it.getString("id")) }.also { if (wide) servicesCache[token] = it }
     }
 
     fun serviceUuid(token: String, number: Long): String = CoreIds.uuid(number)

@@ -48,7 +48,10 @@ internal class CoreNewTask(private val http: CoreHttp) {
             // Оповещение жителям — не работа: заявка по нему не заводится.
             .filterNot { it.optBoolean("notification") }
             .map { WorkTypeChoice(it.getString("id"), it.optString("title"), it.coreText("serviceId"), it.optBoolean("overHouse")) }
+        // Не все свои службы, а те, где право действует: мастер помогает соседям работником, заявок там не заводит.
+        val allowed = CoreSessions.serviceRights(me)["application.create"]
         val own = me.optJSONArray("memberships").objects().map { HandoverService(it.getString("serviceId"), it.optString("serviceName")) }.distinctBy { it.id }
+            .filter { allowed == null || CoreIds.number(it.id) in allowed }
         return NewTaskOptions(types, own, everywhere = "org" in CoreSessions.grants(me)["tasks.create"].orEmpty())
     }
 

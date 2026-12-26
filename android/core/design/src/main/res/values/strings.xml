@@ -191,7 +191,7 @@
     <string name="staff_error_offline_load">Не удалось загрузить данные. Проверьте подключение и повторите попытку.</string>
     <string name="staff_error_action_unknown">Не удалось подтвердить результат. Обновите заявку перед повторной отправкой.</string>
     <string name="staff_error_session">Доступ завершён. Войдите снова.</string>
-    <string name="staff_error_forbidden">У вас нет прав для этого действия.</string>
+    <string name="staff_error_forbidden">У вас нет права на это действие. Если вы кого-то замещали, срок мог закончиться.</string>
     <string name="staff_error_not_found">Заявка сейчас недоступна. Обновите список.</string>
     <string name="staff_error_conflict">Заявка изменилась. Обновите её и проверьте доступные действия.</string>
     <string name="staff_error_server">Не удалось связаться с сервером. Попробуйте позже.</string>

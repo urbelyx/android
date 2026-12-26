@@ -34,6 +34,17 @@ class CoreNewTaskTest {
         assertFalse(options.everywhere)
     }
 
+    /** Мастер ЖЭУ-1, у соседей работник: завести заявку соседям приложение не предлагает. */
+    @Test
+    fun ownAreOnlyServicesWhereTheRightActs() {
+        val me = JSONObject(CoreStub.me("tasks.create" to "service"))
+        me.getJSONArray("memberships").put(JSONObject().put("serviceId", other).put("serviceName", "Соседи"))
+        val stub = core("GET /me" to (200 to me.toString()), "GET /work-types" to (200 to """{"items":[]}"""))
+        val options = StaffMobileApi(ROOT) { stub.open(it) }.newTaskOptions("n-two")
+        assertEquals(listOf(HandoverService(SERVICE, "ЖЭУ-1")), options.own)
+        assertEquals(NewTaskTarget(serviceId = SERVICE), newTaskTarget(options, null, leak))
+    }
+
     @Test
     fun housesAreSearchedByWords() {
         val stub = core("GET /houses?q=%D0%A3%D1%87%D0%B5%D0%B1%D0%BD%D0%B0%D1%8F+1&limit=6" to (200 to """{"items":[{"id":"$house","addressText":"ул. Учебная, 1","serviceId":"$SERVICE","active":true},

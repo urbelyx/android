@@ -170,8 +170,9 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
         val items = WorkItems.signals(signalsApi(baseUrl, version).mine(token), me.login).toMutableList()
         if (canAssign || canReview) {
             for (department in api.departments(token).take(MAX_DEPARTMENTS)) {
-                if (canAssign) items += WorkItems.unassigned(api.queue(token, department.id, "new"))
-                if (canReview) items += WorkItems.reports(api.queue(token, department.id, "awaiting_review"))
+                val here = me.capabilitiesIn(department.id)
+                if (canAssign && "application.update" in here) items += WorkItems.unassigned(api.queue(token, department.id, "new"))
+                if (canReview && "application.completion_review" in here) items += WorkItems.reports(api.queue(token, department.id, "awaiting_review"))
             }
         }
         if (me.hasModule("ai")) items += WorkItems.aiSuggestions(api.aiSuggestions(token))
