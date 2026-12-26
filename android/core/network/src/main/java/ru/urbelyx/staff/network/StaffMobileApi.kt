@@ -75,11 +75,34 @@ data class ForemanApplication(
     val assigneeUserId: Long?, val assigneeName: String, val completionReportState: String,
     /** Метка реестра СТЭК в карточке («должник», «свет отключён»): без сумм и ФИО. Есть только в карточке, не в очереди. */
     val debtMark: StaffDebtMark? = null,
-    /** `manual_exception` — закрыта без отчёта. */
+    /** `manual_exception` — закрыта без выезда. */
     val closureType: String? = null,
     /** У заявки есть чат жителя, куда можно ответить (сам адрес чата сервер не отдаёт). */
     val residentReachable: Boolean = false,
+    /** Открытая передача в другую службу; null — её нет. До согласия заявка остаётся у прежней службы. */
+    val handover: ApplicationHandover? = null,
+    /** Ядро само подбирает исполнителя: `queued`, `offering` (предложена), `waiting_shift` (ждёт смены). Пусто — назначает человек. */
+    val dispatch: String = "",
+    /** Телефон жителя, если ядро его отдало. В сохранённую на телефоне очередь не пишется. */
+    val residentPhone: String = "",
+    /** Задача электромонтёру: без показаний и пломбы ядро не примет «Выполнено». */
+    val fieldWork: FieldWork? = null,
+    /** Версия, которую показывает эта карточка: решение по отчёту уходит с ней. null — неизвестна. */
+    val version: Int? = null,
+    /** Когда работник отметил «выполнено»: от этого времени заявка ждёт приёмки. Пусто — не сдана. */
+    val doneAt: String = "",
+    /** Чем закончилась авария; пусто — её не было или она идёт. Есть только в карточке, не в очереди. */
+    val dangerEnds: List<DangerEnd> = emptyList(),
 )
+/** Вместо номера службы: заявки всех служб, которые человеку видны. Настоящий номер службы всегда больше нуля. */
+const val ALL_SERVICES = 0L
+/** Очередь на экран. [cutFrom] — сколько заявок всего, если показаны не все; null — показаны все. */
+data class StaffQueue(val items: List<ForemanApplication>, val cutFrom: Int? = null)
+/** Чем закончилось обращение, по которому никто не выезжал. Те же два ответа, что в панели. */
+enum class ResolveKind(val code: String, val label: String) {
+    CONSULTATION("consultation", "Консультация, работа не нужна"),
+    SOLVED_BY_PHONE("solved_by_phone", "Решено по телефону"),
+}
 data class StaffDebtMark(val debtor: Boolean, val powerOff: Boolean, val text: String)
 data class StaffHistoryEvent(val eventType: String, val label: String, val createdAt: String, val staffName: String?, val note: String? = null)
 data class StaffReportAttachment(val id: Long, val createdAt: String, val width: Int, val height: Int, val bytes: Long, val hasThumbnail: Boolean)
@@ -100,11 +123,13 @@ class StaffMobileApi(
     private val openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
 ) {
     private val http = CoreHttp(baseUrl, appVersionName, onAppUpdate, openConnection)
+    private val dangers = CoreDangers(http)
     private val tasks = CoreTasks(http)
     private val people = CorePeople(http, tasks)
     private val debts = CoreDebts(http)
     private val archive = CoreArchive(http, tasks)
     private val talk = CoreResidentTalk(http, tasks)
+    private val handovers = CoreHandovers(http, tasks)
 
     fun login(login: String, password: String, totp: String, deviceLabel: String = "Urbelyx Staff Android"): StaffMobileSession {
         val api = StaffAppLoginApi(baseUrl, appVersionName, onAppUpdate, openConnection)
@@ -197,9 +222,16 @@ class StaffMobileApi(
     fun departments(token: String): List<StaffDepartment> =
         people.services(token, CoreSessions.me(http, token)).map { StaffDepartment(CoreIds.number(it.getString("id")), it.optString("title")) }
 
-    /** Очередь службы: active — все открытые, new — без исполнителя, urgent — поднятые выше, awaiting_review — ждут проверки. */
+    /** Очередь для экрана: вся, а не первая сотня. Иначе одиночная авария с дальним сроком (ядро поднимает только групповые) терялась. */
+    fun wholeQueue(token: String, departmentId: Long, filter: String = "active"): StaffQueue =
+        tasks.listAll(token, queueQuery(serviceParam(token, departmentId), filter, null)).let { (items, cutFrom) -> StaffQueue(items.map(CoreTasks::toForeman), cutFrom) }
+
+    /** [ALL_SERVICES] — без отбора: ядро само отдаёт только то, что человеку положено видеть. */
+    private fun serviceParam(token: String, departmentId: Long): String? = if (departmentId == ALL_SERVICES) null else people.serviceUuid(token, departmentId)
+
+    /** Начало очереди службы: active — все открытые, new — без исполнителя, urgent — поднятые выше, awaiting_review — ждут проверки. */
     fun queue(token: String, departmentId: Long, filter: String = "active"): List<ForemanApplication> =
-        tasks.list(token, queueQuery(people.serviceUuid(token, departmentId), filter, 100)).map(CoreTasks::toForeman)
+        tasks.list(token, queueQuery(serviceParam(token, departmentId), filter, 100)).map(CoreTasks::toForeman)
 
     /**
      * Числа всех вкладок очереди сразу, теми же отборами, что и сами списки (по `total` ядра):
@@ -210,14 +242,14 @@ class StaffMobileApi(
 
     /** Число одной вкладки очереди (`total` ядра); null — ядро числа не дало. Вкладки можно спрашивать параллельно. */
     fun queueCount(token: String, departmentId: Long, filter: String): Int? =
-        http.json("GET", "/tasks" + queueQuery(people.serviceUuid(token, departmentId), filter, 1), token).optInt("total", -1).takeIf { it >= 0 }
+        http.json("GET", "/tasks" + queueQuery(serviceParam(token, departmentId), filter, 1), token).optInt("total", -1).takeIf { it >= 0 }
 
     /**
      * Все 4 числа одним запросом GET /tasks/counts (договор 0.27.0: поля new и escalated).
      * null — ядро старее и этих полей не отдаёт; тогда спрашивать по вкладке ([queueCount]).
      */
     fun queueCountsAtOnce(token: String, departmentId: Long): Map<String, Int>? {
-        val c = http.json("GET", "/tasks/counts?serviceId=${CoreHttp.q(people.serviceUuid(token, departmentId))}", token)
+        val c = http.json("GET", "/tasks/counts" + CoreHttp.query("serviceId" to serviceParam(token, departmentId)), token)
         if (!c.has("new") || !c.has("escalated")) return null
         val done = c.optInt("awaitingConfirm")
         return mapOf("active" to c.optInt("open") + done, "new" to c.optInt("new"), "urgent" to c.optInt("escalated"), "awaiting_review" to done)
@@ -248,9 +280,9 @@ class StaffMobileApi(
     /** Вкладки очереди мастера. */
     val queueFilters: List<String> get() = QUEUE_FILTERS
 
-    private fun queueQuery(service: String, filter: String, limit: Int): String {
+    private fun queueQuery(service: String?, filter: String, limit: Int?): String {
         val open = "&status=new&status=assigned&status=in_progress&status=done"
-        return "?serviceId=${CoreHttp.q(service)}&sort=due&limit=$limit" + when (filter) {
+        return CoreHttp.query("serviceId" to service, "sort" to "due", "limit" to limit) + when (filter) {
             "new" -> "&status=new"
             "urgent" -> "$open&escalated=true"
             "awaiting_review" -> "&status=done"
@@ -258,7 +290,8 @@ class StaffMobileApi(
         }
     }
 
-    fun application(token: String, id: Long): ForemanApplication = CoreTasks.toForeman(tasks.get(token, id))
+    fun application(token: String, id: Long): ForemanApplication =
+        tasks.get(token, id).let { CoreTasks.toForeman(it).copy(dangerEnds = dangers.ended(token, it)) }
 
     fun history(token: String, applicationId: Long): List<StaffHistoryEvent> =
         http.json("GET", "/tasks/${tasks.ref(token, applicationId).id}/history", token).optJSONArray("items").objects().map { row ->
@@ -280,10 +313,12 @@ class StaffMobileApi(
     }
 
     /** Проверка отчёта: accept — подтвердить выполнение, иначе вернуть на доработку с причиной. */
-    fun reviewCompletion(token: String, applicationId: Long, reportId: Long, decision: String, note: String, operationId: String): ForemanApplication {
+    fun reviewCompletion(token: String, applicationId: Long, reportId: Long, decision: String, note: String, operationId: String, seenVersion: Int? = null): ForemanApplication {
+        // Работник должен знать, что исправить: придуманную за проверяющего причину не отправляем.
+        if (decision != "accept" && note.isBlank()) throw WorkerApiException(400, "Укажите, что нужно исправить.", "reason_required")
         ensureReportStillPending(token, applicationId, reportId)
-        val task = if (decision == "accept") tasks.act(token, applicationId, "confirm", JSONObject(), operationId)
-            else tasks.act(token, applicationId, "return", JSONObject().put("reason", note.ifBlank { "Нужно доделать" }), operationId)
+        val task = if (decision == "accept") tasks.act(token, applicationId, "confirm", JSONObject(), operationId, seenVersion)
+            else tasks.act(token, applicationId, "return", JSONObject().put("reason", note.trim()), operationId, seenVersion)
         return CoreTasks.toForeman(task)
     }
 
@@ -311,10 +346,20 @@ class StaffMobileApi(
     /** Версия заявки, которую сейчас видит человек (из последнего ответа ядра); null — заявку ещё не загружали. */
     fun seenVersion(applicationId: Long): Int? = CoreIds.task(applicationId)?.version
 
-    /** «Закрыть без отчёта»: в ядре — закрыть без выезда (консультация) с причиной; повтор с тем же ключом не закрывает дважды. */
-    fun closeWithoutReport(token: String, applicationId: Long, reason: String, operationId: String): ForemanApplication = CoreTasks.toForeman(
-        tasks.act(token, applicationId, "resolve", JSONObject().put("kind", "consultation").put("note", reason), operationId),
+    /** «Без выезда»: работа не нужна. [note] — что ответили жителю. Повтор с тем же ключом не закрывает дважды. */
+    fun closeWithoutVisit(token: String, applicationId: Long, kind: ResolveKind, note: String, operationId: String): ForemanApplication = CoreTasks.toForeman(
+        tasks.act(token, applicationId, "resolve", JSONObject().put("kind", kind.code).put("note", note), operationId),
     )
+
+    /** «Начать работу» по заявке, назначенной на самого сотрудника. */
+    fun startOwn(token: String, applicationId: Long, operationId: String): ForemanApplication =
+        CoreTasks.toForeman(tasks.act(token, applicationId, "start", JSONObject(), operationId))
+
+    /** «Выполнить» свою заявку: дальше её проверяет другой ответственный. */
+    fun completeOwn(token: String, applicationId: Long, result: String, fieldResult: FieldResult?, operationId: String): ForemanApplication {
+        val body = JSONObject().put("note", result).apply { fieldResult?.let { put("fieldResult", it.toJson()) } }
+        return CoreTasks.toForeman(tasks.act(token, applicationId, "complete", body, operationId))
+    }
 
     /** «Ответить жителю»: текст уходит в чат жителя. Повтор с тем же ключом не создаёт второе сообщение. */
     fun replyToResident(token: String, applicationId: Long, text: String, operationId: String): Boolean {
@@ -329,6 +374,26 @@ class StaffMobileApi(
 
     /** «Прочитано»: отвечать нечего, заявка больше не ждёт ответа жителю. */
     fun markResidentRead(token: String, applicationId: Long) = talk.markRead(token, applicationId)
+
+    /** Открытые передачи между службами: диспетчеру все, начальнику и заместителю — от своей службы и к ней. */
+    fun openHandovers(token: String): List<StaffHandover> = handovers.open(token)
+
+    fun handoverOf(token: String, applicationId: Long): StaffHandover? = handovers.ofTask(token, applicationId)
+
+    fun handoverServices(token: String): List<HandoverService> = handovers.services(token)
+
+    fun requestHandover(token: String, applicationId: Long, serviceId: String, reason: String, operationId: String): StaffHandover =
+        handovers.request(token, applicationId, serviceId, reason, operationId)
+
+    fun acceptHandover(token: String, id: String, operationId: String): StaffHandover = handovers.accept(token, id, operationId)
+
+    fun declineHandover(token: String, id: String, reason: String, operationId: String): StaffHandover = handovers.decline(token, id, reason, operationId)
+
+    fun withdrawHandover(token: String, id: String, operationId: String): StaffHandover = handovers.withdraw(token, id, operationId)
+
+    /** Решение диспетчера: какая служба делает заявку. Согласия службы оно не ждёт. */
+    fun settleHandover(token: String, id: String, serviceId: String, reason: String, operationId: String): StaffHandover =
+        handovers.settle(token, id, serviceId, reason, operationId)
 
     /** Разделы старого приложения «по описанию с сервера»; новое ядро даёт данные, вид собираем здесь (CoreDebts). */
     fun sectionView(token: String, sectionId: String, query: String = "", filter: String = "", offset: Int = 0): SectionPage = when (sectionId) {

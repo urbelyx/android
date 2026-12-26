@@ -86,7 +86,7 @@ fun WorkerHomeMock(offline: Boolean = false) = StaffScreen(
     QuickFilters(listOf("Все" to 5, "Просроченные" to 1, "Вернули" to 1, "Выполненные" to null), 0)
     Spacer(Modifier.height(12.dp))
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        RequestCard(Req("№ 1042", "Течь из стояка в ванной", "ул. Ленина, 12 · кв. 41 · под. 2, эт. 5", "Срок истёк сегодня в 13:30", "В работе", Tone.ACTIVE, overdue = true, urgent = true, unsent = offline))
+        RequestCard(Req("№ 1042", "Течь из стояка в ванной", "ул. Ленина, 12 · кв. 41 · под. 2, эт. 5", "Срок истёк сегодня в 13:30", "В работе", Tone.ACTIVE, overdue = true, urgent = "Срочно", unsent = offline))
         RequestCard(Req("№ 1039", "Не работает освещение в подъезде", "ул. Ленина, 12 · подъезд 3", "Срок: завтра до 12:00", "Новая", Tone.NEW))
         RequestCard(Req("№ 1031", "Засор канализации", "пр. Мира, 8 · кв. 7", "Вернули: нет фото после работ", "Вернули", Tone.RETURNED))
     }
@@ -148,7 +148,7 @@ fun SupervisorQueueMock(dark: Boolean = false) = StaffScreen(
     QuickFilters(listOf("Без исполнителя" to 3, "Просроченные" to 2, "Все активные" to 12), 0)
     Spacer(Modifier.height(12.dp))
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        RequestCard(Req("№ 1051", "Нет отопления в квартире", "ул. Ленина, 14 · кв. 3", "Срок: сегодня до 18:00", "Новая", Tone.NEW, assignee = "Не назначен", urgent = true)) {
+        RequestCard(Req("№ 1051", "Нет отопления в квартире", "ул. Ленина, 14 · кв. 3", "Срок: сегодня до 18:00", "Новая", Tone.NEW, assignee = "Не назначен", urgent = "Срочно")) {
             Button(onClick = {}, Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent)) { Text("Назначить исполнителя", fontWeight = FontWeight.SemiBold) }
         }
         RequestCard(Req("№ 1048", "Сломан доводчик двери", "пр. Мира, 8 · подъезд 1", "Срок: завтра", "Новая", Tone.NEW, assignee = "Не назначен")) {

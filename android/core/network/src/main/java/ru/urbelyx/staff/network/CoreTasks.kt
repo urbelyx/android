@@ -14,6 +14,22 @@ internal class CoreTasks(private val http: CoreHttp) {
     fun list(token: String, query: String): List<JSONObject> =
         http.json("GET", "/tasks$query", token).optJSONArray("items").objects().onEach { CoreIds.remember(it) }
 
+    /** Весь список страницами: ядро отдаёт не больше [PAGE] за раз. Больше [PAGES] страниц на телефон не тянем, тогда известно, сколько всего. */
+    fun listAll(token: String, query: String): Pair<List<JSONObject>, Int?> {
+        val items = mutableListOf<JSONObject>()
+        var cursor: String? = null
+        var total = 0
+        repeat(PAGES) {
+            val page = http.json("GET", "/tasks$query&limit=$PAGE" + cursor?.let { "&cursor=${CoreHttp.q(it)}" }.orEmpty(), token)
+            items += page.optJSONArray("items").objects().onEach { CoreIds.remember(it) }
+            total = page.optInt("total")
+            cursor = page.coreText("nextCursor")
+            // Пока листали, заявке могли сменить срок: на двух страницах сразу она должна остаться одна.
+            if (cursor == null) return items.distinctBy { it.optLong("number") } to null
+        }
+        return items.distinctBy { it.optLong("number") } to total
+    }
+
     fun get(token: String, number: Long): JSONObject {
         val ref = ref(token, number)
         return http.json("GET", "/tasks/${ref.id}", token).also { CoreIds.remember(it) }
@@ -35,6 +51,9 @@ internal class CoreTasks(private val http: CoreHttp) {
     }
 
     companion object {
+        private const val PAGE = 200
+        private const val PAGES = 5
+
         fun oldStatus(task: JSONObject): String = when (task.optString("status")) {
             "new" -> "new"
             "assigned" -> if (task.coreText("returnReason") != null) "needs_clarification" else "new"
@@ -52,24 +71,37 @@ internal class CoreTasks(private val http: CoreHttp) {
             else -> ""
         }
 
-        /** Срочность для экранов: «возможная авария» и поднятые выше — срочные. */
+        private val OPEN = setOf("new", "assigned", "in_progress", "done")
+
+        /**
+         * Авария идёт сейчас — решает ядро, тот же признак, что в панели (`isEmergency`). Судить по `emergencyGroup` и `hazard`
+         * нельзя: они остаются и после «Авария устранена». «Тихая» заявка из прошлого аварией не считается.
+         */
+        private fun isEmergency(task: JSONObject): Boolean = task.optString("status") in OPEN && !task.optBoolean("quiet") &&
+            task.optBoolean("emergency")
+
+        /** Срочность для экранов: сначала авария, потом поднятые выше. */
         fun priority(task: JSONObject): String = when {
-            task.coreText("emergencyGroup") != null -> "emergency"
-            task.optInt("escalationLevel") > 0 -> "urgent"
-            else -> "normal"
+            isEmergency(task) -> if (task.optBoolean("emergencyConfirmed")) StaffPriority.EMERGENCY_CONFIRMED else StaffPriority.EMERGENCY
+            task.optInt("escalationLevel") > 0 -> StaffPriority.URGENT
+            else -> StaffPriority.NORMAL
         }
 
         fun topic(task: JSONObject): String = task.coreText("workTypeTitle") ?: task.optString("title").ifBlank { "Заявка" }
 
         fun address(task: JSONObject): String {
             val address = task.optJSONObject("address") ?: return ""
-            return listOfNotNull(address.coreText("text"), address.coreText("entrance")?.let { "подъезд $it" }, address.coreText("premise")?.let { "кв. $it" })
+            return listOfNotNull(address.coreText("text"), address.coreText("entrance")?.let { "подъезд $it" }, address.coreText("premise")?.let(::coreFlat))
                 .joinToString(", ")
         }
 
         /** Заголовок ядра («вид работ: уточнение») и текст обращения — одним описанием, как в старой карточке. */
         fun description(task: JSONObject): String =
             listOfNotNull(task.coreText("title"), task.coreText("description")).distinct().joinToString("\n")
+
+        /** Подбор идёт сам: людей зовут, только когда он не справился. */
+        private fun runningDispatch(task: JSONObject): String =
+            task.optJSONObject("dispatch")?.optString("state")?.takeIf { it in setOf("queued", "offering", "waiting_shift") }.orEmpty()
 
         private fun fromChat(task: JSONObject) = task.optJSONObject("source")?.optString("kind") == "messenger"
 
@@ -91,7 +123,25 @@ internal class CoreTasks(private val http: CoreHttp) {
             fieldWork = FieldWork.fromJson(task.optJSONObject("fieldWork")),
             completionReviewNote = task.coreText("returnReason").orEmpty(),
             residentReachable = fromChat(task),
+            seenContent = seen(task),
+            residentPhone = task.coreText("applicantPhone").orEmpty(),
         )
+
+        /**
+         * Что человек видит в заявке: уходит с отчётом, чтобы ядро само заметило изменения (TaskSeen договора).
+         * `taskId` — для отправки: бывшему исполнителю ядро заявку по номеру уже не покажет.
+         */
+        fun seen(task: JSONObject): String {
+            val address = task.optJSONObject("address")
+            val content = JSONObject()
+                .put("title", task.optString("title"))
+                .put("workTypeId", task.coreText("workTypeId") ?: JSONObject.NULL)
+                .put("workTypeTitle", task.coreText("workTypeTitle") ?: JSONObject.NULL)
+                .put("address", JSONObject().put("text", address?.coreText("text").orEmpty())
+                    .put("premise", address?.coreText("premise") ?: JSONObject.NULL).put("entrance", address?.coreText("entrance") ?: JSONObject.NULL))
+                .put("description", task.coreText("description") ?: JSONObject.NULL)
+            return JSONObject().put("taskId", task.getString("id")).put("seen", content).toString()
+        }
 
         fun toForeman(task: JSONObject): ForemanApplication = ForemanApplication(
             id = task.optLong("number"),
@@ -111,9 +161,18 @@ internal class CoreTasks(private val http: CoreHttp) {
             completionReportState = reportState(task),
             closureType = if (task.coreText("resolution") != null) "manual_exception" else null,
             residentReachable = fromChat(task),
+            handover = CoreHandovers.ofApplication(task),
+            dispatch = runningDispatch(task),
+            residentPhone = task.coreText("applicantPhone").orEmpty(),
+            fieldWork = FieldWork.fromJson(task.optJSONObject("fieldWork")),
+            version = task.optInt("version", 0).takeIf { it > 0 },
+            doneAt = task.coreText("doneAt").orEmpty(),
         )
     }
 }
+
+/** Квартира для показа: своё «кв.» — только к номеру («7»), а «кв. 7» и «офис 2» остаются как записаны. Так же в панели и ядре. */
+internal fun coreFlat(premise: String): String = premise.trim().let { if (it.firstOrNull()?.isDigit() == true) "кв. $it" else it }
 
 internal fun JSONObject.coreText(name: String): String? =
     if (!has(name) || isNull(name)) null else optString(name).takeIf { it.isNotBlank() && it != "null" }

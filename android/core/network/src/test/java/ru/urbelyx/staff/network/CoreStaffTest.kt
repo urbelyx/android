@@ -40,6 +40,30 @@ class CoreStaffTest {
     }
 
     @Test
+    fun masterStartsAndCompletesOwnTaskThroughCoreRoutes() {
+        val master = CoreStub.me("tasks.view" to "service", "tasks.assign" to "service", "tasks.complete" to "service")
+        assertTrue("application.work" in CoreSessions.capabilities(JSONObject(master)))
+        assertTrue("application.work" !in CoreSessions.capabilities(JSONObject(chief)))
+        val mine = ""","assigneeId":"${CoreStub.ME}","assigneeName":"Иван","applicantPhone":"+70000000001""""
+        val core = CoreStub(mapOf(
+            "GET /me" to (200 to master),
+            "GET /tasks" to (200 to """{"items":[${CoreStub.task("assigned", mine)}]}"""),
+            "POST /tasks/$TASK/start" to (200 to CoreStub.task("in_progress", mine)),
+            "POST /tasks/$TASK/complete" to (200 to CoreStub.task("done", mine)),
+        ))
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        val started = api.startOwn("m-1", 41, "s1")
+        assertEquals("in_progress", started.status)
+        assertEquals(api.me("m-1").id, started.assigneeUserId)
+        assertEquals("+70000000001", started.residentPhone)
+        assertEquals("awaiting_review", api.completeOwn("m-1", 41, "Заменил кран", null, "d1").status)
+        val done = core.calls.single { it.url.path.endsWith("/complete") }
+        assertEquals("Заменил кран", JSONObject(done.text()).getString("note"))
+        assertEquals("d1", done.getRequestProperty("Idempotency-Key"))
+        assertEquals(3, JSONObject(done.text()).getInt("expectedVersion"))
+    }
+
+    @Test
     fun workerIsNotStaff() {
         val core = CoreStub(mapOf(
             "POST /auth/login" to (200 to """{"token":"c-2","expiresAt":"x","mustChangePassword":false,"mustSetUpSecondFactor":false}"""),
@@ -62,6 +86,9 @@ class CoreStaffTest {
         val returned = core.calls.single { it.url.path.endsWith("/return") }
         assertEquals("Нет фото", JSONObject(returned.text()).getString("reason"))
         assertEquals("k2", returned.getRequestProperty("Idempotency-Key"))
+        val empty = runCatching { api.reviewCompletion("c-3", 41, report, "return", "  ", "k3") }.exceptionOrNull() as WorkerApiException
+        assertEquals("reason_required", empty.code)
+        assertEquals(1, core.calls.count { it.url.path.endsWith("/return") })
     }
 
     @Test
@@ -142,6 +169,38 @@ class CoreStaffTest {
         val session = StaffAppLoginApi(ROOT) { core.open(it) }.login("chief", "pass").staffSession!!
         val counts = StaffMobileApi(ROOT) { core.open(it) }.queueCountsAtOnce(session.token, CoreIds.number(SERVICE))
         assertEquals(mapOf("active" to 6, "new" to 1, "urgent" to 3, "awaiting_review" to 2), counts)
+    }
+
+    @Test
+    fun allServicesComeWholeAndWithoutServiceFilter() {
+        val open = "&status=new&status=assigned&status=in_progress&status=done"
+        val second = CoreStub.task("new", ""","hazard":"gas","emergency":true""").replace("\"number\":41", "\"number\":42")
+        val core = CoreStub(mapOf(
+            "GET /tasks?sort=due$open&limit=200" to (200 to """{"items":[${CoreStub.task("new")}],"total":2,"nextCursor":"next"}"""),
+            "GET /tasks?sort=due$open&limit=200&cursor=next" to (200 to """{"items":[${CoreStub.task("new")},$second],"total":2,"nextCursor":null}"""),
+            "GET /tasks/counts" to (200 to """{"open":2,"awaitingConfirm":0,"new":2,"escalated":0}"""),
+        ))
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        val queue = api.wholeQueue("all-1", ALL_SERVICES)
+        assertEquals("авария со второй страницы на месте, повтор один", listOf(41L, 42L), queue.items.map { it.id })
+        assertEquals(StaffPriority.EMERGENCY, queue.items.last().priority)
+        assertEquals(null, queue.cutFrom)
+        assertEquals(2, api.queueCountsAtOnce("all-1", ALL_SERVICES)!!["active"])
+        assertTrue(core.paths().none { "serviceId" in it })
+    }
+
+    @Test
+    fun hugeQueueSaysHowManyAreNotShown() {
+        val core = CoreStub(mapOf("GET /tasks" to (200 to """{"items":[${CoreStub.task("new")}],"total":1500,"nextCursor":"more"}""")))
+        val queue = StaffMobileApi(ROOT) { core.open(it) }.wholeQueue("all-2", ALL_SERVICES)
+        assertEquals(1500, queue.cutFrom)
+        assertEquals(5, core.calls.size)
+    }
+
+    @Test
+    fun allServicesOnlyWithOrganizationWideView() {
+        assertTrue("queue.all_services" in CoreSessions.capabilities(JSONObject(CoreStub.me("tasks.view" to "org"))))
+        assertTrue("queue.all_services" !in CoreSessions.capabilities(JSONObject(CoreStub.me("tasks.view" to "service"))))
     }
 
     @Test
@@ -257,6 +316,9 @@ class CoreStaffTest {
         assertEquals("stale_report", stale.code)
         assertTrue(core.calls.none { it.url.path.endsWith("/confirm") })
         assertEquals("closed", api.reviewCompletion("c-6", 41, CoreIds.number(newer), "accept", "", "k-new").status)
+        // Пока решение ждало сети, жителю стало опасно: уходит версия, которую человек видел, а не прочитанная перед отправкой.
+        api.reviewCompletion("c-6", 41, CoreIds.number(newer), "accept", "", "k-seen", seenVersion = 2)
+        assertEquals(2, JSONObject(core.calls.last().text()).getInt("expectedVersion"))
     }
 
     @Test
@@ -288,6 +350,16 @@ class CoreStaffTest {
         CoreIds.clear() // как после перезапуска: сопоставления номеров в памяти нет
         assertEquals("accepted", api.decideAiSuggestion("c-8", number, accept = true))
         assertTrue(core.paths().contains("GET /ai/suggestions"))
+    }
+
+    @Test
+    fun archiveShowsContactsAndReferralAsSeparateResults() {
+        fun closed(extra: String) = JSONObject("""{"id":"$TASK","number":41,"version":2,"status":"closed","title":"Течь","address":{"text":"ул. Учебная, 1"},$extra}""")
+        assertEquals("Предоставлены контакты", CoreArchive.badge(closed(""""resolution":"contacts_given"""")).text)
+        assertEquals("Передано другой организации", CoreArchive.badge(closed(""""resolution":"passed_to_partner"""")).text)
+        assertEquals("Закрыта без выезда", CoreArchive.badge(closed(""""resolution":"consultation"""")).text)
+        // Ремонтом не считается: отчёт не «принят».
+        assertEquals("", CoreTasks.reportState(closed(""""resolution":"contacts_given"""")))
     }
 
     @Test
