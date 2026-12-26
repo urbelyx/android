@@ -8,17 +8,18 @@ import ru.urbelyx.staff.network.StaffDepartment
 import ru.urbelyx.staff.network.StaffMobileSession
 import ru.urbelyx.staff.network.StaffModule
 import ru.urbelyx.staff.network.StaffPriority
+import ru.urbelyx.staff.network.StaffQueue
 
 /**
  * Последние загруженные очередь и подразделения сотрудника: экран открывается сразу с ними, свежие данные
  * подтягиваются следом. Метки СТЭК (debtMark) приходят только в карточке и сюда не попадают.
  */
 class StaffListCache(private val dao: OfflineDao, private val now: () -> Long = System::currentTimeMillis) {
-    suspend fun saveQueue(profileKey: String, departmentId: Long, filter: String, items: List<ForemanApplication>) =
-        dao.saveStaffList(StaffListCacheEntity(profileKey, queueScope(departmentId, filter), JSONArray(toStore(items).map { it.toJson() }).toString(), now()))
+    suspend fun saveQueue(profileKey: String, departmentId: Long, filter: String, queue: StaffQueue) =
+        dao.saveStaffList(StaffListCacheEntity(profileKey, queueScope(departmentId, filter), queueJson(queue), now()))
 
-    suspend fun queue(profileKey: String, departmentId: Long, filter: String): List<ForemanApplication>? =
-        dao.staffList(profileKey, queueScope(departmentId, filter))?.let { entry -> runCatching { parseQueue(entry.json) }.getOrNull() }
+    suspend fun queue(profileKey: String, departmentId: Long, filter: String): StaffQueue? =
+        dao.staffList(profileKey, queueScope(departmentId, filter))?.let { entry -> runCatching { parseSaved(entry.json) }.getOrNull() }
 
     suspend fun saveDepartments(profileKey: String, items: List<StaffDepartment>) =
         dao.saveStaffList(StaffListCacheEntity(profileKey, DEPARTMENTS, JSONArray(items.map { JSONObject().put("id", it.id).put("name", it.name) }).toString(), now()))
@@ -72,6 +73,20 @@ class StaffListCache(private val dao: OfflineDao, private val now: () -> Long = 
         /** Одна запись базы больше 2 МБ не читается: большую очередь храним началом, аварии в него попадают всегда. */
         internal fun toStore(items: List<ForemanApplication>): List<ForemanApplication> =
             items.sortedBy { !StaffPriority.isEmergency(it.priority) }.take(200)
+
+        /** Вместе с заявками храним, сколько их было всего: иначе без связи начало очереди выглядело бы целой. */
+        internal fun queueJson(queue: StaffQueue): String {
+            val stored = toStore(queue.items)
+            val total = queue.cutFrom ?: queue.items.size
+            return JSONObject().put("total", total).put("items", JSONArray(stored.map { it.toJson() })).toString()
+        }
+
+        internal fun parseSaved(json: String): StaffQueue {
+            if (json.startsWith("[")) return StaffQueue(parseQueue(json)) // сохранено прежней версией приложения
+            val row = JSONObject(json)
+            val items = parseQueue(row.getJSONArray("items").toString())
+            return StaffQueue(items, row.getInt("total").takeIf { it > items.size })
+        }
 
         internal fun ForemanApplication.toJson(): JSONObject = JSONObject()
             .put("id", id).put("publicNumber", publicNumber).put("status", status).put("priority", priority).put("topic", topic)

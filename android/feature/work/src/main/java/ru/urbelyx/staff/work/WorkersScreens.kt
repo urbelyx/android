@@ -147,7 +147,8 @@ fun WorkersListScreen(
     val p = staffPalette
     val tasksHidden = workers.any { it.tasksHidden }
     LazyColumn(Modifier.fillMaxSize().testTag("workers_list"), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 14.dp, bottom = 24.dp)) {
-        item {
+        // Нули вместо чисел читались бы как «людей нет», а список просто не загружен.
+        if (workers.isNotEmpty()) item {
             if (tasksHidden) SummaryTiles(listOf(
                 Tile("${workers.size}", "Всего"),
                 Tile("${workers.count { !it.assignable }}", "Не на связи", Tone.RETURNED),

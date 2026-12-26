@@ -8,6 +8,7 @@ import ru.urbelyx.staff.network.ForemanApplication
 import ru.urbelyx.staff.network.StaffDebtMark
 import ru.urbelyx.staff.network.StaffMobileSession
 import ru.urbelyx.staff.network.StaffModule
+import ru.urbelyx.staff.network.StaffQueue
 import ru.urbelyx.staff.offline.StaffListCache.Companion.parseQueue
 import ru.urbelyx.staff.offline.StaffListCache.Companion.queueScope
 import ru.urbelyx.staff.offline.StaffListCache.Companion.toJson
@@ -45,6 +46,16 @@ class StaffListCacheTest {
         val stored = StaffListCache.toStore((1L..500L).map { app(it, null) } + app(501, null).copy(priority = "emergency"))
         assertEquals(200, stored.size)
         assertEquals(501L, stored.first().id)
+    }
+
+    @Test fun savedQueueRemembersHowManyThereWere() {
+        val saved = StaffListCache.parseSaved(StaffListCache.queueJson(StaffQueue((1L..258L).map { app(it, null) })))
+        assertEquals(200, saved.items.size)
+        assertEquals(258, saved.cutFrom)
+        val small = StaffQueue(listOf(app(1, null)))
+        assertEquals(small, StaffListCache.parseSaved(StaffListCache.queueJson(small)))
+        val old = org.json.JSONArray(small.items.map { it.toJson() }).toString()
+        assertEquals("сохранено прежней версией", small, StaffListCache.parseSaved(old))
     }
 
     @Test fun eachDepartmentAndFilterHasItsOwnScope() {

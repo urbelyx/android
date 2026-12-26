@@ -197,9 +197,10 @@ fun WorkApp(
     var loginRequestBusy by remember { mutableStateOf(false) }
     var foremanAssignees by remember { mutableStateOf<List<StaffAssignee>>(emptyList()) }
     var queueFilter by remember { mutableStateOf("active") }
-    // Живёт дольше экрана очереди: после карточки список остаётся на том же месте, с начала — только другая служба или вкладка.
+    // Живёт дольше экрана очереди: после карточки список остаётся на том же месте, с начала — только другая вкладка или другой человек.
+    // Службу выбирают прямо в списке, под сигналами: экран остаётся на этой строке.
     val queueListState = androidx.compose.foundation.lazy.rememberLazyListState()
-    LaunchedEffect(foremanDepartmentId, queueFilter) { queueListState.scrollToItem(0) }
+    LaunchedEffect(staffSession?.id, queueFilter) { queueListState.scrollToItem(0) }
     var reviewReports by remember { mutableStateOf<List<StaffCompletionReport>>(emptyList()) }
     var reviewHistory by remember { mutableStateOf<List<StaffHistoryEvent>>(emptyList()) }
     var reviewPhotos by remember { mutableStateOf<Map<Long, ByteArray>>(emptyMap()) }
@@ -324,7 +325,7 @@ fun WorkApp(
             if (cachedDepartmentId != null && (foremanApplications.isEmpty() || foremanListScope != wantedScope)) {
                 withContext(Dispatchers.IO) { offlineRepository.staffLists.queue(cacheKey, cachedDepartmentId, queueFilter) }?.let { cached ->
                     if (foremanDepartmentId == null) foremanDepartmentId = cachedDepartmentId
-                    foremanApplications = cached; foremanListScope = wantedScope; foremanCutFrom = null
+                    foremanApplications = cached.items; foremanListScope = wantedScope; foremanCutFrom = cached.cutFrom
                 } ?: run {
                     // Эту вкладку или службу раньше не открывали. Прежние заявки под новой подписью читались бы как её собственные.
                     foremanApplications = emptyList(); foremanListScope = null; foremanCutFrom = null
@@ -360,7 +361,7 @@ fun WorkApp(
         }
         cacheKey?.let { key -> runCatching { withContext(Dispatchers.IO) {
             offlineRepository.staffLists.saveDepartments(key, fetched)
-            offlineRepository.staffLists.saveQueue(key, departmentId, filter, foremanApplications)
+            offlineRepository.staffLists.saveQueue(key, departmentId, filter, queue)
         } } }
         staffProfileKey?.let { key -> pendingReviewOperations = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReviews(key) } }
         // Подсказки — дополнение к очереди: их сбой очередь не ломает.
@@ -618,6 +619,8 @@ fun WorkApp(
         while (true) {
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
                 signals.refresh(activeToken)
+                // Вход закрыли: заявки с адресами и телефонами не должны ждать, пока человек сам нажмёт «Обновить».
+                if (signals.signedOut && token == activeToken) { applyUnauthorized(WorkerApiException(401, "")); return@LaunchedEffect }
                 // Ядро ответило, а на экране ещё «нет сети»: связь вернулась, список и отметку обновляем сами.
                 if (offlineMode && !signals.stale) catchUp()
             }
@@ -1614,7 +1617,7 @@ fun WorkApp(
                             filter = queueFilter,
                             showDispatchFilters = staffSession?.capabilities?.contains("queue.read") == true,
                             filterCounts = foremanCounts, cutFrom = foremanCutFrom,
-                            listKnown = foremanListScope == "$foremanDepartmentId:$queueFilter", listState = queueListState,
+                            listKnown = foremanListScope == "$foremanDepartmentId:$queueFilter", listState = queueListState, offline = offlineMode,
                             allServices = seesAllServices(staffSession, foremanDepartments),
                             pendingReviews = pendingReviewOperations,
                             reports = listSlot("Отчёты ждут"),

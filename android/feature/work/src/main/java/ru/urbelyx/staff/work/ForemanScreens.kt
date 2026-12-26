@@ -142,6 +142,7 @@ fun ForemanQueueScreen(
     cutFrom: Int? = null,
     /** Этот ли список просили: без связи новую вкладку или службу не загрузить, и «заявок нет» говорить нельзя. */
     listKnown: Boolean = true,
+    offline: Boolean = false,
     listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
 ) {
     val context = LocalContext.current
@@ -217,7 +218,8 @@ fun ForemanQueueScreen(
             } }
         }
         if (cutFrom != null && !loading) item(key = "queue_cut") {
-            Text("Показаны ${applications.size} заявок из $cutFrom. Чтобы увидеть остальные, выберите " + if (allServices && selectedDepartmentId == ru.urbelyx.staff.network.ALL_SERVICES) "одну службу." else "другую вкладку.",
+            Text(if (offline) "Без связи видно ${applications.size} заявок из $cutFrom. Остальные загрузятся, когда она появится."
+                else "Показаны ${applications.size} заявок из $cutFrom. Чтобы увидеть остальные, выберите " + if (allServices && selectedDepartmentId == ru.urbelyx.staff.network.ALL_SERVICES) "одну службу." else "другую вкладку.",
                 Modifier.padding(horizontal = 16.dp).testTag("queue_cut"), color = p.muted, fontSize = 14.sp)
         }
         items(shown, key = { it.id }) { item ->
