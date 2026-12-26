@@ -164,6 +164,9 @@ fun ForemanQueueScreen(
         (if (showDispatchFilters) applications else when (localTab) { 1 -> unassigned; 2 -> urgent; 3 -> review; else -> applications })
             .sortedWith(if (reviewing) reviewOrder else foremanUrgencyOrder)
     }
+    // Службу выбрали прямо здесь, и заявок в ней мало: место под списком держит строку выбора под пальцем.
+    // Иначе она съезжала, и второе касание попадало на «Подтвердить аварию» в сигнале выше.
+    var serviceChosen by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize().testTag("foreman_queue"), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.testTag("foreman_summary")) {
@@ -195,7 +198,7 @@ fun ForemanQueueScreen(
         if (departments.size > 1) item {
             val choices = if (allServices) listOf(ru.urbelyx.staff.network.StaffDepartment(ru.urbelyx.staff.network.ALL_SERVICES, ALL_SERVICES_TITLE)) + departments else departments
             QuickFilters(choices.map { it.name to null }, choices.indexOfFirst { it.id == selectedDepartmentId }.coerceAtLeast(0),
-                onSelect = { onDepartmentSelected(choices[it].id) }, tags = choices.map { "foreman_department_${it.id}" })
+                onSelect = { serviceChosen = true; onDepartmentSelected(choices[it].id) }, tags = choices.map { "foreman_department_${it.id}" })
         }
         items(pendingReviews, key = { "pending-review-${it.applicationId}" }) { operation ->
             Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.warning.copy(alpha = .12f))
@@ -234,8 +237,12 @@ fun ForemanQueueScreen(
                 else -> null
             })
         }
+        if (serviceChosen && shown.size < SHORT_LIST) item(key = "short_list_space") { Spacer(Modifier.fillParentMaxHeight()) }
     }
 }
+
+/** Столько карточек заведомо выше экрана телефона: места под списком уже не нужно. */
+private const val SHORT_LIST = 10
 
 internal const val ALL_SERVICES_TITLE = "Все службы"
 

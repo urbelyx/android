@@ -8,6 +8,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -63,7 +64,7 @@ class FreshAfterOutageTest {
         compose.onNodeWithText("Всего").assertIsDisplayed()
     }
 
-    @Test fun serviceRowStaysUnderTheFingerWhileLoading() {
+    @Test fun serviceRowStaysUnderTheFinger() {
         var items by mutableStateOf((1L..40L).map(::application))
         var loading by mutableStateOf(false)
         compose.setContent { StaffUiTheme {
@@ -72,9 +73,14 @@ class FreshAfterOutageTest {
         } }
         compose.onNodeWithTag("foreman_queue").performScrollToIndex(1)
         val before = compose.onNodeWithTag("foreman_department_2").getUnclippedBoundsInRoot().top
-        loading = true; items = emptyList()
-        compose.waitForIdle()
-        assertEquals(before.value, compose.onNodeWithTag("foreman_department_2").getUnclippedBoundsInRoot().top.value, 1f)
+        fun assertInPlace(what: String) {
+            compose.waitForIdle()
+            assertEquals(what, before.value, compose.onNodeWithTag("foreman_department_2").getUnclippedBoundsInRoot().top.value, 1f)
+        }
+        compose.onNodeWithTag("foreman_department_2").performClick()
+        loading = true; items = emptyList(); assertInPlace("грузится")
+        loading = false; assertInPlace("заявок нет")
+        items = listOf(application(1)); assertInPlace("одна заявка")
     }
 
     private fun person(id: Long) = StaffWorker(id = id, name = "Работник $id", phone = null, departments = listOf(StaffDepartment(1, "ЖЭУ-1")), state = "available", statusLabel = "На связи",

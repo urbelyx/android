@@ -629,7 +629,7 @@ fun WorkApp(
                 if (signals.stale) {
                     // Экран никто не трогал, а новых заявок он уже не видит: говорим об этом и запоминаем, что список надо перечитать.
                     missedUpdates.missed()
-                    if (signals.unreachable && staffSession != null && token == activeToken) offlineMode = true
+                    if (signals.unreachable && token == activeToken) offlineMode = true
                 }
                 // Ядро снова отвечает: список и отметку обновляем сами.
                 else if (offlineMode || missedUpdates.pending) catchUp()
