@@ -109,6 +109,12 @@ import ru.urbelyx.staff.offline.WorkerDraftEntity
 import ru.urbelyx.staff.offline.PendingCompletionReviewEntity
 import ru.urbelyx.staff.offline.toApplication
 
+/** Как часто открытое приложение перечитывает сигналы. */
+private const val SIGNALS_REFRESH_MS = 20_000L
+/** Без связи и при ошибках ядро спрашиваем реже, но не реже раза в минуту: иначе возвращение связи заметили бы слишком поздно. */
+private const val SIGNALS_REFRESH_LONGEST_MS = 60_000L
+private const val SIGNALS_SECTION = "signals"
+
 private fun traceRoomUiCollector(context: Context, source: String) {
     if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
     val onMainThread = Looper.myLooper() === Looper.getMainLooper()
@@ -174,10 +180,17 @@ fun WorkApp(
     var token by remember { mutableStateOf<String?>(null) }
     var applications by remember { mutableStateOf<List<WorkerApplication>>(emptyList()) }
     var staleApplications by remember { mutableStateOf<List<WorkerApplication>>(emptyList()) }
+    val offers = remember { WorkerOffersState() }
     var selected by remember { mutableStateOf<ApplicationDetails?>(null) }
     var foremanSelected by remember { mutableStateOf<ForemanApplication?>(null) }
+    // «Новая заявка»: форма и черновик переживают «Назад», поворот и обрыв связи (NewTaskState.kt).
+    val newTask = androidx.compose.runtime.saveable.rememberSaveable(saver = NewTaskState.Saver) { NewTaskState() }
+    // Передачи между службами, которые ждут решения этого человека (HandoverCards.kt).
+    var handoverInbox by remember { mutableStateOf<List<ru.urbelyx.staff.network.StaffHandover>>(emptyList()) }
+    var handoverNotice by remember { mutableStateOf<String?>(null) }
     var foremanAssigneePickerOpen by remember { mutableStateOf(false) }
     var foremanDepartments by remember { mutableStateOf<List<StaffDepartment>>(emptyList()) }
+    /** null — ещё не выбирали; ALL_SERVICES — все службы сразу. */
     var foremanDepartmentId by remember { mutableStateOf<Long?>(null) }
     var foremanApplications by remember { mutableStateOf<List<ForemanApplication>>(emptyList()) }
     var foremanCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
@@ -188,6 +201,10 @@ fun WorkApp(
     var loginRequestBusy by remember { mutableStateOf(false) }
     var foremanAssignees by remember { mutableStateOf<List<StaffAssignee>>(emptyList()) }
     var queueFilter by remember { mutableStateOf("active") }
+    // Живёт дольше экрана очереди: после карточки список остаётся на том же месте, с начала — только другая вкладка или другой человек.
+    // Службу выбирают прямо в списке, под сигналами: экран остаётся на этой строке.
+    val queueListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(staffSession?.id, queueFilter) { queueListState.scrollToItem(0) }
     var reviewReports by remember { mutableStateOf<List<StaffCompletionReport>>(emptyList()) }
     var reviewHistory by remember { mutableStateOf<List<StaffHistoryEvent>>(emptyList()) }
     var reviewPhotos by remember { mutableStateOf<Map<Long, ByteArray>>(emptyMap()) }
@@ -224,6 +241,8 @@ fun WorkApp(
     var area by remember { mutableStateOf(StaffArea.HOME) }
     var syncSheetOpen by remember { mutableStateOf(false) }
     // Какая очередь сейчас на экране (подразделение:фильтр): сохранённую подставляем только при смене.
+    // Сколько заявок в очереди всего, если на телефон пришли не все.
+    var foremanCutFrom by remember { mutableStateOf<Int?>(null) }
     var foremanListScope by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var loginTotpRequired by remember { mutableStateOf(false) }
@@ -234,14 +253,25 @@ fun WorkApp(
     var noticeOperationId by remember { mutableStateOf<String?>(null) }
     var profileKey by remember { mutableStateOf(vault.readProfileKey()) }
     var offlineMode by remember { mutableStateOf(false) }
+    // Ядро не отвечает: на экране прежние данные, и человек должен это видеть, даже когда интернет есть.
+    var listStale by remember { mutableStateOf(false) }
+    val missedUpdates = remember { MissedUpdates { listStale = it } }
+    val quietRefresh = remember { QuietRefresh() }
     // Everything not yet confirmed by Core for this worker profile: the network chip and per-card «не отправлено».
     val pendingSummary by remember(profileKey) {
         profileKey?.let { offlineRepository.observePendingSummary(it) } ?: kotlinx.coroutines.flow.flowOf(ru.urbelyx.staff.offline.PendingSummary.Empty)
     }.collectAsState(ru.urbelyx.staff.offline.PendingSummary.Empty)
     var cachedDraft by remember { mutableStateOf<WorkerDraftEntity?>(null) }
     var queuedOperations by remember { mutableStateOf<List<WorkerOutboxEntity>>(emptyList()) }
+    // Сколько раз действия работника дошли до ядра, пока приложение открыто: повод обновить список.
+    var deliveredInBackground by remember { mutableStateOf(0) }
     var attachmentCount by remember { mutableStateOf(0) }
+    var failedPhotos by remember { mutableStateOf(0) }
     var storingPhotos by remember { mutableStateOf(false) }
+    // Отчёты с телефона, которые сервер сохранил и ждёт по ним подтверждения или решения (договор 0.38.0).
+    val reports = remember(baseUrl, appVersionName) { ReportsState(runCatching { ru.urbelyx.staff.network.TaskReportsApi(baseUrl, appVersionName, handleAppUpdate) }.getOrNull()) }
+    // Сигналы ядра (договор 0.37.0): кому сообщили, кто принял. Правила и сроки — в ядре.
+    val signals = remember(baseUrl, appVersionName) { SignalsState(runCatching { ru.urbelyx.staff.network.SignalsApi(baseUrl, appVersionName, handleAppUpdate) }.getOrNull()) }
     suspend fun restoreCachedAssignments(key: String) {
         val cached = withContext(Dispatchers.IO) { offlineRepository.cachedApplications(key) }
         val freshCutoff = System.currentTimeMillis() - WorkerOfflineRepository.CACHE_ACTIVE_TTL_MILLIS
@@ -253,13 +283,17 @@ fun WorkApp(
     suspend fun refreshList() {
         val activeApi = api ?: throw IllegalArgumentException(appContext.getString(R.string.staff_no_server_profile))
         val activeToken = token ?: throw IllegalStateException(appContext.getString(R.string.staff_error_session))
+        quietRefresh.outdated()
         val fresh = withContext(Dispatchers.IO) { activeApi.applications(activeToken) }
         applications = fresh
+        offers.refresh(activeApi, activeToken)
         profileKey?.let { key ->
             withContext(Dispatchers.IO) { offlineRepository.saveApplications(key, fresh) }
             restoreCachedAssignments(key)
         }
         offlineMode = false
+        missedUpdates.loaded()
+        reports.refresh(activeToken, staff = false)
         val key = profileKey
         val login = session?.login
         if (key != null && login != null && withContext(Dispatchers.IO) { offlineRepository.syncableCount(key) } > 0) {
@@ -268,32 +302,59 @@ fun WorkApp(
             withContext(Dispatchers.IO) { runCatching { WorkerOutboxSyncWorker.sendNow(appContext, key, login) } }
         }
     }
+    /** Только предложения: пришло уведомление или ответ на предложение не прошёл. */
+    suspend fun refreshOffers() {
+        quietRefresh.outdated()
+        if (session != null && staffSession == null) offers.refresh(api ?: return, token ?: return)
+    }
+    suspend fun refreshWorkers() {
+        val activeApi = staffApi ?: return
+        val activeToken = token ?: return
+        workersList = withContext(Dispatchers.IO) { activeApi.workers(activeToken, workersDepartmentId) }
+        if (workerSpecialties.isEmpty()) workerSpecialties = runCatching { withContext(Dispatchers.IO) { activeApi.workerSpecialties(activeToken) } }.getOrDefault(emptyList())
+        error = null
+    }
+    /** Главный экран сотрудника: очередь заявок, а у кого заявок по правам нет — «Исполнители». */
     suspend fun refreshForemanList() {
         val activeApi = staffApi ?: throw IllegalArgumentException(appContext.getString(R.string.staff_no_server_profile))
         val activeToken = token ?: throw IllegalStateException(appContext.getString(R.string.staff_error_session))
+        if (workersAreHome(staffSession)) {
+            foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList()
+            foremanDepartments = withContext(Dispatchers.IO) { activeApi.departments(activeToken) }
+            refreshWorkers()
+            offlineMode = false
+            missedUpdates.loaded()
+            return
+        }
         val cacheKey = staffProfileKey
         // Сначала — сохранённое на телефоне: экран сразу с данными, свежие подтягиваются следом (тонкая полоска под шапкой).
         if (cacheKey != null) {
             val cachedDepartments = if (foremanDepartments.isEmpty()) withContext(Dispatchers.IO) { offlineRepository.staffLists.departments(cacheKey) }.orEmpty() else foremanDepartments
             if (foremanDepartments.isEmpty() && cachedDepartments.isNotEmpty()) foremanDepartments = cachedDepartments
-            val cachedDepartmentId = foremanDepartmentId ?: cachedDepartments.firstOrNull()?.id
+            val cachedDepartmentId = foremanDepartmentId ?: queueDepartment(null, staffSession, cachedDepartments)
             // Только когда на экране пусто или открыта другая очередь: свежий список сохранённым не перебиваем.
             val wantedScope = "$cachedDepartmentId:$queueFilter"
             if (cachedDepartmentId != null && (foremanApplications.isEmpty() || foremanListScope != wantedScope)) {
                 withContext(Dispatchers.IO) { offlineRepository.staffLists.queue(cacheKey, cachedDepartmentId, queueFilter) }?.let { cached ->
                     if (foremanDepartmentId == null) foremanDepartmentId = cachedDepartmentId
-                    foremanApplications = cached; foremanListScope = wantedScope
+                    foremanApplications = cached.items; foremanListScope = wantedScope; foremanCutFrom = cached.cutFrom
+                } ?: run {
+                    // Эту вкладку или службу раньше не открывали. Прежние заявки под новой подписью читались бы как её собственные.
+                    foremanApplications = emptyList(); foremanListScope = null; foremanCutFrom = null
                 }
             }
         }
         staffSession = withContext(Dispatchers.IO) { activeApi.me(activeToken) }
         val fetched = withContext(Dispatchers.IO) { activeApi.departments(activeToken) }
         foremanDepartments = fetched
-        val departmentId = foremanDepartmentId?.takeIf { selected -> fetched.any { it.id == selected } } ?: fetched.firstOrNull()?.id
+        val departmentId = queueDepartment(foremanDepartmentId, staffSession, fetched)
             ?: throw IllegalStateException(appContext.getString(R.string.staff_no_department_access))
         foremanDepartmentId = departmentId
         val filter = queueFilter
-        foremanApplications = withContext(Dispatchers.IO) { activeApi.queue(activeToken, departmentId, filter) }
+        val queue = withContext(Dispatchers.IO) { activeApi.wholeQueue(activeToken, departmentId, filter) }
+        // Пока грузили, выбрали другую службу или вкладку: её загрузка уже идёт, этот ответ под её подписью показывать нельзя.
+        if (token != activeToken || foremanDepartmentId != departmentId || queueFilter != filter) return
+        foremanApplications = queue.items; foremanCutFrom = queue.cutFrom
         foremanListScope = "$departmentId:$filter"
         // Числа всех вкладок — отдельно от списка и все 4 запроса разом: обновление списка и открытие карточки их не ждут,
         // сбой чисел очередь не ломает. Пришли для другого участка или после выхода — не показываем.
@@ -312,20 +373,29 @@ fun WorkApp(
         }
         cacheKey?.let { key -> runCatching { withContext(Dispatchers.IO) {
             offlineRepository.staffLists.saveDepartments(key, fetched)
-            offlineRepository.staffLists.saveQueue(key, departmentId, filter, foremanApplications)
+            offlineRepository.staffLists.saveQueue(key, departmentId, filter, queue)
         } } }
         staffProfileKey?.let { key -> pendingReviewOperations = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReviews(key) } }
         // Подсказки — дополнение к очереди: их сбой очередь не ломает.
         aiSuggestions = if (staffSession?.hasModule("ai") == true) runCatching { withContext(Dispatchers.IO) { activeApi.aiSuggestions(activeToken) } }.getOrDefault(aiSuggestions) else emptyList()
+        reports.refresh(activeToken, staff = true)
+        // Передачи между службами — тоже дополнение: их сбой оставляет прежний список.
+        handoverInbox = if (staffSession?.capabilities?.contains("queue.read") == true) runCatching { withContext(Dispatchers.IO) { activeApi.openHandovers(activeToken).filter { it.forMe } } }.getOrDefault(handoverInbox) else emptyList()
         error = null
         offlineMode = false
+        missedUpdates.loaded()
     }
     fun applyUnauthorized(failure: Exception) {
         if (failure is WorkerApiException && failure.status == 401) {
-            vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap();
+            vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null;
             foremanSelected = null; selected = null; area = StaffArea.HOME; sectionState.close()
             error = appContext.getString(R.string.staff_error_session)
-        } else error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure)
+        } else {
+            error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure)
+            // Сотруднику нет связи видно и на значке; вернётся — экран обновится сам, как у работника (catchUp).
+            if (lostConnection(failure, staff = staffSession != null)) offlineMode = true
+            if (coreUnavailable(failure)) missedUpdates.missed(error)
+        }
     }
     suspend fun openStaffApplication(applicationId: Long) {
         val activeApi = staffApi ?: throw IllegalStateException(appContext.getString(R.string.staff_no_server_profile))
@@ -346,6 +416,23 @@ fun WorkApp(
         pendingAssignmentApplicationId = pendingAssignment?.applicationId
         pendingAssigneeId = pendingAssignment?.assigneeUserId
     }
+    /**
+     * Кому можно отдать открытую заявку: людям её собственной службы, а не той, что выбрана в очереди (заявку открывают
+     * и из сигнала, и из уведомления). Прежний список сразу убираем, а ответ для уже закрытой заявки не показываем.
+     */
+    suspend fun loadAssignees() {
+        val application = foremanSelected ?: return
+        val activeApi = staffApi ?: return
+        val activeToken = token ?: return
+        foremanAssignees = emptyList()
+        val departmentId = assigneesDepartment(application, foremanDepartmentId) ?: return
+        val people = withContext(Dispatchers.IO) { activeApi.assignees(activeToken, departmentId) }
+        if (foremanSelected?.id == application.id) foremanAssignees = people
+    }
+    fun reloadAssignees() {
+        foremanAssignees = emptyList(); loading = true; error = null
+        scope.launch { try { loadAssignees() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } }
+    }
     /** Offline by default: staff commands left on the phone are sent in the background when the network is back. */
     fun scheduleStaffSync() {
         val profile = staffSession ?: return
@@ -359,7 +446,8 @@ fun WorkApp(
         pendingReview = operation
         try {
             val updated = withContext(Dispatchers.IO) {
-                activeApi.reviewCompletion(activeToken, operation.applicationId, operation.reportId, operation.decision, operation.note, operation.operationId)
+                activeApi.reviewCompletion(activeToken, operation.applicationId, operation.reportId, operation.decision, operation.note, operation.operationId,
+                    offlineRepository.seenVersion(operation.operationId))
             }
             foremanSelected = updated
             withContext(Dispatchers.IO) { offlineRepository.confirmCompletionReview(operation) }
@@ -376,14 +464,13 @@ fun WorkApp(
             }
             else if (failure is WorkerApiException && failure.status == 409) {
                 try {
-                    val current = withContext(Dispatchers.IO) { activeApi.application(activeToken, operation.applicationId) }
-                    foremanSelected = current
-                    if (current.status != "awaiting_review") {
-                        withContext(Dispatchers.IO) { offlineRepository.confirmCompletionReview(operation) }
-                        pendingReview = null
-                        pendingReviewOperations = pendingReviewOperations.filterNot { it.operationId == operation.operationId }
-                        notice = appContext.getString(R.string.staff_application_changed)
-                    } else error = appContext.getString(R.string.staff_report_changed)
+                    // Решение относилось к прежней карточке. Оно не выполнено и повторять его нельзя: человек решает заново по свежим данным.
+                    withContext(Dispatchers.IO) { offlineRepository.confirmCompletionReview(operation) }
+                    pendingReview = null
+                    pendingReviewOperations = pendingReviewOperations.filterNot { it.operationId == operation.operationId }
+                    openStaffApplication(operation.applicationId)
+                    if (foremanSelected?.status != "awaiting_review") notice = appContext.getString(R.string.staff_application_changed)
+                    else error = appContext.getString(R.string.staff_report_changed)
                 } catch (refreshFailure: Exception) { error = StaffLanguage.error(appContext, (refreshFailure as? WorkerApiException)?.status, refreshFailure) }
             } else {
                 withContext(Dispatchers.IO) { offlineRepository.failCompletionReview(operation, "review-failed") }
@@ -426,7 +513,7 @@ fun WorkApp(
             }
         } catch (failure: Exception) { applyUnauthorized(failure) } finally { busy = false }
     }
-    // Ключи операций «закрыть без отчёта» / «ответить жителю»: при повторе после обрыва связи уходит тот же ключ,
+    // Ключи операций «без выезда» / «ответить жителю»: при повторе после обрыва связи уходит тот же ключ,
     // и сервер не выполнит действие второй раз. Ключ живёт в памяти, пока не пришёл точный ответ сервера.
     val cardActionKeys = remember { mutableMapOf<String, String>() }
     fun runCardAction(kind: String, payload: String, call: suspend (StaffMobileApi, String, Long, String) -> String) {
@@ -445,7 +532,10 @@ fun WorkApp(
                 runCatching { refreshForemanList() }
             } catch (failure: WorkerApiException) {
                 if (failure.status in 400..499 && failure.status != 401 && failure.status != 429) cardActionKeys.remove(slot)
-                if (failure.status == 401) applyUnauthorized(failure) else error = failure.message
+                // Заявка уже не та, что на экране (например, работу начали): показываем свежую, лишние кнопки уйдут.
+                val fresh = if (failure.status == 409) runCatching { withContext(Dispatchers.IO) { activeApi.application(activeToken, application.id) } }.getOrNull() else null
+                if (fresh != null) foremanSelected = fresh
+                if (failure.status == 401) applyUnauthorized(failure) else error = cardRefusal(failure, reread = fresh != null)
             } catch (_: IOException) {
                 error = "Нет связи. Повторите, когда появится интернет: действие не выполнится дважды."
             } catch (failure: Exception) {
@@ -454,15 +544,231 @@ fun WorkApp(
             } finally { busy = false }
         }
     }
+    /**
+     * Ответ на передачу: из списка на главном экране или из карточки. Только при связи — решает ядро, и пока ответ
+     * лежал бы на телефоне, срок вышел бы у другой службы. Ключ операции прежний при повторе после обрыва.
+     */
+    fun runHandover(item: ru.urbelyx.staff.network.StaffHandover, kind: String, payload: String, done: String, call: (StaffMobileApi, String, String) -> Unit) {
+        val activeApi = staffApi ?: return
+        val activeToken = token ?: return
+        if (busy) return
+        val slot = "handover-$kind:${item.id}:$payload"
+        val key = cardActionKeys.getOrPut(slot) { java.util.UUID.randomUUID().toString() }
+        val opened = foremanSelected
+        scope.launch {
+            busy = true; error = null; notice = null; handoverNotice = null
+            var problem: String? = null
+            try {
+                withContext(Dispatchers.IO) { call(activeApi, activeToken, key) }
+                cardActionKeys.remove(slot)
+                if (opened == null) handoverNotice = done else notice = done
+            } catch (failure: WorkerApiException) {
+                if (failure.status in 400..499 && failure.status != 401 && failure.status != 429) cardActionKeys.remove(slot)
+                if (failure.status == 401) { applyUnauthorized(failure); busy = false; return@launch }
+                problem = failure.message
+            } catch (_: IOException) {
+                problem = "Нет связи. Повторите, когда появится интернет: действие не выполнится дважды."
+            } catch (failure: Exception) {
+                busy = false
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                applyUnauthorized(failure); return@launch
+            }
+            // И после отказа: на передачу мог уже ответить другой человек, карточка и список должны это показать.
+            try {
+                if (opened != null) foremanSelected = runCatching { withContext(Dispatchers.IO) { activeApi.application(activeToken, opened.id) } }.getOrDefault(foremanSelected)
+                runCatching { refreshForemanList() }
+                if (problem != null) error = problem
+            } finally { busy = false }
+        }
+    }
+    val handoverActions = HandoverActions(
+        accept = { item -> runHandover(item, "accept", "", "Заявка №${item.number} теперь в вашей службе. Назначьте исполнителя.") { a, t, key -> a.acceptHandover(t, item.id, key) } },
+        decline = { item, reason -> runHandover(item, "decline", reason, "Вы отказались от заявки №${item.number}. Решит диспетчер.") { a, t, key -> a.declineHandover(t, item.id, reason, key) } },
+        withdraw = { item -> runHandover(item, "withdraw", "", "Просьба отозвана, заявка у вашей службы.") { a, t, key -> a.withdrawHandover(t, item.id, key) } },
+        settle = { item, service, reason -> runHandover(item, "settle", "${service.id}:$reason", "Заявку №${item.number} делает ${service.title}.") { a, t, key -> a.settleHandover(t, item.id, service.id, reason, key) } },
+        loadServices = { staffApi!!.handoverServices(token!!) },
+    )
+    LaunchedEffect(handoverNotice) { if (handoverNotice != null) { delay(8_000); handoverNotice = null } }
+    val cardHandover = rememberHandover(foremanSelected?.id, foremanSelected?.handover) { id -> token?.let { staffApi?.handoverOf(it, id) } }
     // Переписка с жителем: загружается вместе с карточкой и заново после ответа или «Прочитано».
     var residentTalkRefresh by remember { mutableStateOf(0) }
     val cardTalk = rememberResidentTalk(foremanSelected?.takeIf { it.residentReachable }?.id, residentTalkRefresh) { id ->
         token?.let { staffApi?.residentTalk(it, id) }
     }
+    val openReport: (ru.urbelyx.staff.network.TaskReport) -> Unit = { report ->
+        reports.show(report)
+        scope.launch { token?.let { reports.load(it, report.id, ::applyUnauthorized) } }
+    }
+    val reportUser = staffSession?.login ?: session?.login.orEmpty()
+    fun reportsSlot(title: String, list: List<ru.urbelyx.staff.network.TaskReport>): (@Composable () -> Unit)? =
+        list.takeIf { it.isNotEmpty() }?.let { shown -> { ReportList(title, shown, reportUser, onOpen = openReport) } }
+    /** Обновить список без участия человека и без крутилки. Не вышло — остаётся прежний экран, попробуем в следующий раз. */
+    suspend fun catchUp() {
+        val shown = error
+        val wasOffline = offlineMode
+        try {
+            if (staffSession != null) {
+                refreshForemanList()
+                // Открытый экран мог не загрузиться из-за того же обрыва: догружаем и его.
+                if (workersOpen && !workersAreHome(staffSession)) refreshWorkers()
+            } else if (session != null) refreshList()
+            // Сообщение о сбое связи больше не верно; любое другое человек ещё не прочитал.
+            error = missedUpdates.messageAfterLoading(shown, wasOffline)
+            if (wasOffline && staffSession != null && foremanAssignees.isEmpty()) loadAssignees()
+        } catch (cancelled: CancellationException) { throw cancelled
+        } catch (failure: WorkerApiException) { if (failure.status == 401) applyUnauthorized(failure)
+        } catch (_: Exception) { }
+    }
+    /**
+     * Новую заявку работник видит, ничего не нажимая: назначенная авария не ждёт «Обновить». Открытую заявку с начатым отчётом
+     * не трогаем, список перечитаем, когда её закроют. Очередь отправки здесь не подталкиваем: у неё свои паузы.
+     */
+    suspend fun refreshListQuietly() {
+        val activeApi = api ?: return
+        val activeToken = token ?: return
+        try {
+            quietRefresh.run(
+                allowed = {
+                    session != null && staffSession == null && token == activeToken && selected == null && reports.open == null &&
+                        !busy && !loading && offers.busy == null && !offlineMode && !missedUpdates.pending
+                },
+                load = { withContext(Dispatchers.IO) { activeApi.applications(activeToken) to runCatching { activeApi.offers(activeToken) }.getOrNull() } },
+            ) { (fresh, freshOffers) ->
+                freshOffers?.let(offers::show)
+                val key = profileKey
+                if (key == null) applications = fresh
+                else {
+                    withContext(Dispatchers.IO) { offlineRepository.saveApplications(key, fresh) }
+                    restoreCachedAssignments(key)
+                }
+            }
+        } catch (cancelled: CancellationException) { throw cancelled
+        } catch (failure: Exception) {
+            if (token != activeToken) return
+            if (failure is WorkerApiException && failure.status == 401) { applyUnauthorized(failure); return }
+            missedUpdates.missed()
+            if (failure is IOException) offlineMode = true
+        }
+    }
+    // Заявку или отчёт закрыли: пока они были открыты, список не обновлялся.
+    val workerListShown = selected == null && reports.open == null
+    LaunchedEffect(workerListShown) { quietRefresh.outdated(); if (workerListShown) refreshListQuietly() }
+    // Отправленное в фоне дошло до ядра: статусы на экране уже старые. Своё нажатие (busy) обновляет список само.
+    LaunchedEffect(deliveredInBackground) { if (deliveredInBackground > 0) { delay(500); catchUp() } }
+    var staffWaitingBefore by remember(staffProfileKey) { mutableStateOf(0) }
+    LaunchedEffect(staffProfileKey, staffPendingSummary.waiting) {
+        val fewer = staffPendingSummary.waiting < staffWaitingBefore
+        staffWaitingBefore = staffPendingSummary.waiting
+        if (fewer && staffSession != null && !busy) catchUp()
+    }
+    // Пока приложение на экране, сигналы и список работника перечитываются сами, сразу при возвращении и дальше по кругу;
+    // в фоне о новом сообщают уведомления.
+    val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(token, readinessRefreshKey) {
+        val activeToken = token ?: run { signals.clear(); return@LaunchedEffect }
+        val pace = RefreshPace(SIGNALS_REFRESH_MS, SIGNALS_REFRESH_LONGEST_MS)
+        while (true) {
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                signals.refresh(activeToken)
+                // Вход закрыли: заявки с адресами и телефонами не должны ждать, пока человек сам нажмёт «Обновить».
+                if (signals.signedOut && token == activeToken) { applyUnauthorized(WorkerApiException(401, "")); return@LaunchedEffect }
+                if (signals.stale) {
+                    // Экран никто не трогал, а новых заявок он уже не видит: говорим об этом и запоминаем, что список надо перечитать.
+                    missedUpdates.missed()
+                    if (signals.unreachable && token == activeToken) offlineMode = true
+                }
+                // Ядро снова отвечает: список и отметку обновляем сами.
+                else if (offlineMode || missedUpdates.pending) catchUp()
+                else refreshListQuietly()
+            }
+            delay(pace.next(succeeded = !signals.stale && !offlineMode && !missedUpdates.pending))
+        }
+    }
+    fun showSignals(tab: SignalTab) {
+        workersOpen = false; workerCard = null; foremanSelected = null; newTask.close(); sectionState.close(); area = StaffArea.WORK; error = null; notice = null
+        scope.launch { token?.let { signals.show(it, tab) } }
+    }
+    /** Просьба другой службы или спор: решают в списке передач на главном экране. Заявку до согласия ядро не покажет. */
+    fun showHandovers() {
+        workersOpen = false; workerCard = null; foremanSelected = null; newTask.close(); sectionState.close(); signals.close(); area = StaffArea.HOME; error = null; notice = null
+        scope.launch {
+            loading = true
+            try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
+        }
+    }
+    fun openSignalTask(number: Long) {
+        scope.launch {
+            loading = true
+            try { openStaffApplication(number) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
+        }
+    }
+    /** Создать заявку по черновику. Пока ждали ответа, человек мог уйти с формы: тогда чужую карточку поверх его экрана не открываем. */
+    fun sendNewTask() {
+        val activeApi = staffApi ?: return
+        val activeToken = token ?: return
+        val person = staffSession?.id?.toString() ?: return
+        scope.launch {
+            val number = newTask.send({ body, key -> withContext(Dispatchers.IO) { activeApi.createTask(activeToken, body, key) } }, ::applyUnauthorized)
+            if (staffSession?.id?.toString() != person) return@launch
+            val here = newTask.shownTo(person) && foremanSelected == null && reports.open == null
+            if (number == null) { if (!newTask.shownTo(person)) error = newTask.error?.let { "Новая заявка: $it" }; return@launch }
+            if (!here) { handoverNotice = "Заявка №$number создана."; runCatching { refreshForemanList() }; return@launch }
+            loading = true; error = null
+            try {
+                openStaffApplication(number)
+                newTask.close(); notice = "Заявка №$number создана."
+                runCatching { refreshForemanList() }
+            } catch (failure: Exception) {
+                // Заявка уже есть, не открылась только её карточка.
+                if (failure is CancellationException) throw failure
+                newTask.close(); handoverNotice = "Заявка №$number создана."
+                applyUnauthorized(failure)
+            } finally { loading = false }
+        }
+    }
+    val signalActions = SignalActions(
+        act = { signal, action, verdict -> scope.launch { token?.let { signals.act(it, signal, action, verdict, ::applyUnauthorized) } } },
+        open = { signal ->
+            val number = signal.taskNumber
+            when {
+                signal.kind.startsWith("report_") -> scope.launch { token?.let { reports.load(it, signal.subjectId, ::applyUnauthorized) } }
+                signal.kind.startsWith(HANDOVER_SIGNAL) && staffSession != null -> showHandovers()
+                number != null && staffSession != null -> openSignalTask(number)
+                else -> Unit
+            }
+        },
+    )
     val cardExtraActions: (@Composable () -> Unit)? = foremanSelected?.takeIf { opened ->
-        cardTalk.visible || staffSession?.let { extraActionsFor(opened, it.capabilities).let { (close, reply) -> close || reply } } == true
+        signals.ofTask.isNotEmpty() || cardTalk.visible || reports.ofTask.isNotEmpty() || opened.handover != null ||
+            opened.residentPhone.isNotBlank() || canWorkOn(opened, staffSession) ||
+            staffSession?.capabilities.orEmpty().let { canRequestHandover(opened, it) || canTransfer(opened, it) || canCancel(opened, it) } || staffSession?.let { extraActionsFor(opened, it.capabilities).let { (close, reply) -> close || reply } } == true
     }?.let { opened -> @Composable { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val profile = staffSession
+        SignalBlock("Сигналы по заявке", signals.ofTask, signals, signalActions, inCard = true)
+        CallResidentButton(opened.residentPhone)
+        if (canWorkOn(opened, profile)) OwnWorkActions(opened, enabled = !busy && !loading,
+            onStart = { runCardAction("start", "") { activeApi, activeToken, id, key ->
+                withContext(Dispatchers.IO) { activeApi.startOwn(activeToken, id, key) }
+                runCatching { openStaffApplication(id) }
+                "Работа начата."
+            } },
+            onComplete = { text, field -> runCardAction("complete", "$text:$field") { activeApi, activeToken, id, key ->
+                withContext(Dispatchers.IO) { activeApi.completeOwn(activeToken, id, text, field, key) }
+                runCatching { openStaffApplication(id) }
+                appContext.getString(R.string.staff_own_work_done)
+            } },
+        )
+        ApplicationHandoverBlock(opened, cardHandover, profile?.capabilities.orEmpty(), enabled = !busy && !loading, handoverActions,
+            onRequest = { service, reason -> runCardAction("handover", "${service.id}:$reason") { activeApi, activeToken, id, key ->
+                handoverRequested(withContext(Dispatchers.IO) { activeApi.requestHandover(activeToken, id, service.id, reason, key) })
+            } },
+            onTransfer = { service, reason -> runCardAction("transfer", "${opened.version}:${service.id}:$reason") { activeApi, activeToken, id, key ->
+                withContext(Dispatchers.IO) { activeApi.transferTask(activeToken, id, service.id, reason, key, opened.version) }
+                runCatching { openStaffApplication(id) }
+                "Заявка передана: ${service.title}."
+            } },
+        )
+        reportsSlot("Отчёты с телефона", reports.ofTask)?.invoke()
         if (cardTalk.visible) ResidentTalkCard(
             state = cardTalk, enabled = !busy && !loading,
             loadPhoto = { photoId, small -> staffApi!!.residentPhoto(token!!, opened.id, photoId, small) },
@@ -474,14 +780,19 @@ fun WorkApp(
         )
         if (profile != null) ApplicationExtraActions(
             application = opened, capabilities = profile.capabilities, busy = busy || loading,
-            onExceptionClose = { reason -> runCardAction("close", reason) { activeApi, activeToken, id, key ->
-                withContext(Dispatchers.IO) { activeApi.closeWithoutReport(activeToken, id, reason, key) }
-                "Заявка закрыта без отчёта. Жителю придёт уведомление о закрытии."
+            onWithoutVisit = { kind, note -> runCardAction("close", "${kind.code}:$note") { activeApi, activeToken, id, key ->
+                withContext(Dispatchers.IO) { activeApi.closeWithoutVisit(activeToken, id, kind, note, key) }
+                "Заявка закрыта без выезда."
             } },
             onResidentReply = { text -> runCardAction("reply", text) { activeApi, activeToken, id, key ->
                 withContext(Dispatchers.IO) { activeApi.replyToResident(activeToken, id, text, key) }
                 residentTalkRefresh++
                 "Ответ поставлен в очередь отправки жителю."
+            } },
+            onCancel = { reason -> runCardAction("cancel", "${opened.version}:$reason") { activeApi, activeToken, id, key ->
+                withContext(Dispatchers.IO) { activeApi.cancelTask(activeToken, id, reason, key, opened.version) }
+                runCatching { openStaffApplication(id) }
+                "Заявка отменена."
             } },
         )
     } } }
@@ -492,13 +803,6 @@ fun WorkApp(
         val activeApi = staffApi ?: return
         val activeToken = token ?: return
         scope.launch { try { block(activeApi, activeToken) } catch (failure: Exception) { if (failure is kotlinx.coroutines.CancellationException) throw failure; applyUnauthorized(failure) } }
-    }
-    suspend fun refreshWorkers() {
-        val activeApi = staffApi ?: return
-        val activeToken = token ?: return
-        workersList = withContext(Dispatchers.IO) { activeApi.workers(activeToken, workersDepartmentId) }
-        if (workerSpecialties.isEmpty()) workerSpecialties = runCatching { withContext(Dispatchers.IO) { activeApi.workerSpecialties(activeToken) } }.getOrDefault(emptyList())
-        error = null
     }
     suspend fun openWorker(id: Long) {
         val activeApi = staffApi ?: return
@@ -531,7 +835,10 @@ fun WorkApp(
                 scheduleStaffSync(); notice = appContext.getString(R.string.staff_saved_offline_will_send); return
             }
             workerCard?.let { opened -> workerCard = runCatching { withContext(Dispatchers.IO) { activeApi.worker(activeToken, opened.worker.id) } }.getOrDefault(opened) }
+            // Обновление списка стирает сообщения, а отказ ядра человек ещё не видел: без него действие выглядело бы выполненным.
+            val refusal = error
             runCatching { refreshWorkers() }
+            if (refusal != null) error = refusal
         } catch (failure: Exception) { applyUnauthorized(failure) } finally { busy = false }
     }
     suspend fun executeAssignment(assigneeId: Long) {
@@ -579,7 +886,9 @@ fun WorkApp(
                     durable?.let { withContext(Dispatchers.IO) { offlineRepository.confirmStaffAssignment(it) } }
                     pendingAssignmentId = null; pendingAssignmentApplicationId = null; pendingAssigneeId = null
                 }
-                error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure, resultMayBeUnknown = durable != null)
+                // «Начальника исполнителем не назначить»: общее «заявку изменили» здесь сбило бы с толку, у ядра готовое объяснение.
+                error = if (failure is WorkerApiException && failure.code in setOf("not_performer", "not_in_service")) failure.message
+                    else StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure, resultMayBeUnknown = durable != null)
             }
         } finally { busy = false }
     }
@@ -598,6 +907,7 @@ fun WorkApp(
     // Вход завершили из панели («Завершить сессию»): push уже очистил сохранённый вход, здесь — сразу экран входа.
     LaunchedEffect(Unit) {
         ru.urbelyx.staff.push.StaffPush.events.collect { event ->
+            if (event is ru.urbelyx.staff.push.StaffPushEvent.OffersChanged) refreshOffers()
             if (event is ru.urbelyx.staff.push.StaffPushEvent.SessionRevoked) withContext(Dispatchers.Main.immediate) {
                 token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap()
                 foremanSelected = null; selected = null; area = StaffArea.HOME
@@ -616,7 +926,11 @@ fun WorkApp(
             try {
                 if (vault.readAccountType() == "staff") {
                     val activeStaffApi = staffApi ?: throw IllegalArgumentException(appContext.getString(R.string.staff_no_server_profile))
-                    val profile = withContext(Dispatchers.IO) { activeStaffApi.me(existingToken) }
+                    val profile = try { withContext(Dispatchers.IO) { activeStaffApi.me(existingToken) } } catch (failure: Exception) {
+                        // Нет связи или ядро отвечает сбоем: открываем с сохранённым списком, как у работника. Вернётся — экран обновится сам (catchUp).
+                        if (!coreUnavailable(failure)) throw failure
+                        withContext(Dispatchers.IO) { offlineRepository.staffLists.session(existingToken) } ?: throw failure
+                    }
                     token = existingToken
                     staffSession = profile
                     staffProfileKey = offlineRepository.staffProfileKey(baseUrl, profile.id)
@@ -636,20 +950,20 @@ fun WorkApp(
                 try {
                     refreshList()
                 } catch (failure: Exception) {
-                    if (failure is IOException) {
-                        offlineMode = true
+                    if (coreUnavailable(failure)) {
+                        if (failure is IOException) offlineMode = true else missedUpdates.missed()
                         restoreCachedAssignments(key)
                     } else applyUnauthorized(failure)
                 }
             } catch (failure: Exception) {
                 val key = vault.readProfileKey()
-                if (failure is IOException && key != null) {
+                if ((failure is IOException || coreUnavailable(failure) && vault.readAccountType() != "staff") && key != null) {
                     val cached = withContext(Dispatchers.IO) { offlineRepository.profile(key) }
                     if (cached != null && cached.baseUrl.equals(baseUrl.trim().trimEnd('/'), ignoreCase = true)) {
                         token = existingToken
                         profileKey = key
                         session = WorkerSession(existingToken, cached.login, cached.displayName)
-                        offlineMode = true
+                        if (failure is IOException) offlineMode = true else missedUpdates.missed()
                         restoreCachedAssignments(key)
                     } else applyUnauthorized(failure)
                 } else applyUnauthorized(failure)
@@ -669,7 +983,10 @@ fun WorkApp(
         if (staffSession == null || loading) return@LaunchedEffect
         try {
             val fresh = withContext(Dispatchers.IO) { activeApi.me(activeToken) }
+            // Заявки стали видны или, наоборот, больше не видны: главный экран другой, и данные для него нужны сразу.
+            val homeChanged = workersAreHome(staffSession) != workersAreHome(fresh)
             staffSession = fresh
+            if (homeChanged) { workersOpen = false; workerCard = null; foremanSelected = null; runCatching { refreshForemanList() } }
             if (workersOpen && !fresh.hasModule("workers")) { workersOpen = false; workerCard = null }
             sectionState.keepOnly(fresh.modules)
             if (queueFilter == "awaiting_review" && !fresh.capabilities.contains("application.completion_review")) {
@@ -682,12 +999,59 @@ fun WorkApp(
         }
     }
 
+    LaunchedEffect(staffSession) { staffSession?.let { signedIn -> withContext(Dispatchers.IO) { runCatching { offlineRepository.staffLists.saveSession(signedIn) } } } }
     LaunchedEffect(profileKey) {
         val key = profileKey ?: return@LaunchedEffect
         offlineRepository.observeOutbox(key).collect {
             withContext(Dispatchers.Main.immediate) {
                 traceRoomUiCollector(appContext, "outbox")
+                if (newlyDelivered(queuedOperations, it)) deliveredInBackground++
                 queuedOperations = it
+            }
+        }
+    }
+    // Отчёт или последнее фото дошли до сервера: только теперь известно, принят ли он сразу или нужно подтверждение.
+    val deliveredReports = queuedOperations.count { it.state == "ACKED" && it.kind in setOf("COMPLETE", "PHOTO") }
+    LaunchedEffect(session?.login, staffSession?.id, deliveredReports) {
+        val activeToken = token
+        if (session == null || activeToken == null) reports.clear()
+        else if (staffSession == null) reports.refresh(activeToken, staff = false)
+    }
+    LaunchedEffect(selected?.application?.id, foremanSelected?.id, foremanSelected?.status) {
+        val number = selected?.application?.id ?: foremanSelected?.id
+        val activeToken = token
+        if (number == null || activeToken == null) reports.leaveTask() else reports.loadTask(activeToken, number)
+        val staffNumber = foremanSelected?.id
+        if (staffNumber == null || activeToken == null) signals.leaveTask() else signals.loadTask(activeToken, staffNumber)
+    }
+    /** Исправить отклонённый отчёт — в карточке заявки. Самой заявки у прежнего исполнителя может уже не быть: хватает номера. */
+    suspend fun correctReport(report: ru.urbelyx.staff.network.TaskReport) {
+        val key = profileKey ?: return
+        val cached = withContext(Dispatchers.IO) { offlineRepository.cachedApplicationEntry(key, report.taskNumber) }
+        val known = cached?.toApplication() ?: WorkerApplication(report.taskNumber, "№${report.taskNumber}", report.workTypeTitle.ifBlank { "Заявка" }, "normal", "in_progress", "", "", "", "", "", "", "", "", "",
+            seenContent = org.json.JSONObject().put("taskId", report.taskId).toString())
+        // Состояние карточки после отправки — «на проверке» или «закрыта»: форма отчёта нужна всё равно.
+        val editable = known.copy(status = if (known.status in setOf("new", "in_progress", "needs_clarification")) known.status else "in_progress", completionReportState = "")
+        withContext(Dispatchers.IO) {
+            offlineRepository.saveDraftText(key, report.taskNumber, offlineRepository.draft(key, report.taskNumber)?.progressText.orEmpty(), report.text)
+            if (cached == null || editable != known) offlineRepository.saveApplication(key, editable, cached?.assignmentState ?: "REVOKED")
+        }
+        reports.close()
+        selected = ApplicationDetails(editable, emptyList())
+        selectedAssignmentState = cached?.assignmentState ?: "REVOKED"
+    }
+    fun actOnReport(report: ru.urbelyx.staff.network.TaskReport, action: ReportAction) {
+        val activeToken = token ?: return
+        val staff = staffSession != null
+        scope.launch {
+            when (action) {
+                ReportAction.Correct -> correctReport(report)
+                ReportAction.SameWork -> reports.act(activeToken, "Подтверждено. Отчёт отправлен на проверку.", staff, ::applyUnauthorized) { it.confirm(activeToken, report.id, report.contentStamp) }
+                is ReportAction.OtherWork -> reports.act(activeToken, "Отчёт ушёл на разбор начальнику.", staff, ::applyUnauthorized) { it.confirm(activeToken, report.id, report.contentStamp, action.text) }
+                ReportAction.TakeOver -> reports.act(activeToken, "Отчёт у вас на разборе.", staff, ::applyUnauthorized) { it.takeOver(activeToken, report.id) }
+                is ReportAction.Opinion -> reports.act(activeToken, "Заключение сохранено.", staff, ::applyUnauthorized) { it.opinion(activeToken, report.id, action.text) }
+                is ReportAction.Accept -> reports.act(activeToken, "Отчёт принят.", staff, ::applyUnauthorized) { it.accept(activeToken, report.id, action.currentWork) }
+                is ReportAction.Reject -> reports.act(activeToken, "Отчёт не принят. Работник увидит причину.", staff, ::applyUnauthorized) { it.reject(activeToken, report.id, action.reason) }
             }
         }
     }
@@ -700,6 +1064,8 @@ fun WorkApp(
         }
     }
     LaunchedEffect(profileKey, selected?.application?.id) {
+        // Прежний черновик убираем сразу: следующая заявка или другой работник его видеть не должны.
+        cachedDraft = null
         val key = profileKey ?: return@LaunchedEffect
         val id = selected?.application?.id ?: return@LaunchedEffect
         cachedDraft = withContext(Dispatchers.IO) { offlineRepository.draft(key, id) }
@@ -707,7 +1073,7 @@ fun WorkApp(
             withContext(Dispatchers.Main.immediate) {
                 traceRoomUiCollector(appContext, "application")
                 if (cached != null && selected?.application?.id == id) {
-                    selected = selected?.copy(application = cached.toApplication())
+                    selected = selected?.copy(application = offlineRepository.withPhone(cached))
                     selectedAssignmentState = cached.assignmentState
                 }
             }
@@ -719,7 +1085,8 @@ fun WorkApp(
         offlineRepository.observeAttachments(key, id).collect {
             withContext(Dispatchers.Main.immediate) {
                 traceRoomUiCollector(appContext, "attachments")
-                attachmentCount = it.size
+                attachmentCount = it.count { photo -> photo.state != "IMPORT_FAILED" }
+                failedPhotos = it.count { photo -> photo.state == "IMPORT_FAILED" }
             }
         }
     }
@@ -727,6 +1094,16 @@ fun WorkApp(
     val openWorkerTask: (WorkerApplication) -> Unit = { task ->
                                 scope.launch {
                                     loading = true; error = null
+                                    // Ядро недоступно: заявку, которая уже есть на телефоне, открываем из сохранённого.
+                                    suspend fun openSaved(failure: Exception) {
+                                        val entry = profileKey?.let { withContext(Dispatchers.IO) { offlineRepository.cachedApplicationEntry(it, task.id) } }
+                                        if (entry != null) {
+                                            selected = ApplicationDetails(offlineRepository.withPhone(entry), emptyList())
+                                            selectedAssignmentState = entry.assignmentState
+                                            if (failure is IOException) offlineMode = true else missedUpdates.missed()
+                                        }
+                                        else applyUnauthorized(failure)
+                                    }
                                     try {
                                         val detail = withContext(Dispatchers.IO) { api!!.application(token!!, task.id) }
                                         selected = detail
@@ -735,14 +1112,7 @@ fun WorkApp(
                                             withContext(Dispatchers.IO) { offlineRepository.saveApplication(it, detail.application) }
                                             staleApplications = staleApplications.filterNot { stale -> stale.id == task.id }
                                         }
-                                    } catch (failure: IOException) {
-                                        val entry = profileKey?.let { withContext(Dispatchers.IO) { offlineRepository.cachedApplicationEntry(it, task.id) } }
-                                        if (entry != null) {
-                                            selected = ApplicationDetails(entry.toApplication(), emptyList())
-                                            selectedAssignmentState = entry.assignmentState
-                                            offlineMode = true
-                                        }
-                                        else applyUnauthorized(failure)
+                                    } catch (failure: IOException) { openSaved(failure)
                                     } catch (failure: WorkerApiException) {
                                         if (failure.status == 404 || failure.status == 403) {
                                             val key = profileKey
@@ -758,11 +1128,29 @@ fun WorkApp(
                                                     } else appContext.getString(R.string.staff_revoke_draft_preserved)
                                                 }
                                             }
-                                        } else applyUnauthorized(failure)
+                                        } else if (coreUnavailable(failure)) openSaved(failure)
+                                        else applyUnauthorized(failure)
                                     } catch (failure: Exception) { applyUnauthorized(failure) }
                                     finally { loading = false }
                                 }
 }
+    /** Над списком заявок: сначала сигналы, потом отчёты. Свой отчёт работник видит в «Отчётах» — второй раз о нём не пишем. */
+    fun listSlot(reportsTitle: String): (@Composable () -> Unit)? {
+        // Передача с кнопками уже стоит в списке передач: сигнал о ней рядом был бы повтором.
+        val shown = if (staffSession == null) signals.mine.filter { it.kind != "report_confirm" }
+            else signals.mine.filterNot { signal -> signal.kind.startsWith(HANDOVER_SIGNAL) && handoverInbox.any { it.id == signal.subjectId } }
+        val reportList = reportsSlot(reportsTitle, reports.waiting)
+        val message = signals.notice != null || signals.error != null
+        if (shown.isEmpty() && !message && reportList == null) return null
+        val actions = SignalActions(signalActions.act) { signal ->
+            val known = applications.firstOrNull { staffSession == null && it.id == signal.taskNumber && !signal.kind.startsWith("report_") }
+            if (known != null) openWorkerTask(known) else signalActions.open(signal)
+        }
+        return { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SignalBlock("Сигналы", shown, signals, actions, onAll = if (staffSession != null) ({ showSignals(SignalTab.MINE) }) else null)
+            reportList?.invoke()
+        } }
+    }
     // Нажали на уведомление: открыть заявку (или главный экран). До входа запрос ждёт, после — выполняется один раз.
     LaunchedEffect(pushOpen, session?.login, staffSession?.id) {
         val open = pushOpen ?: return@LaunchedEffect
@@ -774,9 +1162,18 @@ fun WorkApp(
         scope.launch { when {
             open.screen == "resident_chat" -> { area = StaffArea.HOME; notice = appContext.getString(R.string.staff_push_resident_chat_hint) }
             open.screen == "login_request" -> loginRequestCheck++
+            open.screen == "offers" -> { selected = null; area = StaffArea.HOME; refreshOffers() }
+            open.screen == "report" && open.requestId.isNotBlank() -> token?.let { reports.load(it, open.requestId, ::applyUnauthorized) }
+            open.type.startsWith(HANDOVER_SIGNAL) && staffSession != null -> showHandovers()
+            // Сводка и сигнал не о заявке (например, об отключении) открывают раздел «Сигналы».
+            open.type == "digest" && staffSession != null -> showSignals(SignalTab.DIGEST)
+            open.signalId.isNotBlank() && applicationId == null && staffSession != null -> showSignals(SignalTab.MINE)
             open.screen == "application" && applicationId != null && staffSession != null -> {
                 loading = true
-                try { openStaffApplication(applicationId) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
+                try { openStaffApplication(applicationId) } catch (failure: Exception) {
+                    // Сигнал прав не добавляет: заявку другой службы ядро не откроет, но сам сигнал человек увидеть и принять может.
+                    if (open.signalId.isNotBlank() && (failure as? WorkerApiException)?.status.let { it == 403 || it == 404 }) showSignals(SignalTab.MINE) else applyUnauthorized(failure)
+                } finally { loading = false }
             }
             open.screen == "application" && applicationId != null -> {
                 val known = applications.firstOrNull { it.id == applicationId }
@@ -786,6 +1183,34 @@ fun WorkApp(
             else -> area = StaffArea.HOME
         } }
     }
+    /** Ответ на предложение. Отказ ядра («уже взял другой») показываем его словами и сразу обновляем список. */
+    fun answerOffer(offer: ru.urbelyx.staff.network.WorkerOffer, reason: ru.urbelyx.staff.network.OfferDeclineReason?) {
+        val activeApi = api ?: return
+        val activeToken = token ?: return
+        if (offers.busy != null) return
+        scope.launch {
+            error = null; notice = null
+            quietRefresh.outdated()
+            try {
+                if (reason == null) {
+                    val mine = offers.accept(activeApi, activeToken, offer)
+                    applications = applications.filterNot { it.id == mine.id } + mine
+                } else offers.decline(activeApi, activeToken, offer, reason)
+                ru.urbelyx.staff.offline.NewWorkCheckWorker.dismissOffer(appContext, offer.number)
+                notice = appContext.getString(if (reason == null) R.string.staff_offer_accepted else R.string.staff_offer_declined, offer.number)
+                // Заявка уже моя: сбой обновления списка этого не отменяет.
+                if (reason == null) runCatching { refreshList() }
+            } catch (failure: IOException) { error = appContext.getString(R.string.staff_offer_offline) }
+            catch (failure: WorkerApiException) {
+                if (failure.status == 409 || failure.status == 404) {
+                    ru.urbelyx.staff.offline.NewWorkCheckWorker.dismissOffer(appContext, offer.number)
+                    refreshOffers(); error = failure.message
+                } else applyUnauthorized(failure)
+            } catch (failure: Exception) { applyUnauthorized(failure) }
+        }
+    }
+    // При возвращении в приложение предложения приходят вместе со списком (refreshListQuietly).
+    LaunchedEffect(session?.login) { if (session == null) offers.clear() else refreshOffers() }
     fun answerLoginRequest(request: ru.urbelyx.staff.network.PanelLoginRequest, number: String?) {
         val activeApi = staffApi ?: return
         val activeToken = token ?: return
@@ -830,21 +1255,26 @@ fun WorkApp(
     val drawerState = androidx.compose.runtime.key(session?.login, staffSession?.id) { androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed) }
     val (openMenu, closeMenu) = rememberMenuActions(drawerState)
     // Системная «Назад»: шаг вверх по экранам, как стрелка в шапке; с главного списка — свернуть приложение (BackNavigation.kt).
+    val workersOnScreen by rememberWorkersShown({ staffSession }, { workersOpen }, { area })
     val backStep = backStep(
         signedIn = session != null, syncSheetOpen = syncSheetOpen, menuOpen = drawerState.isOpen, showReadiness = showReadiness, area = area,
-        staffApplicationOpen = foremanSelected != null, workersOpen = staffSession != null && workersOpen, workerCardOpen = workerCard != null,
+        staffApplicationOpen = foremanSelected != null, workersOpen = workersOnScreen && !(workersAreHome(staffSession) && workerCard == null), workerCardOpen = workerCard != null,
         workerTaskOpen = selected != null,
-        sectionOpen = staffSession != null && sectionState.isOpen, sectionCardOpen = sectionState.card != null,
+        sectionOpen = staffSession != null && sectionState.isOpen, sectionCardOpen = sectionState.card != null, reportOpen = reports.open != null,
+        signalsOpen = staffSession != null && signals.tab != null, newTaskOpen = newTask.shownTo(staffSession?.id?.toString()),
     )
     androidx.activity.compose.BackHandler(enabled = backStep != null) {
         when (backStep) {
             BackStep.CLOSE_SYNC_SHEET -> syncSheetOpen = false
             BackStep.CLOSE_MENU -> closeMenu()
             BackStep.CLOSE_READINESS -> showReadiness = false
+            BackStep.CLOSE_REPORT -> reports.close()
             BackStep.CLOSE_STAFF_APPLICATION -> {
                 foremanSelected = null; foremanAssigneePickerOpen = false; error = null; notice = null
                 reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap()
             }
+            BackStep.CLOSE_NEW_TASK -> { newTask.close(); error = null; notice = null }
+            BackStep.CLOSE_SIGNALS -> signals.close()
             BackStep.CLOSE_SECTION_CARD -> sectionState.closeCard()
             BackStep.CLOSE_SECTION -> { sectionState.close(); area = StaffArea.WORK; error = null; notice = null }
             BackStep.CLOSE_WORKER_CARD -> { workerCard = null; error = null; notice = null }
@@ -879,17 +1309,19 @@ fun WorkApp(
                 val reload: () -> Unit = { scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } }
                 ru.urbelyx.staff.design.ui.RoleDrawerSheet(
                     roleSession,
-                    sections = staff.modules.filter { it.isServerView }.sortedBy { it.order }
+                    sections = listOf(ru.urbelyx.staff.design.ui.DrawerSection(SIGNALS_SECTION, "Сигналы", "signal")) + staff.modules.filter { it.isServerView }.sortedBy { it.order }
                         .map { ru.urbelyx.staff.design.ui.DrawerSection(it.id, it.title.orEmpty(), it.icon) },
-                    selectedSection = sectionState.sectionId,
-                    onSection = { id ->
+                    selectedSection = if (signals.tab != null) SIGNALS_SECTION else sectionState.sectionId,
+                    onSection = section@{ id ->
                         closeMenu()
+                        if (id == SIGNALS_SECTION) { showSignals(SignalTab.MINE); return@section }
+                        signals.close()
                         workersOpen = false; workerCard = null; foremanSelected = null; area = StaffArea.WORK; error = null; notice = null
                         sectionState.open(id)
                         runSection { activeApi, activeToken -> sectionState.reload(activeApi, activeToken, sectionFailure) }
                     },
                     selected = when {
-                        workersOpen -> ru.urbelyx.staff.model.Destination.WORKERS
+                        workersOnScreen -> ru.urbelyx.staff.model.Destination.WORKERS
                         area == StaffArea.MORE -> ru.urbelyx.staff.model.Destination.MORE
                         reviewing -> ru.urbelyx.staff.model.Destination.REVIEW
                         else -> ru.urbelyx.staff.model.Destination.QUEUE
@@ -899,8 +1331,9 @@ fun WorkApp(
                     onSelect = { destination ->
                         closeMenu()
                         sectionState.close()
+                        signals.close()
                         workersOpen = destination == ru.urbelyx.staff.model.Destination.WORKERS
-                        if (workersOpen) { workerCard = null; scope.launch { loading = true; try { refreshWorkers() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } }
+                        if (workersOpen) { workerCard = null; area = StaffArea.WORK; scope.launch { loading = true; try { refreshWorkers() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } }
                         else when (destination) {
                             ru.urbelyx.staff.model.Destination.MORE -> area = StaffArea.MORE
                             ru.urbelyx.staff.model.Destination.REVIEW -> { area = StaffArea.WORK; if (queueFilter != "awaiting_review") { queueFilter = "awaiting_review"; reload() } }
@@ -921,13 +1354,16 @@ fun WorkApp(
             containerColor = ru.urbelyx.staff.design.ui.staffPalette.canvas,
             topBar = {
                 val workerView = session != null && staffSession == null && area != StaffArea.MORE
-                if (workerView && selected != null) {
+                val report = reports.open
+                if (session != null && report != null) {
+                    ru.urbelyx.staff.design.ui.TopBar("Отчёт по №${report.taskNumber}", report.workTypeTitle.ifBlank { null }, onBack = { reports.close() }, backTag = "report_back")
+                } else if (workerView && selected != null) {
                     ru.urbelyx.staff.design.ui.TopBar(selected!!.application.publicNumber, selected!!.application.topic, onBack = { selected = null; error = null; notice = null }) {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = pendingSummary.waiting, failed = pendingSummary.problems, onClick = { syncSheetOpen = true })
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = pendingSummary.waiting, failed = pendingSummary.problems, onClick = { syncSheetOpen = true })
                     }
                 } else if (workerView) {
                     ru.urbelyx.staff.design.ui.TopBar(stringResource(R.string.staff_my_applications), session!!.displayName.ifBlank { session!!.login }, onMenu = openMenu) {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = pendingSummary.waiting, failed = pendingSummary.problems, onClick = { syncSheetOpen = true })
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = pendingSummary.waiting, failed = pendingSummary.problems, onClick = { syncSheetOpen = true })
                         IconButton(onClick = {
                             scope.launch {
                                 loading = true; error = null
@@ -939,24 +1375,32 @@ fun WorkApp(
                     ru.urbelyx.staff.design.ui.TopBar(foremanSelected!!.publicNumber, foremanSelected!!.topic, onBack = {
                         foremanSelected = null; foremanAssigneePickerOpen = false; error = null; notice = null
                         reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap()
-                    }) { ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true }) }
+                    }) { ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true }) }
+                } else if (session != null && newTask.shownTo(staffSession?.id?.toString())) {
+                    StateTopBar("Новая заявка", null, HeaderNetwork(offlineMode, listStale, staffPendingSummary.waiting, staffPendingSummary.problems), onNetwork = { syncSheetOpen = true },
+                        onBack = { newTask.close(); error = null; notice = null }, backTag = "new_task_back")
+                } else if (session != null && staffSession != null && signals.tab != null) {
+                    ru.urbelyx.staff.design.ui.TopBar("Сигналы", session!!.displayName.takeIf { it.isNotBlank() }, onMenu = openMenu) {
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode || signals.stale && signals.unreachable, stale = listStale || signals.stale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                        IconButton(onClick = { scope.launch { token?.let { signals.refresh(it) } } }, modifier = Modifier.testTag("refresh_signals")) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.staff_refresh)) }
+                    }
                 } else if (session != null && staffSession != null && sectionState.isOpen) {
                     val sectionTitle = staffSession!!.modules.firstOrNull { it.id == sectionState.sectionId }?.title ?: sectionState.page?.title.orEmpty()
                     if (sectionState.card != null) ru.urbelyx.staff.design.ui.TopBar(sectionTitle, null, onBack = { sectionState.closeCard() }, backTag = "section_card_back") {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
                     } else ru.urbelyx.staff.design.ui.TopBar(sectionTitle, session!!.displayName.takeIf { it.isNotBlank() }, onMenu = openMenu) {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
                         IconButton(onClick = { runSection { activeApi, activeToken -> sectionState.reload(activeApi, activeToken, sectionFailure) } },
                             enabled = !sectionState.loading, modifier = Modifier.testTag("refresh_section")) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.staff_refresh)) }
                     }
-                } else if (session != null && staffSession != null && workersOpen && staffSession!!.hasModule("workers")) {
+                } else if (session != null && staffSession != null && workersOnScreen) {
                     val card = workerCard
                     if (card != null) ru.urbelyx.staff.design.ui.TopBar("Исполнитель", card.worker.departments.joinToString(", ") { it.name }.ifBlank { null },
                         onBack = { workerCard = null; error = null; notice = null }, backTag = "worker_card_back") {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
                     } else ru.urbelyx.staff.design.ui.TopBar("Исполнители",
                         listOf(foremanDepartments.firstOrNull { it.id == workersDepartmentId }?.name ?: "Все ЖЭУ", session!!.displayName).filter { it.isNotBlank() }.joinToString(" · "), onMenu = openMenu) {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
                         IconButton(onClick = {
                             scope.launch {
                                 loading = true; error = null
@@ -965,13 +1409,15 @@ fun WorkApp(
                         }, enabled = !loading, modifier = Modifier.testTag("refresh_workers")) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.staff_refresh)) }
                     }
                 } else if (session != null && staffSession != null && area != StaffArea.MORE) {
-                    val departmentName = foremanDepartments.firstOrNull { it.id == foremanDepartmentId }?.name.orEmpty()
-                    ru.urbelyx.staff.design.ui.TopBar(
+                    val departmentName = if (foremanDepartmentId == ru.urbelyx.staff.network.ALL_SERVICES) ALL_SERVICES_TITLE else foremanDepartments.firstOrNull { it.id == foremanDepartmentId }?.name.orEmpty()
+                    StateTopBar(
                         if (queueFilter == "awaiting_review") "На проверке" else "Очередь",
                         listOf(departmentName, session!!.displayName).filter { it.isNotBlank() }.joinToString(" · "),
+                        HeaderNetwork(offlineMode, listStale, staffPendingSummary.waiting, staffPendingSummary.problems), onNetwork = { syncSheetOpen = true },
                         onMenu = openMenu,
                     ) {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                        if (CREATE_CAPABILITY in staffSession!!.capabilities) IconButton(onClick = { error = null; notice = null; newTask.openFor(staffSession!!.id.toString()) },
+                            modifier = Modifier.testTag("new_task")) { Icon(Icons.Default.Add, contentDescription = "Новая заявка") }
                         IconButton(onClick = {
                             scope.launch {
                                 loading = true; error = null
@@ -988,7 +1434,7 @@ fun WorkApp(
                         onBack = if (detailOpen) ({ selected = null; foremanSelected = null; error = null; notice = null }) else null,
                         onMenu = if (detailOpen) null else openMenu,
                     ) {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = if (staffSession != null) staffPendingSummary.waiting else pendingSummary.waiting, failed = if (staffSession != null) staffPendingSummary.problems else pendingSummary.problems, onClick = { syncSheetOpen = true })
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = if (staffSession != null) staffPendingSummary.waiting else pendingSummary.waiting, failed = if (staffSession != null) staffPendingSummary.problems else pendingSummary.problems, onClick = { syncSheetOpen = true })
                         if (!detailOpen && area == StaffArea.WORK) IconButton(onClick = {
                             scope.launch {
                                 loading = true; error = null
@@ -1001,7 +1447,7 @@ fun WorkApp(
                                 busy = true
                                 try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, token!!, if (staffSession != null) "staff" else "worker", appVersionName); if (staffSession != null) staffApi?.logout(token!!) else api?.logout(token!!) } } catch (_: Exception) { }
                                 staffProfileKey?.let { key -> runCatching { withContext(Dispatchers.IO) { offlineRepository.staffLists.clear(key) } } }
-                                vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); selected = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
+                                vault.clear(); token = null; session = null; staffSession = null; newTask.clear(); applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null; selected = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
                             }
                         }, enabled = !busy, modifier = Modifier.testTag("logout")) { Text(stringResource(R.string.staff_sign_out), color = ru.urbelyx.staff.design.ui.staffPalette.onBar, fontWeight = FontWeight.SemiBold) }
                     }
@@ -1009,8 +1455,8 @@ fun WorkApp(
             },
         ) { insets ->
             // Плавная смена экранов: новый экран проявляется за 160 мс (одна копия экрана, без двойной отрисовки).
-            val screenKey = listOf(staffSession != null, area, selected?.application?.id, foremanSelected?.id, workersOpen, workerCard?.worker?.id, showReadiness,
-                sectionState.sectionId, sectionState.card != null)
+            val screenKey = listOf(staffSession != null, area, selected?.application?.id, foremanSelected?.id, workersOnScreen, workerCard?.worker?.id, showReadiness,
+                sectionState.sectionId, sectionState.card != null, reports.open?.id, signals.tab != null, newTask.shownTo(staffSession?.id?.toString()))
             Box(Modifier.fillMaxSize().padding(insets)) {
                 androidx.compose.runtime.key(screenKey) { ru.urbelyx.staff.design.ui.FadeIn {
                 if (pendingAppUpdate != null) {
@@ -1052,8 +1498,11 @@ fun WorkApp(
                                         scheduleStaffSync()
                                         session = WorkerSession(staff.token, staff.login, staff.displayName)
                                         foremanDepartments = withContext(Dispatchers.IO) { activeApi.departments(staff.token) }
-                                        foremanDepartmentId = foremanDepartments.firstOrNull()?.id
+                                        foremanDepartmentId = null; foremanListScope = null
+                                        // Вкладку выбирал прежний человек.
+                                        queueFilter = "active"
                                         foremanApplications = emptyList(); foremanCounts = emptyMap()
+                                        workersOpen = false; workerCard = null; workersList = emptyList(); workersDepartmentId = null
                                         area = if (staff.capabilities.contains("application.completion_review")) StaffArea.WORK else StaffArea.HOME
                                         refreshForemanList()
                                     } else if (signedIn.workerSession != null) {
@@ -1155,12 +1604,29 @@ fun WorkApp(
                             }
                         },
                     )
+                    reports.open != null -> ReportScreen(
+                        report = reports.open!!, userId = reportUser, busy = reports.busy, error = reports.error, notice = reports.notice,
+                        loadPhoto = { photoId, small -> reports.photo(token!!, photoId, small) },
+                        onAction = { action -> reports.open?.let { actOnReport(it, action) } },
+                    )
+                    foremanSelected == null && newTask.shownTo(staffSession?.id?.toString()) -> NewTaskScreen(
+                        state = newTask, loadOptions = { staffApi!!.newTaskOptions(token!!) }, findHouses = { query -> staffApi!!.findHouses(token!!, query) }, onSend = ::sendNewTask,
+                    )
+                    foremanSelected == null && staffSession != null && signals.tab != null -> SignalsScreen(
+                        state = signals, actions = signalActions, onOpenTask = ::openSignalTask,
+                        tabs = SignalTab.entries.filter {
+                            when (it) { SignalTab.MINE -> true; SignalTab.DIGEST -> "signals.digest" in staffSession!!.capabilities; else -> "queue.read" in staffSession!!.capabilities }
+                        },
+                        onTab = { tab -> scope.launch { token?.let { signals.show(it, tab) } } },
+                    )
                     foremanSelected != null -> if (staffSession?.capabilities?.contains("application.history.read") == true) {
                         AdsReviewScreen(
                             aiSuggestions = cardAiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(),
                             onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
                             application = foremanSelected!!, reports = reviewReports, history = reviewHistory, photos = reviewPhotos,
-                            pending = pendingReview, canReview = staffSession?.capabilities?.contains("application.completion_review") == true,
+                            pending = pendingReview,
+                            // Свою работу ядро принять не даст (own_work): кнопок «Принять» и «Вернуть» под ней нет.
+                            canReview = staffSession?.let { "application.completion_review" in it.capabilities && foremanSelected?.assigneeUserId != it.id } == true,
                             loading = busy || loading, error = error, notice = notice,
                             onOpenPhoto = { attachmentId -> scope.launch {
                                 busy = true; error = null
@@ -1170,14 +1636,14 @@ fun WorkApp(
                             onAccept = { report -> scope.launch { try {
                                 val profile = staffSession ?: throw IllegalStateException("Сессия недоступна")
                                 val key = staffProfileKey ?: offlineRepository.staffProfileKey(baseUrl, profile.id).also { staffProfileKey = it }
-                                val operation = withContext(Dispatchers.IO) { offlineRepository.beginCompletionReview(key, foremanSelected!!.id, report.id, "accept", "") }
+                                val operation = withContext(Dispatchers.IO) { offlineRepository.beginCompletionReview(key, foremanSelected!!.id, report.id, "accept", "", foremanSelected!!.version) }
                                 pendingReviewOperations = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReviews(key) }
                                 executeReview(operation)
                             } catch (failure: Exception) { error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure) } } },
                             onReturn = { report, reason -> scope.launch { try {
                                 val profile = staffSession ?: throw IllegalStateException("Сессия недоступна")
                                 val key = staffProfileKey ?: offlineRepository.staffProfileKey(baseUrl, profile.id).also { staffProfileKey = it }
-                                val operation = withContext(Dispatchers.IO) { offlineRepository.beginCompletionReview(key, foremanSelected!!.id, report.id, "return", reason) }
+                                val operation = withContext(Dispatchers.IO) { offlineRepository.beginCompletionReview(key, foremanSelected!!.id, report.id, "return", reason, foremanSelected!!.version) }
                                 pendingReviewOperations = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReviews(key) }
                                 executeReview(operation)
                             } catch (failure: Exception) { error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure) } } },
@@ -1186,12 +1652,7 @@ fun WorkApp(
                             onBack = { foremanSelected = null; foremanAssigneePickerOpen = false; error = null; notice = null; reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap() },
                             canAssign = staffSession?.capabilities?.contains("application.update") == true,
                             onAssigneePickerOpen = { foremanAssigneePickerOpen = true },
-                            onLoadAssignees = { scope.launch {
-                                val departmentId = foremanDepartmentId ?: return@launch
-                                loading = true; error = null
-                                try { foremanAssignees = withContext(Dispatchers.IO) { staffApi!!.assignees(token!!, departmentId) } }
-                                catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
-                            } },
+                            onLoadAssignees = { reloadAssignees() },
                         )
                     } else ForemanApplicationScreen(
                         application = foremanSelected!!,
@@ -1201,14 +1662,7 @@ fun WorkApp(
                         canAssign = staffSession?.capabilities?.contains("application.update") == true,
                         loading = busy || loading, error = error, notice = notice,
                         onAssigneePickerOpen = { foremanAssigneePickerOpen = true },
-                        onLoadAssignees = {
-                            val departmentId = foremanDepartmentId ?: return@ForemanApplicationScreen
-                            scope.launch {
-                                loading = true; error = null
-                                try { foremanAssignees = withContext(Dispatchers.IO) { staffApi!!.assignees(token!!, departmentId) } }
-                                catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
-                            }
-                        },
+                        onLoadAssignees = { reloadAssignees() },
                         onBack = { foremanSelected = null; error = null; notice = null },
                     )
                     staffSession != null && session != null && sectionState.isOpen -> {
@@ -1222,13 +1676,13 @@ fun WorkApp(
                             onMore = { runSection { activeApi, activeToken -> sectionState.loadMore(activeApi, activeToken, sectionFailure) } },
                         )
                     }
-                    staffSession != null && session != null && workersOpen && staffSession!!.hasModule("workers") -> {
+                    staffSession != null && session != null && workersOnScreen -> {
                         val canManage = staffSession!!.modules.firstOrNull { it.id == "workers" }?.capabilities?.contains("workers.manage") == true
                         val card = workerCard
                         val workerPending = pendingStaffCommands.filter { it.path.startsWith("/workers") }
                         if (card == null) WorkersListScreen(
                             workers = workersList, departments = foremanDepartments, selectedDepartmentId = workersDepartmentId, loading = loading, error = error,
-                            pending = workerPending,
+                            pending = workerPending, onlySection = workersAreHome(staffSession),
                             onDepartmentSelected = { id -> workersDepartmentId = id; scope.launch { loading = true; try { refreshWorkers() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
                             onSelect = { item -> scope.launch { loading = true; error = null; notice = null; try { openWorker(item.id) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
                             onDropPending = { command -> scope.launch { withContext(Dispatchers.IO) { offlineRepository.dropStaffCommand(command) } } },
@@ -1271,14 +1725,18 @@ fun WorkApp(
                             departments = foremanDepartments,
                             selectedDepartmentId = foremanDepartmentId,
                             loading = loading, error = error,
-                            onDepartmentSelected = { selectedId -> foremanDepartmentId = selectedId; scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
+                            onDepartmentSelected = { selectedId -> if (selectedId != foremanDepartmentId) foremanCounts = emptyMap(); foremanDepartmentId = selectedId; scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
                             filter = queueFilter,
                             showDispatchFilters = staffSession?.capabilities?.contains("queue.read") == true,
-                            filterCounts = foremanCounts,
+                            filterCounts = foremanCounts, cutFrom = foremanCutFrom,
+                            listKnown = foremanListScope == "$foremanDepartmentId:$queueFilter", listState = queueListState, offline = offlineMode,
+                            allServices = seesAllServices(staffSession, foremanDepartments),
                             pendingReviews = pendingReviewOperations,
+                            reports = listSlot("Отчёты ждут"),
                             aiSuggestions = aiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(), aiEnabled = !busy,
                             onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
                             onAiOpen = { suggestion -> scope.launch { loading = true; error = null; try { openStaffApplication(suggestion.applicationId) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
+                            handovers = if (handoverInbox.isEmpty() && handoverNotice == null) null else ({ HandoverInbox(handoverInbox, !busy && !loading, handoverNotice, handoverActions) }),
                             onOpenPendingReview = { operation -> scope.launch { loading = true; error = null; try { openStaffApplication(operation.applicationId) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
                             onFilter = { value -> queueFilter = value; scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
                             onRefresh = { scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
@@ -1290,7 +1748,7 @@ fun WorkApp(
                                     loading = true; error = null
                                     try {
                                         openStaffApplication(item.id)
-                                        foremanDepartmentId?.let { departmentId -> foremanAssignees = withContext(Dispatchers.IO) { staffApi!!.assignees(token!!, departmentId) } }
+                                        loadAssignees()
                                         foremanAssigneePickerOpen = true
                                     } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
                                 }
@@ -1314,7 +1772,7 @@ fun WorkApp(
                                 busy = true
                                 try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, token!!, "staff", appVersionName); staffApi?.logout(token!!) } } catch (_: Exception) { }
                                 staffProfileKey?.let { key -> runCatching { withContext(Dispatchers.IO) { offlineRepository.staffLists.clear(key) } } }
-                                vault.clear(); token = null; session = null; staffSession = null; foremanApplications = emptyList(); foremanCounts = emptyMap(); foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
+                                vault.clear(); token = null; session = null; staffSession = null; newTask.clear(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
                             }
                         })
                     }
@@ -1323,7 +1781,7 @@ fun WorkApp(
                         busy = busy || storingPhotos,
                         error = error,
                         notice = notice,
-                        draft = cachedDraft,
+                        draft = cachedDraft?.takeIf { it.profileKey == profileKey },
                         queued = queuedOperations,
                         attachmentCount = attachmentCount,
                         offline = offlineMode,
@@ -1355,12 +1813,13 @@ fun WorkApp(
                                 finally { busy = false }
                             }
                         },
-                        onComplete = { id, report, photoUris, fieldResult ->
+                        onComplete = { id, report, _, fieldResult, performedAt ->
                             scope.launch {
                                 busy = true; error = null; notice = null
                                 try {
                                     val key = profileKey ?: error("Профиль не подтверждён")
-                                    val op = withContext(Dispatchers.IO) { offlineRepository.enqueueCompletion(key, selected!!.application, report, fieldResult) }
+                                    val op = withContext(Dispatchers.IO) { offlineRepository.enqueueCompletion(key, selected!!.application, report, fieldResult,
+                                        performedAt = performedAt ?: System.currentTimeMillis(), keepPhotoIds = reports.photosToKeep(id, reportUser)) }
                                     WorkerOutboxSyncWorker.enqueue(appContext, key, session!!.login)
                                     noticeOperationId = op.operationId
                                     notice = appContext.getString(R.string.staff_saved_on_phone)
@@ -1395,9 +1854,11 @@ fun WorkApp(
                         createCameraCaptureUri = createCameraCaptureUri,
                         cleanupCameraCapture = cleanupCameraCapture,
                         takePendingCameraCapture = takePendingCameraCapture,
-                        residentTalk = workerTalk.takeIf { it.visible }?.let { talk -> @Composable {
+                        residentTalk = workerTalk.takeIf { it.visible && selectedAssignmentState == "ACTIVE" }?.let { talk -> @Composable {
                             ResidentTalkCard(talk, enabled = true, loadPhoto = { photoId, small -> api!!.residentPhoto(token!!, selected!!.application.id, photoId, small) }, onRead = null)
                         } },
+                        reports = reportsSlot("Отчёты по заявке", reports.ofTask),
+                        failedPhotos = failedPhotos,
                     )
                     else -> when (area) {
                         StaffArea.HOME, StaffArea.WORK -> WorkerTasksScreen(
@@ -1406,7 +1867,13 @@ fun WorkApp(
                             unsentApplicationIds = pendingSummary.items.mapTo(mutableSetOf()) { it.applicationId },
                             busy = loading,
                             error = error,
-                            onSelect = openWorkerTask,
+                            onSelect = { notice = null; openWorkerTask(it) },
+                            offers = offers.items,
+                            offerBusy = offers.busy,
+                            onAcceptOffer = { answerOffer(it, null) },
+                            onDeclineOffer = { offers.declining = it },
+                            notice = notice,
+                            reports = listSlot("Отчёты"),
                         )
                         StaffArea.OBJECTS -> UnavailableCoreSection(appContext.getString(R.string.staff_nav_houses), appContext.getString(R.string.staff_houses_detail_unavailable))
                         StaffArea.MESSAGES -> UnavailableCoreSection(appContext.getString(R.string.staff_nav_messages), appContext.getString(R.string.staff_messages_detail_unavailable))
@@ -1436,7 +1903,7 @@ fun WorkApp(
             val summary = if (staffSession != null) staffPendingSummary else pendingSummary
             val numbers = (applications.map { it.id to it.publicNumber } + foremanApplications.map { it.id to it.publicNumber }).toMap()
             ru.urbelyx.staff.design.ui.SyncSheet(
-                offline = offlineMode,
+                offline = offlineMode, stale = listStale,
                 rows = summary.items.map { item -> syncRow(item, numbers[item.applicationId]) },
                 onDismiss = { syncSheetOpen = false },
                 onSend = {
@@ -1454,6 +1921,7 @@ fun WorkApp(
         }
         }
         }
+        offers.declining?.let { offer -> OfferDeclineDialog(offer, onPick = { answerOffer(offer, it) }, onBack = { offers.declining = null }) }
         if (foremanAssigneePickerOpen) ForemanAssigneePickerDialog(
             assignees = foremanAssignees,
             selectedAssigneeId = foremanSelected?.assigneeUserId,
@@ -1607,6 +2075,18 @@ internal fun syncRow(item: ru.urbelyx.staff.offline.PendingItem, publicNumber: S
         ru.urbelyx.staff.offline.PendingItem.Kind.REVIEW_RETURN -> Icons.Default.Refresh to "Возврат $number на доработку"
     }
     return ru.urbelyx.staff.design.ui.SyncRow(icon, title, item.problem)
+}
+
+/** Не дошли до ядра у вошедшего сотрудника. Ответ ядра с отказом и неудачный вход — не потеря связи. */
+internal fun lostConnection(failure: Exception, staff: Boolean): Boolean = staff && failure is IOException
+
+/** Ядро не ответило или ответило сбоем: список на экране мог устареть. */
+internal fun coreUnavailable(failure: Exception): Boolean = failure is IOException || (failure is WorkerApiException && failure.status >= 500)
+
+/** Что-то, что на этом экране ещё ждало отправки, дошло до ядра. Отправленное раньше, до открытия экрана, не считается. */
+internal fun newlyDelivered(before: List<WorkerOutboxEntity>, now: List<WorkerOutboxEntity>): Boolean {
+    val waiting = before.filter { it.state != "ACKED" }.mapTo(mutableSetOf()) { it.operationId }
+    return now.any { it.state == "ACKED" && it.operationId in waiting }
 }
 
 /** Какую заявку открыть снова после пересоздания экрана: только ту, что ещё есть в списке исполнителя. */

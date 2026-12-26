@@ -86,4 +86,90 @@ class StaffPushMessageTest {
         assertEquals(StaffPushChannel.INCIDENT, StaffPushMessage.parse(core("emergency"))!!.channel)
         assertEquals("application", StaffPushMessage.parse(core("escalated"))!!.screen)
     }
+
+    /** Просьба и спор ведут к списку передач: заявку чужой службы ядро до согласия не покажет. */
+    @Test fun handoverPushesOpenTheListAndResultsUseTheTransferChannel() {
+        fun core(type: String, channel: String) = StaffPushMessage.parse(mapOf("type" to type, "channel" to channel, "screen" to "task", "title" to "Вам передают заявку №41",
+            "taskId" to "0b5e1c1e-7a5b-4d55-9a3e-5b7d0f4a1c22", "number" to "41"))!!
+        listOf("transfer_request", "transfer_dispute").forEach { type ->
+            assertEquals("home", core(type, "escalated").screen)
+            assertEquals(type, core(type, "escalated").type)
+        }
+        listOf("handover_moved", "handover_kept").forEach { type ->
+            assertEquals("application", core(type, type).screen)
+            assertEquals(StaffPushChannel.TRANSFER, core(type, type).channel)
+        }
+        assertEquals(StaffPushChannel.INCIDENT, core("handover_emergency", "handover_emergency").channel)
+    }
+
+    /** Запись исполнителя видит диспетчер: уведомление показывается и открывает заявку. */
+    @Test fun workerNoteOpensTheTask() {
+        val note = StaffPushMessage.parse(mapOf("type" to "task_note", "channel" to "task_note", "screen" to "task", "title" to "Запись по заявке №41",
+            "taskId" to "0b5e1c1e-7a5b-4d55-9a3e-5b7d0f4a1c22", "number" to "41"))!!
+        assertEquals("application", note.screen)
+        assertEquals(41L, note.applicationId)
+        assertEquals(StaffPushChannel.REPORT_REVIEW, note.channel)
+        assertNull(note.pollingKey)
+    }
+
+    /** Предложение и его снятие: один номер уведомления, чтобы второе убрало первое. */
+    @Test fun offerOpensOffersAndOfferClosedStaysSilent() {
+        fun core(kind: String) = StaffPushMessage.parse(mapOf("type" to kind, "channel" to kind, "screen" to "offers", "title" to "Вам предложена заявка №41",
+            "body" to "Течь", "lockText" to "Предложена заявка", "number" to "41"))!!
+        val offer = core("offer")
+        assertEquals("offers", offer.screen)
+        assertEquals(StaffPushChannel.OFFER, offer.channel)
+        assertTrue(offer.channel.urgent)
+        assertEquals("offer:41", offer.notificationKey)
+        assertFalse(offer.isOfferClosed)
+        assertTrue(core("offer_closed").isOfferClosed)
+    }
+
+    /** Сигнал «никто не принял» и проверка раз в 15 минут говорят об одном: второй раз не звонит. */
+    @Test fun dispatchSignalsShareTheKeyWithUnassigned() {
+        for (type in listOf("not_accepted", "needs_manual")) {
+            assertEquals("unassigned:9", StaffPushMessage.parse(data("type" to type, "channel" to "escalated", "number" to "9"))!!.pollingKey)
+        }
+    }
+
+    @Test fun reportFromCoreOpensTheReportAndDoesNotReplaceTheReviewNotification() {
+        val id = "3f2b8c1e-0000-4000-8000-000000000001"
+        val waiting = StaffPushMessage.parse(data("type" to "report_review", "channel" to "report_review", "screen" to "report", "reportId" to id, "number" to "42"))!!
+        assertEquals("report", waiting.screen)
+        assertEquals(id, waiting.requestId)
+        assertEquals(StaffPushChannel.REPORT_REVIEW, waiting.channel)
+        assertNull(waiting.pollingKey)
+        val review = StaffPushMessage.parse(data("type" to "review", "channel" to "review", "screen" to "task", "number" to "42"))!!
+        assertEquals("review:42", review.pollingKey)
+        assertFalse(waiting.notificationKey == review.notificationKey)
+        assertEquals(StaffPushChannel.REPORT_RETURNED, StaffPushMessage.parse(data("type" to "report_rejected", "screen" to "report", "reportId" to id))!!.channel)
+        assertEquals(StaffPushChannel.REPORT_RETURNED, StaffPushMessage.parse(data("type" to "report_confirm", "channel" to "returned", "screen" to "report", "reportId" to id))!!.channel)
+        assertEquals(StaffPushChannel.ASSIGNED, StaffPushMessage.parse(data("type" to "report_closed", "channel" to "report_closed", "screen" to "report", "reportId" to id))!!.channel)
+    }
+
+    /** Ровно то, что шлёт ядро: server/src/modules/signals/service/deliver.ts, dataOf. */
+    private fun signal(type: String, channel: String, sentAt: String, vararg extra: Pair<String, String>) = StaffPushMessage.parse(mapOf("type" to type, "channel" to channel,
+        "signalId" to "3f2b8c1e-0000-4000-8000-000000000009", "signalKind" to type, "title" to "Сигнал", "lockText" to "Сигнал", "sentAt" to sentAt, *extra))!!
+
+    @Test fun repeatedSignalReplacesTheLineButIsANewEventForTheFifteenMinuteCheck() {
+        val task = arrayOf("screen" to "task", "number" to "577")
+        val first = signal("emergency", "emergency", "2026-12-23T05:00:00.000Z", *task)
+        val again = signal("emergency", "emergency", "2026-12-23T05:05:00.000Z", *task)
+        assertEquals(StaffPushChannel.INCIDENT, first.channel)
+        assertEquals("application", first.screen)
+        assertEquals(first.notificationKey, again.notificationKey)
+        assertEquals(1, first.deliveredKeys.size)
+        assertFalse(first.deliveredKeys == again.deliveredKeys)
+    }
+
+    @Test fun signalsThatNeedAnAnswerUseTheUrgentChannel() {
+        for (type in listOf("escalated", "unclassified", "not_accepted", "needs_manual", "transfer_request", "transfer_dispute", "outage_check", "unparsed")) {
+            val message = signal(type, "escalated", "2026-12-23T05:00:00.000Z", "screen" to "home")
+            assertEquals(StaffPushChannel.ESCALATED, message.channel)
+            assertTrue(message.channel.urgent)
+            assertEquals("home", message.screen)
+        }
+        assertEquals(listOf("review:577", "signal:3f2b8c1e-0000-4000-8000-000000000009:1798002000000"),
+            signal("review", "review", "2026-12-23T05:00:00.000Z", "screen" to "task", "number" to "577").deliveredKeys)
+    }
 }
