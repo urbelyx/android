@@ -39,6 +39,11 @@ const val EXCEPTION_CLOSE_CAPABILITY = "application.exception_close"
 const val RESIDENT_REPLY_CAPABILITY = "application.resident_reply"
 /** Работа ещё не начата. Начатую ядро без выезда не закроет: по ней нужен отчёт. */
 private val NOT_STARTED = setOf("new", "needs_clarification")
+const val CANCEL_CAPABILITY = "application.cancel"
+/** Сданную, закрытую и отменённую заявку ядро не отменяет. */
+private val CANCELLABLE = setOf("new", "needs_clarification", "in_progress")
+/** Почему отменяют: те же ответы, что в панели. Консультация и «решено по телефону» — это «Без выезда». */
+internal val CANCEL_REASONS = listOf("Повтор другой заявки", "Ошибка при вводе", "Житель отказался")
 internal const val RESOLVE_NOTE_MAX = 2000
 internal const val RESIDENT_REPLY_MAX = 3500
 
@@ -47,29 +52,51 @@ internal fun extraActionsFor(application: ForemanApplication, capabilities: Set<
     (EXCEPTION_CLOSE_CAPABILITY in capabilities && application.status in NOT_STARTED) to
         (RESIDENT_REPLY_CAPABILITY in capabilities && application.residentReachable)
 
+internal fun canCancel(application: ForemanApplication, capabilities: Set<String>): Boolean =
+    CANCEL_CAPABILITY in capabilities && application.status in CANCELLABLE
+
 /**
- * «Без выезда» и «Ответить жителю» в карточке заявки. Обе кнопки — с окном: в первом выбирают, чем закончилось,
+ * «Без выезда», «Ответить жителю» и «Отменить заявку» в карточке заявки. Все кнопки — с окном: в первом выбирают, чем закончилось,
  * и пишут, что ответили жителю; во втором ответ уходит жителю в его чат.
  */
 @Composable
 fun ApplicationExtraActions(
     application: ForemanApplication, capabilities: Set<String>, busy: Boolean,
     onWithoutVisit: (ResolveKind, note: String) -> Unit, onResidentReply: (text: String) -> Unit,
+    onCancel: (reason: String) -> Unit,
 ) {
     val (canClose, canReply) = extraActionsFor(application, capabilities)
-    if (!canClose && !canReply) return
+    val canCancel = canCancel(application, capabilities)
+    if (!canClose && !canReply && !canCancel) return
     val p = staffPalette
     var closing by rememberSaveable(application.id) { mutableStateOf(false) }
     var replying by rememberSaveable(application.id) { mutableStateOf(false) }
     var kind by rememberSaveable(application.id) { mutableStateOf(ResolveKind.CONSULTATION) }
     var note by rememberSaveable(application.id) { mutableStateOf("") }
     var reply by rememberSaveable(application.id) { mutableStateOf("") }
+    var cancelling by rememberSaveable(application.id) { mutableStateOf(false) }
+    var cancelReason by rememberSaveable(application.id) { mutableStateOf(CANCEL_REASONS.first()) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (canReply) SecondaryButton("Ответить жителю", onClick = { replying = true }, enabled = !busy, icon = Icons.AutoMirrored.Outlined.Reply,
             modifier = Modifier.testTag("card_resident_reply"), height = 52.dp)
         if (canClose) SecondaryButton("Без выезда", onClick = { closing = true }, enabled = !busy, icon = Icons.Outlined.Lock,
             modifier = Modifier.testTag("card_without_visit"), height = 52.dp)
+        // Необратимое — последним и не кнопкой того же веса (П8).
+        if (canCancel) TextButton(onClick = { cancelling = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("card_cancel")) {
+            Text("Отменить заявку", color = p.danger, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
+    if (cancelling) AlertDialog(
+        onDismissRequest = { cancelling = false },
+        title = { Text("Почему отменить заявку?") },
+        text = { CancelForm(cancelReason) { cancelReason = it } },
+        confirmButton = {
+            TextButton(onClick = { cancelling = false; onCancel(cancelReason) }, enabled = !busy, modifier = Modifier.testTag("cancel_confirm")) {
+                Text("Отменить заявку", color = p.danger, fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = { TextButton(onClick = { cancelling = false }) { Text("Не отменять") } },
+    )
     if (closing) AlertDialog(
         onDismissRequest = { closing = false },
         title = { Text("Закрыть без выезда") },
@@ -96,6 +123,24 @@ fun ApplicationExtraActions(
         },
         dismissButton = { TextButton(onClick = { replying = false }) { Text("Отмена") } },
     )
+}
+
+/** Причина отмены. При крупном шрифте листается. */
+@Composable
+internal fun CancelForm(reason: String, onReason: (String) -> Unit) {
+    val p = staffPalette
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        Column(Modifier.selectableGroup()) {
+            CANCEL_REASONS.forEachIndexed { index, option ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = option == reason, role = Role.RadioButton) { onReason(option) }.testTag("cancel_reason_$index"),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = option == reason, onClick = null)
+                    Text(option, Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp), color = p.ink, fontSize = 16.sp, lineHeight = 21.sp)
+                }
+            }
+        }
+        Text("Вернуть отменённую заявку нельзя. Если вопрос решён без выезда, выберите «Без выезда».", Modifier.padding(top = 8.dp), color = p.muted, fontSize = 14.sp, lineHeight = 19.sp)
+    }
 }
 
 /** Чем закончилось обращение и что ответили жителю: тот же выбор, что в панели. При крупном шрифте листается. */

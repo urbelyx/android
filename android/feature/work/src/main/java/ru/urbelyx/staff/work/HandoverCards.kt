@@ -43,6 +43,12 @@ private const val INBOX_PREVIEW = 3
 internal fun canRequestHandover(application: ForemanApplication, capabilities: Set<String>): Boolean =
     HANDOVER_CAPABILITY in capabilities && application.status in HANDOVER_STATUSES && application.handover == null
 
+const val TRANSFER_CAPABILITY = "application.transfer"
+
+/** Передать сразу, без согласия службы, может диспетчер. Идёт просьба — вместо этого «Решить, кто делает». */
+internal fun canTransfer(application: ForemanApplication, capabilities: Set<String>): Boolean =
+    TRANSFER_CAPABILITY in capabilities && application.status in HANDOVER_STATUSES && application.handover == null
+
 /** Почему решает диспетчер; пусто — спора не было. */
 internal fun handoverCause(handover: StaffHandover): String {
     val text = when (handover.cause) {
@@ -147,14 +153,16 @@ fun rememberHandover(applicationId: Long?, handover: ApplicationHandover?, load:
     return full?.takeIf { it.id == handover?.id }
 }
 
-/** В карточке заявки: идущая передача или кнопка просьбы. */
+/** В карточке заявки: идущая передача, кнопка просьбы (начальник) или прямой передачи (диспетчер). */
 @Composable
 fun ApplicationHandoverBlock(
     application: ForemanApplication, full: StaffHandover?, capabilities: Set<String>, enabled: Boolean,
     actions: HandoverActions, onRequest: (service: HandoverService, reason: String) -> Unit,
+    onTransfer: (service: HandoverService, reason: String) -> Unit,
 ) {
     var asking by rememberSaveable(application.id) { mutableStateOf(false) }
     val handover = application.handover
+    val direct = canTransfer(application, capabilities)
     when {
         full != null -> HandoverPanel(full, enabled, actions, withTask = false)
         handover != null -> Panel {
@@ -162,10 +170,15 @@ fun ApplicationHandoverBlock(
                 HandoverHeadline(handover.dispute, handover.toServiceName, handover.respondBy, asked = false)
             }
         }
-        canRequestHandover(application, capabilities) -> SecondaryButton("Передать другой службе", onClick = { asking = true }, enabled = enabled,
+        direct || canRequestHandover(application, capabilities) -> SecondaryButton("Передать другой службе", onClick = { asking = true }, enabled = enabled,
             modifier = Modifier.testTag("card_handover"), height = 52.dp)
     }
-    if (asking) HandoverServiceDialog(
+    if (asking && direct) HandoverServiceDialog(
+        title = "Передать другой службе", hint = "Заявка уйдёт сразу, согласие службы не нужно. Исполнитель снимется, срок останется прежним.",
+        reasonLabel = "Почему передаёте", confirm = "Передать", exclude = application.departmentName,
+        load = actions.loadServices, onBack = { asking = false },
+    ) { service, reason -> asking = false; onTransfer(service, reason) }
+    else if (asking) HandoverServiceDialog(
         title = "Передать другой службе", hint = "Служба должна согласиться. До этого заявка и срок остаются у вас.",
         reasonLabel = "Почему это их работа", confirm = "Отправить просьбу", exclude = application.departmentName,
         load = actions.loadServices, onBack = { asking = false },

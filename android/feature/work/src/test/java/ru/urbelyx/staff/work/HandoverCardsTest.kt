@@ -70,7 +70,7 @@ class HandoverCardsTest {
 
     @Test fun ownRequestCanBeWithdrawnFromTheCard() {
         val brief = ApplicationHandover("h41", false, to.title, "")
-        show { ApplicationHandoverBlock(application(handover = brief), handover(canWithdraw = true), setOf(HANDOVER_CAPABILITY), true, actions) { _, _ -> } }
+        show { ApplicationHandoverBlock(application(handover = brief), handover(canWithdraw = true), setOf(HANDOVER_CAPABILITY), true, actions, { _, _ -> }) { _, _ -> } }
         compose.onNodeWithTag("handover_withdraw_41").performScrollTo().performClick()
         assertEquals(listOf("withdraw 41"), done)
         compose.onAllNodesWithTag("card_handover").assertCountEquals(0)

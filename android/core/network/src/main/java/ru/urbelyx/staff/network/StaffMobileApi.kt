@@ -127,6 +127,7 @@ class StaffMobileApi(
     private val archive = CoreArchive(http, tasks)
     private val talk = CoreResidentTalk(http, tasks)
     private val handovers = CoreHandovers(http, tasks)
+    private val newTask = CoreNewTask(http)
 
     fun login(login: String, password: String, totp: String, deviceLabel: String = "Urbelyx Staff Android"): StaffMobileSession {
         val api = StaffAppLoginApi(baseUrl, appVersionName, onAppUpdate, openConnection)
@@ -346,6 +347,23 @@ class StaffMobileApi(
     fun closeWithoutVisit(token: String, applicationId: Long, kind: ResolveKind, note: String, operationId: String): ForemanApplication = CoreTasks.toForeman(
         tasks.act(token, applicationId, "resolve", JSONObject().put("kind", kind.code).put("note", note), operationId),
     )
+
+    /** Виды работ и свои службы для новой заявки. */
+    fun newTaskOptions(token: String): NewTaskOptions = newTask.options(token)
+
+    /** Дома справочника по словам адреса, не больше шести. */
+    fun findHouses(token: String, query: String): List<HouseChoice> = newTask.houses(token, query)
+
+    /** Завести заявку: [body] из [newTaskBody]. Повтор с тем же ключом и телом возвращает ту же заявку. Ответ — её номер. */
+    fun createTask(token: String, body: String, operationId: String): Long = newTask.create(token, body, operationId).getLong("number")
+
+    /** Отменить заявку с причиной. Аварийную и сданную ядро отменить не даст. [seenVersion] — версия карточки на экране. */
+    fun cancelTask(token: String, applicationId: Long, reason: String, operationId: String, seenVersion: Int?): ForemanApplication =
+        CoreTasks.toForeman(tasks.act(token, applicationId, "cancel", JSONObject().put("reason", reason), operationId, seenVersion))
+
+    /** Передать другой службе сразу, без её согласия (диспетчер): исполнитель снимается, срок прежний. */
+    fun transferTask(token: String, applicationId: Long, serviceId: String, reason: String, operationId: String, seenVersion: Int?): ForemanApplication =
+        CoreTasks.toForeman(tasks.act(token, applicationId, "transfer", JSONObject().put("serviceId", serviceId).put("reason", reason), operationId, seenVersion))
 
     /** «Начать работу» по заявке, назначенной на самого сотрудника. */
     fun startOwn(token: String, applicationId: Long, operationId: String): ForemanApplication =

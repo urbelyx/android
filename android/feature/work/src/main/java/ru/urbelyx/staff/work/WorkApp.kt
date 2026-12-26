@@ -181,6 +181,8 @@ fun WorkApp(
     val offers = remember { WorkerOffersState() }
     var selected by remember { mutableStateOf<ApplicationDetails?>(null) }
     var foremanSelected by remember { mutableStateOf<ForemanApplication?>(null) }
+    // «Новая заявка»: форма и черновик переживают «Назад», поворот и обрыв связи (NewTaskState.kt).
+    val newTask = androidx.compose.runtime.saveable.rememberSaveable(saver = NewTaskState.Saver) { NewTaskState() }
     // Передачи между службами, которые ждут решения этого человека (HandoverCards.kt).
     var handoverInbox by remember { mutableStateOf<List<ru.urbelyx.staff.network.StaffHandover>>(emptyList()) }
     var handoverNotice by remember { mutableStateOf<String?>(null) }
@@ -638,12 +640,12 @@ fun WorkApp(
         }
     }
     fun showSignals(tab: SignalTab) {
-        workersOpen = false; workerCard = null; foremanSelected = null; sectionState.close(); area = StaffArea.WORK; error = null; notice = null
+        workersOpen = false; workerCard = null; foremanSelected = null; newTask.close(); sectionState.close(); area = StaffArea.WORK; error = null; notice = null
         scope.launch { token?.let { signals.show(it, tab) } }
     }
     /** Просьба другой службы или спор: решают в списке передач на главном экране. Заявку до согласия ядро не покажет. */
     fun showHandovers() {
-        workersOpen = false; workerCard = null; foremanSelected = null; sectionState.close(); signals.close(); area = StaffArea.HOME; error = null; notice = null
+        workersOpen = false; workerCard = null; foremanSelected = null; newTask.close(); sectionState.close(); signals.close(); area = StaffArea.HOME; error = null; notice = null
         scope.launch {
             loading = true
             try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
@@ -653,6 +655,30 @@ fun WorkApp(
         scope.launch {
             loading = true
             try { openStaffApplication(number) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
+        }
+    }
+    /** Создать заявку по черновику. Пока ждали ответа, человек мог уйти с формы: тогда чужую карточку поверх его экрана не открываем. */
+    fun sendNewTask() {
+        val activeApi = staffApi ?: return
+        val activeToken = token ?: return
+        val person = staffSession?.id?.toString() ?: return
+        scope.launch {
+            val number = newTask.send({ body, key -> withContext(Dispatchers.IO) { activeApi.createTask(activeToken, body, key) } }, ::applyUnauthorized)
+            if (staffSession?.id?.toString() != person) return@launch
+            val here = newTask.shownTo(person) && foremanSelected == null && reports.open == null
+            if (number == null) { if (!newTask.shownTo(person)) error = newTask.error?.let { "Новая заявка: $it" }; return@launch }
+            if (!here) { handoverNotice = "Заявка №$number создана."; runCatching { refreshForemanList() }; return@launch }
+            loading = true; error = null
+            try {
+                openStaffApplication(number)
+                newTask.close(); notice = "Заявка №$number создана."
+                runCatching { refreshForemanList() }
+            } catch (failure: Exception) {
+                // Заявка уже есть, не открылась только её карточка.
+                if (failure is CancellationException) throw failure
+                newTask.close(); handoverNotice = "Заявка №$number создана."
+                applyUnauthorized(failure)
+            } finally { loading = false }
         }
     }
     val signalActions = SignalActions(
@@ -670,7 +696,7 @@ fun WorkApp(
     val cardExtraActions: (@Composable () -> Unit)? = foremanSelected?.takeIf { opened ->
         signals.ofTask.isNotEmpty() || cardTalk.visible || reports.ofTask.isNotEmpty() || opened.handover != null ||
             opened.residentPhone.isNotBlank() || canWorkOn(opened, staffSession) ||
-            canRequestHandover(opened, staffSession?.capabilities.orEmpty()) || staffSession?.let { extraActionsFor(opened, it.capabilities).let { (close, reply) -> close || reply } } == true
+            staffSession?.capabilities.orEmpty().let { canRequestHandover(opened, it) || canTransfer(opened, it) || canCancel(opened, it) } || staffSession?.let { extraActionsFor(opened, it.capabilities).let { (close, reply) -> close || reply } } == true
     }?.let { opened -> @Composable { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val profile = staffSession
         SignalBlock("Сигналы по заявке", signals.ofTask, signals, signalActions, inCard = true)
@@ -687,11 +713,16 @@ fun WorkApp(
                 appContext.getString(R.string.staff_own_work_done)
             } },
         )
-        ApplicationHandoverBlock(opened, cardHandover, profile?.capabilities.orEmpty(), enabled = !busy && !loading, handoverActions) { service, reason ->
-            runCardAction("handover", "${service.id}:$reason") { activeApi, activeToken, id, key ->
+        ApplicationHandoverBlock(opened, cardHandover, profile?.capabilities.orEmpty(), enabled = !busy && !loading, handoverActions,
+            onRequest = { service, reason -> runCardAction("handover", "${service.id}:$reason") { activeApi, activeToken, id, key ->
                 handoverRequested(withContext(Dispatchers.IO) { activeApi.requestHandover(activeToken, id, service.id, reason, key) })
-            }
-        }
+            } },
+            onTransfer = { service, reason -> runCardAction("transfer", "${opened.version}:${service.id}:$reason") { activeApi, activeToken, id, key ->
+                withContext(Dispatchers.IO) { activeApi.transferTask(activeToken, id, service.id, reason, key, opened.version) }
+                runCatching { openStaffApplication(id) }
+                "Заявка передана: ${service.title}."
+            } },
+        )
         reportsSlot("Отчёты с телефона", reports.ofTask)?.invoke()
         if (cardTalk.visible) ResidentTalkCard(
             state = cardTalk, enabled = !busy && !loading,
@@ -712,6 +743,11 @@ fun WorkApp(
                 withContext(Dispatchers.IO) { activeApi.replyToResident(activeToken, id, text, key) }
                 residentTalkRefresh++
                 "Ответ поставлен в очередь отправки жителю."
+            } },
+            onCancel = { reason -> runCardAction("cancel", "${opened.version}:$reason") { activeApi, activeToken, id, key ->
+                withContext(Dispatchers.IO) { activeApi.cancelTask(activeToken, id, reason, key, opened.version) }
+                runCatching { openStaffApplication(id) }
+                "Заявка отменена."
             } },
         )
     } } }
@@ -1168,7 +1204,7 @@ fun WorkApp(
         staffApplicationOpen = foremanSelected != null, workersOpen = workersOnScreen && !(workersAreHome(staffSession) && workerCard == null), workerCardOpen = workerCard != null,
         workerTaskOpen = selected != null,
         sectionOpen = staffSession != null && sectionState.isOpen, sectionCardOpen = sectionState.card != null, reportOpen = reports.open != null,
-        signalsOpen = staffSession != null && signals.tab != null,
+        signalsOpen = staffSession != null && signals.tab != null, newTaskOpen = newTask.shownTo(staffSession?.id?.toString()),
     )
     androidx.activity.compose.BackHandler(enabled = backStep != null) {
         when (backStep) {
@@ -1180,6 +1216,7 @@ fun WorkApp(
                 foremanSelected = null; foremanAssigneePickerOpen = false; error = null; notice = null
                 reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap()
             }
+            BackStep.CLOSE_NEW_TASK -> { newTask.close(); error = null; notice = null }
             BackStep.CLOSE_SIGNALS -> signals.close()
             BackStep.CLOSE_SECTION_CARD -> sectionState.closeCard()
             BackStep.CLOSE_SECTION -> { sectionState.close(); area = StaffArea.WORK; error = null; notice = null }
@@ -1282,6 +1319,10 @@ fun WorkApp(
                         foremanSelected = null; foremanAssigneePickerOpen = false; error = null; notice = null
                         reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap()
                     }) { ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true }) }
+                } else if (session != null && newTask.shownTo(staffSession?.id?.toString())) {
+                    ru.urbelyx.staff.design.ui.TopBar("Новая заявка", null, onBack = { newTask.close(); error = null; notice = null }, backTag = "new_task_back") {
+                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                    }
                 } else if (session != null && staffSession != null && signals.tab != null) {
                     ru.urbelyx.staff.design.ui.TopBar("Сигналы", session!!.displayName.takeIf { it.isNotBlank() }, onMenu = openMenu) {
                         ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode || signals.stale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
@@ -1319,6 +1360,8 @@ fun WorkApp(
                         onMenu = openMenu,
                     ) {
                         ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
+                        if (CREATE_CAPABILITY in staffSession!!.capabilities) IconButton(onClick = { error = null; notice = null; newTask.openFor(staffSession!!.id.toString()) },
+                            modifier = Modifier.testTag("new_task")) { Icon(Icons.Default.Add, contentDescription = "Новая заявка") }
                         IconButton(onClick = {
                             scope.launch {
                                 loading = true; error = null
@@ -1348,7 +1391,7 @@ fun WorkApp(
                                 busy = true
                                 try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, token!!, if (staffSession != null) "staff" else "worker", appVersionName); if (staffSession != null) staffApi?.logout(token!!) else api?.logout(token!!) } } catch (_: Exception) { }
                                 staffProfileKey?.let { key -> runCatching { withContext(Dispatchers.IO) { offlineRepository.staffLists.clear(key) } } }
-                                vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null; selected = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
+                                vault.clear(); token = null; session = null; staffSession = null; newTask.clear(); applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null; selected = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
                             }
                         }, enabled = !busy, modifier = Modifier.testTag("logout")) { Text(stringResource(R.string.staff_sign_out), color = ru.urbelyx.staff.design.ui.staffPalette.onBar, fontWeight = FontWeight.SemiBold) }
                     }
@@ -1357,7 +1400,7 @@ fun WorkApp(
         ) { insets ->
             // Плавная смена экранов: новый экран проявляется за 160 мс (одна копия экрана, без двойной отрисовки).
             val screenKey = listOf(staffSession != null, area, selected?.application?.id, foremanSelected?.id, workersOnScreen, workerCard?.worker?.id, showReadiness,
-                sectionState.sectionId, sectionState.card != null, reports.open?.id, signals.tab != null)
+                sectionState.sectionId, sectionState.card != null, reports.open?.id, signals.tab != null, newTask.shownTo(staffSession?.id?.toString()))
             Box(Modifier.fillMaxSize().padding(insets)) {
                 androidx.compose.runtime.key(screenKey) { ru.urbelyx.staff.design.ui.FadeIn {
                 if (pendingAppUpdate != null) {
@@ -1509,6 +1552,9 @@ fun WorkApp(
                         report = reports.open!!, userId = reportUser, busy = reports.busy, error = reports.error, notice = reports.notice,
                         loadPhoto = { photoId, small -> reports.photo(token!!, photoId, small) },
                         onAction = { action -> reports.open?.let { actOnReport(it, action) } },
+                    )
+                    foremanSelected == null && newTask.shownTo(staffSession?.id?.toString()) -> NewTaskScreen(
+                        state = newTask, loadOptions = { staffApi!!.newTaskOptions(token!!) }, findHouses = { query -> staffApi!!.findHouses(token!!, query) }, onSend = ::sendNewTask,
                     )
                     foremanSelected == null && staffSession != null && signals.tab != null -> SignalsScreen(
                         state = signals, actions = signalActions, onOpenTask = ::openSignalTask,
@@ -1670,7 +1716,7 @@ fun WorkApp(
                                 busy = true
                                 try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, token!!, "staff", appVersionName); staffApi?.logout(token!!) } } catch (_: Exception) { }
                                 staffProfileKey?.let { key -> runCatching { withContext(Dispatchers.IO) { offlineRepository.staffLists.clear(key) } } }
-                                vault.clear(); token = null; session = null; staffSession = null; foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
+                                vault.clear(); token = null; session = null; staffSession = null; newTask.clear(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
                             }
                         })
                     }
