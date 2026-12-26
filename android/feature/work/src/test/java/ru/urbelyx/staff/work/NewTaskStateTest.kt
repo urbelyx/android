@@ -1,10 +1,12 @@
 package ru.urbelyx.staff.work
 
+import android.os.Looper
 import androidx.compose.runtime.saveable.SaverScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -13,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import ru.urbelyx.staff.network.HandoverService
 import ru.urbelyx.staff.network.HouseChoice
@@ -29,6 +32,9 @@ class NewTaskStateTest {
     private val options = NewTaskOptions(listOf(leak), listOf(HandoverService("s1", "ЖЭУ-1"), HandoverService("s2", "ЖЭУ-2")), everywhere = true)
     private val scope = object : SaverScope { override fun canBeSaved(value: Any) = true }
     private val calls = mutableListOf<Pair<String, String>>()
+
+    // Состояние меняем без экрана. Если не дать Compose узнать об этом до конца теста, он теряет уведомление, и все следующие тесты экранов не дождутся покоя.
+    @After fun letComposeSeeTheChanges() = shadowOf(Looper.getMainLooper()).idle()
 
     private fun filled(options: NewTaskOptions = this.options) = NewTaskState().apply {
         openFor("1")
