@@ -91,7 +91,7 @@ internal class CoreTasks(private val http: CoreHttp) {
 
         fun address(task: JSONObject): String {
             val address = task.optJSONObject("address") ?: return ""
-            return listOfNotNull(address.coreText("text"), address.coreText("entrance")?.let { "подъезд $it" }, address.coreText("premise")?.let { "кв. $it" })
+            return listOfNotNull(address.coreText("text"), address.coreText("entrance")?.let { "подъезд $it" }, address.coreText("premise")?.let(::coreFlat))
                 .joinToString(", ")
         }
 
@@ -170,6 +170,9 @@ internal class CoreTasks(private val http: CoreHttp) {
         )
     }
 }
+
+/** Квартира для показа: своё «кв.» — только к номеру («7»), а «кв. 7» и «офис 2» остаются как записаны. Так же в панели и ядре. */
+internal fun coreFlat(premise: String): String = premise.trim().let { if (it.firstOrNull()?.isDigit() == true) "кв. $it" else it }
 
 internal fun JSONObject.coreText(name: String): String? =
     if (!has(name) || isNull(name)) null else optString(name).takeIf { it.isNotBlank() && it != "null" }
