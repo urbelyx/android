@@ -2,6 +2,7 @@ package ru.urbelyx.staff.work
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -82,11 +83,11 @@ fun NewTaskScreen(
     Column(Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.navigationBars).imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).testTag("new_task_form"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             HouseField(draft, enabled, findHouses, state::edit)
-            StaffTextField(draft.premise, { v -> state.edit { copy(premise = v.take(PREMISE_MAX)) } }, "Квартира", enabled = enabled, modifier = Modifier.testTag("new_task_premise"))
+            StaffTextField(draft.premise, { v -> state.edit { copy(premise = v.take(PREMISE_MAX)) } }, "Квартира", enabled = enabled, readableWhenDisabled = true, modifier = Modifier.testTag("new_task_premise"))
             StaffTextField(draft.phone, { v -> state.edit { copy(phone = v.take(PHONE_MAX)) } }, "Телефон жителя", enabled = enabled,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.testTag("new_task_phone"))
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), readableWhenDisabled = true, modifier = Modifier.testTag("new_task_phone"))
             StaffTextField(draft.text, { v -> state.edit { copy(text = v.take(TEXT_MAX)) } }, "Что случилось", singleLine = false, minLines = 3, enabled = enabled,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences), modifier = Modifier.testTag("new_task_text"))
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences), readableWhenDisabled = true, modifier = Modifier.testTag("new_task_text"))
             WorkTypeField(draft.workType, state.options, state.optionsFailed, enabled, onRetry = { attempt++ }) { type -> state.edit { copy(workType = type) } }
             if (check.target.choose) {
                 SectionTitle("В какую службу")
@@ -136,7 +137,7 @@ private fun HouseField(draft: NewTaskDraft, enabled: Boolean, find: suspend (Str
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         StaffTextField(draft.address, { v -> edit { copy(address = v.take(ADDRESS_MAX)) } }, "Адрес: улица и дом", enabled = enabled,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words), modifier = Modifier.testTag("new_task_address"))
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words), readableWhenDisabled = true, modifier = Modifier.testTag("new_task_address"))
         val houses = found?.takeIf { it.first == query }?.second
         when {
             !enabled || query.length < HOUSE_QUERY_MIN -> Unit
@@ -178,7 +179,8 @@ private fun Picked(label: String, value: String, change: String, enabled: Boolea
         Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag(tag)) {
             Text(label, color = p.muted, fontSize = 13.sp)
             Text(value, color = p.ink, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
-            if (enabled) TextButton(onClick = onChange, modifier = Modifier.heightIn(min = 48.dp).testTag("${tag}_change")) { Text(change, color = p.accent, fontSize = 16.sp) }
+            // Без своего отступа: подпись стоит вровень с выбранным.
+            if (enabled) TextButton(onClick = onChange, contentPadding = PaddingValues(0.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("${tag}_change")) { Text(change, color = p.accent, fontSize = 16.sp) }
         }
     }
 }

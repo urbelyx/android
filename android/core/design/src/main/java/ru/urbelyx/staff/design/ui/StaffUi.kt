@@ -203,12 +203,14 @@ fun StaffTextField(
     enabled: Boolean = true, placeholder: String? = null,
     visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
     keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
+    /** Закрытое поле, которое человек перечитывает (отправленное без ответа): текст обычного цвета, а не бледный. */
+    readableWhenDisabled: Boolean = false,
 ) {
     androidx.compose.material3.OutlinedTextField(
         value, onValueChange, modifier.fillMaxWidth(), enabled = enabled, label = { Text(label) },
         placeholder = placeholder?.let { { Text(it) } }, singleLine = singleLine, minLines = minLines,
         visualTransformation = visualTransformation, keyboardOptions = keyboardOptions, shape = RoundedCornerShape(12.dp),
-        colors = staffFieldColors(),
+        colors = if (readableWhenDisabled) staffFieldColors().copy(disabledTextColor = p.ink, disabledLabelColor = p.muted) else staffFieldColors(),
     )
 }
 
