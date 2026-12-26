@@ -16,12 +16,14 @@ class CoreEmergencyTest {
 
     /** Тот же признак, что `isEmergency` в панели. */
     @Test fun emergencyIsTheSameAsInThePanel() {
-        assertEquals("одиночная опасность", StaffPriority.EMERGENCY, priority("new", ""","hazard":"gas""""))
-        assertEquals("обращения по одному дому", StaffPriority.EMERGENCY, priority("assigned", ""","emergencyGroup":"$TASK""""))
-        assertEquals("сдана, но не принята", StaffPriority.EMERGENCY, priority("done", ""","hazard":"gas""""))
-        assertEquals("подтвердил человек", StaffPriority.EMERGENCY_CONFIRMED, priority("in_progress", ""","hazard":"gas","emergencyConfirmed":true"""))
-        assertEquals("закрыта", StaffPriority.NORMAL, priority("closed", ""","hazard":"gas""""))
-        assertEquals("из прошлого", StaffPriority.NORMAL, priority("new", ""","hazard":"gas","quiet":true"""))
+        assertEquals("одиночная опасность", StaffPriority.EMERGENCY, priority("new", ""","hazard":"gas","emergency":true"""))
+        assertEquals("обращения по одному дому", StaffPriority.EMERGENCY, priority("assigned", ""","emergencyGroup":"$TASK","emergency":true"""))
+        assertEquals("сдана, но не принята", StaffPriority.EMERGENCY, priority("done", ""","hazard":"gas","emergency":true"""))
+        assertEquals("подтвердил человек", StaffPriority.EMERGENCY_CONFIRMED, priority("in_progress", ""","hazard":"gas","emergency":true,"emergencyConfirmed":true"""))
+        assertEquals("устранена, ремонт идёт дальше", StaffPriority.NORMAL,
+            priority("in_progress", ""","hazard":"gas","emergencyGroup":"$TASK","emergency":false"""))
+        assertEquals("закрыта", StaffPriority.NORMAL, priority("closed", ""","hazard":"gas","emergency":true"""))
+        assertEquals("из прошлого", StaffPriority.NORMAL, priority("new", ""","hazard":"gas","emergency":true,"quiet":true"""))
         assertEquals("опасности нет", StaffPriority.NORMAL, priority("new", ""","hazard":null,"emergencyGroup":null,"emergencyConfirmed":false"""))
         assertEquals(StaffPriority.URGENT, CoreTasks.priority(JSONObject(CoreStub.task("new")).put("escalationLevel", 1)))
     }
@@ -37,7 +39,7 @@ class CoreEmergencyTest {
     }
 
     @Test fun workerSeesWhichDangerIsStillThere() {
-        val hazard = ""","hazard":"gas""""
+        val hazard = ""","hazard":"gas","emergency":true"""
         val list = """{"items":[{"id":"d1","kind":"gas","title":"Запах газа","state":"active","places":["подъезд 2"]},
             {"id":"d2","kind":"fire","title":"Дым","state":"dismissed","places":[]}]}"""
         assertEquals(listOf("Запах газа (подъезд 2)"), details(200 to list, hazard, "e-1").first.dangers)
@@ -47,6 +49,11 @@ class CoreEmergencyTest {
         assertTrue(StaffPriority.isEmergency(opened.application.priority))
         // У обычной заявки лишнего запроса нет.
         assertFalse(details(200 to list, "", "e-3").second.paths().any { it.endsWith("/dangers") })
+        // Аварию устранили: пометка осталась, но опасность в карточке больше не показывается.
+        val (after, core) = details(200 to list, ""","hazard":"gas","emergency":false""", "e-5")
+        assertTrue(after.dangers.isEmpty())
+        assertFalse(StaffPriority.isEmergency(after.application.priority))
+        assertFalse(core.paths().any { it.endsWith("/dangers") })
     }
 
     @Test fun withoutVisitSendsTheChosenKind() {

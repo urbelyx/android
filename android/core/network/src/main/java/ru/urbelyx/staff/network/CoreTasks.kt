@@ -74,11 +74,11 @@ internal class CoreTasks(private val http: CoreHttp) {
         private val OPEN = setOf("new", "assigned", "in_progress", "done")
 
         /**
-         * Авария — тот же признак, что в панели (`isEmergency`): несколько обращений по дому или названная опасность,
-         * пока заявка не закрыта. «Тихая» заявка из прошлого аварией не считается.
+         * Авария идёт сейчас — решает ядро, тот же признак, что в панели (`isEmergency`). Судить по `emergencyGroup` и `hazard`
+         * нельзя: они остаются и после «Авария устранена». «Тихая» заявка из прошлого аварией не считается.
          */
         private fun isEmergency(task: JSONObject): Boolean = task.optString("status") in OPEN && !task.optBoolean("quiet") &&
-            (task.coreText("emergencyGroup") != null || task.coreText("hazard") != null)
+            task.optBoolean("emergency")
 
         /** Срочность для экранов: сначала авария, потом поднятые выше. */
         fun priority(task: JSONObject): String = when {

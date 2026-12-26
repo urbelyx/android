@@ -174,7 +174,7 @@ class CoreStaffTest {
     @Test
     fun allServicesComeWholeAndWithoutServiceFilter() {
         val open = "&status=new&status=assigned&status=in_progress&status=done"
-        val second = CoreStub.task("new", ""","hazard":"gas"""").replace("\"number\":41", "\"number\":42")
+        val second = CoreStub.task("new", ""","hazard":"gas","emergency":true""").replace("\"number\":41", "\"number\":42")
         val core = CoreStub(mapOf(
             "GET /tasks?sort=due$open&limit=200" to (200 to """{"items":[${CoreStub.task("new")}],"total":2,"nextCursor":"next"}"""),
             "GET /tasks?sort=due$open&limit=200&cursor=next" to (200 to """{"items":[${CoreStub.task("new")},$second],"total":2,"nextCursor":null}"""),
