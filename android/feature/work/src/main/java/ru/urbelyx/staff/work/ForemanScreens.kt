@@ -166,7 +166,8 @@ fun ForemanQueueScreen(
     }
     // Службу выбрали прямо здесь, и заявок в ней мало: место под списком держит строку выбора под пальцем.
     // Иначе она съезжала, и второе касание попадало на «Подтвердить аварию» в сигнале выше.
-    var serviceChosen by remember { mutableStateOf(false) }
+    // Новая вкладка открывается с начала, там это место не нужно: короткий список пролистывался бы до пустого экрана.
+    var serviceChosen by remember(filter) { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize().testTag("foreman_queue"), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.testTag("foreman_summary")) {
