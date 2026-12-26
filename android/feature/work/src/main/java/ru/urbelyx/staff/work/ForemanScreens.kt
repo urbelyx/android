@@ -132,6 +132,8 @@ fun ForemanQueueScreen(
     aiSuggestions: List<ru.urbelyx.staff.network.AiSuggestion> = emptyList(), pendingAiIds: Set<Long> = emptySet(), aiEnabled: Boolean = true,
     onAiDecide: (ru.urbelyx.staff.network.AiSuggestion, Boolean) -> Unit = { _, _ -> }, onAiOpen: (ru.urbelyx.staff.network.AiSuggestion) -> Unit = {},
     canAssign: Boolean = false, onAssign: (ForemanApplication) -> Unit = {}, canReview: Boolean = false,
+    /** Права в службе заявки; пусто — действуют canAssign и canReview. */
+    rightsIn: ((Long?) -> Set<String>)? = null,
     /** Просьбы других служб и споры, которые ждут решения этого человека; null — таких нет. */
     handovers: (@Composable () -> Unit)? = null,
     /** Отчёты с телефонов, которые ждут подтверждения или решения; null — таких нет. */
@@ -230,8 +232,9 @@ fun ForemanQueueScreen(
                 Modifier.padding(horizontal = 16.dp).testTag("queue_cut"), color = p.muted, fontSize = 14.sp)
         }
         items(shown, key = { it.id }) { item ->
-            val assignable = canAssign && item.assigneeUserId == null && open(item) && item.status != "closed"
-            val reviewable = canReview && foremanTone(item) == Tone.REVIEW
+            val here = rightsIn?.invoke(item.departmentId)
+            val assignable = canAssign && (here == null || "application.update" in here) && item.assigneeUserId == null && open(item) && item.status != "closed"
+            val reviewable = canReview && (here == null || "application.completion_review" in here) && foremanTone(item) == Tone.REVIEW
             ForemanApplicationCard(item, showService = allServices && selectedDepartmentId == ru.urbelyx.staff.network.ALL_SERVICES, onClick = { onSelect(item) }, action = when {
                 assignable -> ({ CardButton("Назначить", Icons.Filled.PersonAdd, primary = true, tag = "foreman_assign_inline_${item.id}") { onAssign(item) } })
                 reviewable -> ({ CardButton("Проверить отчёт", Icons.Filled.CheckCircle, primary = true, tag = "foreman_review_inline_${item.id}") { onSelect(item) } })

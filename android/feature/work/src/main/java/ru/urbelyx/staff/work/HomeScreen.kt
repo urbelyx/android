@@ -36,8 +36,9 @@ internal fun assigneesDepartment(application: ru.urbelyx.staff.network.ForemanAp
 internal fun seesAllServices(session: StaffMobileSession?, departments: List<StaffDepartment>): Boolean =
     departments.size > 1 && "queue.all_services" in session?.capabilities.orEmpty()
 
-/** Какую очередь показать: выбранную; после входа диспетчеру все службы, остальным первую свою. null — служб нет. */
+/** Какую очередь показать: выбранную; после входа диспетчеру все службы, остальным первую свою, где видна вся очередь (в другой он может быть просто работником). null — служб нет. */
 internal fun queueDepartment(selected: Long?, session: StaffMobileSession?, departments: List<StaffDepartment>): Long? {
     val all = seesAllServices(session, departments)
-    return selected?.takeIf { (it == ALL_SERVICES && all) || departments.any { own -> own.id == it } } ?: if (all) ALL_SERVICES else departments.firstOrNull()?.id
+    return selected?.takeIf { (it == ALL_SERVICES && all) || departments.any { own -> own.id == it } } ?: if (all) ALL_SERVICES
+        else (departments.firstOrNull { "queue.read" in session?.capabilitiesIn(it.id).orEmpty() } ?: departments.firstOrNull())?.id
 }

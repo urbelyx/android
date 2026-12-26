@@ -670,9 +670,11 @@ fun WorkApp(
     val cardExtraActions: (@Composable () -> Unit)? = foremanSelected?.takeIf { opened ->
         signals.ofTask.isNotEmpty() || cardTalk.visible || reports.ofTask.isNotEmpty() || opened.handover != null ||
             opened.residentPhone.isNotBlank() || canWorkOn(opened, staffSession) ||
-            canRequestHandover(opened, staffSession?.capabilities.orEmpty()) || staffSession?.let { extraActionsFor(opened, it.capabilities).let { (close, reply) -> close || reply } } == true
+            canRequestHandover(opened, staffSession?.capabilitiesIn(opened.departmentId).orEmpty()) || staffSession?.let { extraActionsFor(opened, it.capabilitiesIn(opened.departmentId)).let { (close, reply) -> close || reply } } == true
     }?.let { opened -> @Composable { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val profile = staffSession
+        // Права в службе этой заявки: в соседней службе тот же человек может быть просто работником.
+        val rightsHere = profile?.capabilitiesIn(opened.departmentId).orEmpty()
         SignalBlock("Сигналы по заявке", signals.ofTask, signals, signalActions, inCard = true)
         CallResidentButton(opened.residentPhone)
         if (canWorkOn(opened, profile)) OwnWorkActions(opened, enabled = !busy && !loading,
@@ -687,7 +689,7 @@ fun WorkApp(
                 appContext.getString(R.string.staff_own_work_done)
             } },
         )
-        ApplicationHandoverBlock(opened, cardHandover, profile?.capabilities.orEmpty(), enabled = !busy && !loading, handoverActions) { service, reason ->
+        ApplicationHandoverBlock(opened, cardHandover, rightsHere, enabled = !busy && !loading, handoverActions) { service, reason ->
             runCardAction("handover", "${service.id}:$reason") { activeApi, activeToken, id, key ->
                 handoverRequested(withContext(Dispatchers.IO) { activeApi.requestHandover(activeToken, id, service.id, reason, key) })
             }
@@ -696,14 +698,14 @@ fun WorkApp(
         if (cardTalk.visible) ResidentTalkCard(
             state = cardTalk, enabled = !busy && !loading,
             loadPhoto = { photoId, small -> staffApi!!.residentPhoto(token!!, opened.id, photoId, small) },
-            onRead = if ("application.update" in profile?.capabilities.orEmpty()) ({ runCardAction("read", "") { activeApi, activeToken, id, _ ->
+            onRead = if ("application.update" in rightsHere) ({ runCardAction("read", "") { activeApi, activeToken, id, _ ->
                 withContext(Dispatchers.IO) { activeApi.markResidentRead(activeToken, id) }
                 residentTalkRefresh++
                 "Отмечено прочитанным."
             } }) else null,
         )
         if (profile != null) ApplicationExtraActions(
-            application = opened, capabilities = profile.capabilities, busy = busy || loading,
+            application = opened, capabilities = rightsHere, busy = busy || loading,
             onWithoutVisit = { kind, note -> runCardAction("close", "${kind.code}:$note") { activeApi, activeToken, id, key ->
                 withContext(Dispatchers.IO) { activeApi.closeWithoutVisit(activeToken, id, kind, note, key) }
                 "Заявка закрыта без выезда."
@@ -1524,7 +1526,7 @@ fun WorkApp(
                             application = foremanSelected!!, reports = reviewReports, history = reviewHistory, photos = reviewPhotos,
                             pending = pendingReview,
                             // Свою работу ядро принять не даст (own_work): кнопок «Принять» и «Вернуть» под ней нет.
-                            canReview = staffSession?.let { "application.completion_review" in it.capabilities && foremanSelected?.assigneeUserId != it.id } == true,
+                            canReview = staffSession?.let { "application.completion_review" in it.capabilitiesIn(foremanSelected?.departmentId) && foremanSelected?.assigneeUserId != it.id } == true,
                             loading = busy || loading, error = error, notice = notice,
                             onOpenPhoto = { attachmentId -> scope.launch {
                                 busy = true; error = null
@@ -1548,7 +1550,7 @@ fun WorkApp(
                             onRetry = { operation -> scope.launch { executeReview(operation) } },
                             extraActions = cardExtraActions,
                             onBack = { foremanSelected = null; foremanAssigneePickerOpen = false; error = null; notice = null; reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap() },
-                            canAssign = staffSession?.capabilities?.contains("application.update") == true,
+                            canAssign = staffSession?.capabilitiesIn(foremanSelected?.departmentId)?.contains("application.update") == true,
                             onAssigneePickerOpen = { foremanAssigneePickerOpen = true },
                             onLoadAssignees = { reloadAssignees() },
                         )
@@ -1557,7 +1559,7 @@ fun WorkApp(
                         extraActions = cardExtraActions,
                         aiSuggestions = cardAiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(),
                         onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
-                        canAssign = staffSession?.capabilities?.contains("application.update") == true,
+                        canAssign = staffSession?.capabilitiesIn(foremanSelected?.departmentId)?.contains("application.update") == true,
                         loading = busy || loading, error = error, notice = notice,
                         onAssigneePickerOpen = { foremanAssigneePickerOpen = true },
                         onLoadAssignees = { reloadAssignees() },
@@ -1575,8 +1577,8 @@ fun WorkApp(
                         )
                     }
                     staffSession != null && session != null && workersOnScreen -> {
-                        val canManage = staffSession!!.modules.firstOrNull { it.id == "workers" }?.capabilities?.contains("workers.manage") == true
                         val card = workerCard
+                        val canManage = card != null && staffSession!!.canEverywhere("workers.manage", card.worker.departments.map { it.id })
                         val workerPending = pendingStaffCommands.filter { it.path.startsWith("/workers") }
                         if (card == null) WorkersListScreen(
                             workers = workersList, departments = foremanDepartments, selectedDepartmentId = workersDepartmentId, loading = loading, error = error,
@@ -1640,6 +1642,7 @@ fun WorkApp(
                             onRefresh = { scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
                             canAssign = staffSession?.capabilities?.contains("application.update") == true,
                             canReview = staffSession?.capabilities?.contains("application.completion_review") == true,
+                            rightsIn = { departmentId -> staffSession?.capabilitiesIn(departmentId).orEmpty() },
                             // «Назначить» из списка: открываем заявку и сразу окно выбора исполнителя.
                             onAssign = { item ->
                                 scope.launch {

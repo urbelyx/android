@@ -52,6 +52,12 @@ class AllServicesQueueTest {
         assertFalse(seesAllServices(chief, services))
     }
 
+    @Test fun masterStartsWhereHeIsMasterNotWhereHeHelps() {
+        val master = session().copy(serviceRights = mapOf("queue.read" to setOf(2L)))
+        assertEquals(2L, queueDepartment(null, master, services))
+        assertEquals("сам открыл соседнюю службу", 1L, queueDepartment(1, master, services))
+    }
+
     @Test fun assigneesNeverComeForAllServices() {
         assertNull(assigneesDepartment(application(null), ALL_SERVICES))
         assertEquals(2L, assigneesDepartment(application(2), ALL_SERVICES))

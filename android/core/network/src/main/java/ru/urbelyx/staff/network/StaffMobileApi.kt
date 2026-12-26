@@ -13,7 +13,17 @@ data class StaffMobileSession(
     val departmentIds: List<Long>,
     /** Разделы модулей Core, на которые у сотрудника есть права (`GET /me` → `modules`). Неизвестные id приложение пропускает. */
     val modules: List<StaffModule> = emptyList(),
+    /** Службы, где действует возможность, если не везде (`serviceIds` из `GET /me`). Нет в списке — действует везде, где есть. */
+    val serviceRights: Map<String, Set<Long>> = emptyMap(),
 ) {
+    /** Что можно делать с заявкой или людьми этой службы. Службу ядро не назвало — решит оно само. */
+    fun capabilitiesIn(departmentId: Long?): Set<String> =
+        if (departmentId == null) capabilities else capabilities.filterTo(mutableSetOf()) { serviceRights[it]?.contains(departmentId) ?: true }
+
+    /** То же для сотрудника нескольких служб: право нужно в каждой. */
+    fun canEverywhere(capability: String, departmentIds: List<Long>): Boolean =
+        capability in capabilities && departmentIds.all { capability in capabilitiesIn(it) }
+
     fun hasModule(id: String): Boolean = modules.any { it.id == id }
 }
 
@@ -138,7 +148,7 @@ class StaffMobileApi(
     }
 
     fun me(token: String): StaffMobileSession {
-        val me = CoreSessions.me(http, token)
+        val me = CoreSessions.fresh(http, token)
         return StaffMobileSession(
             token = token,
             id = CoreIds.number(me.getString("userId")),
@@ -147,6 +157,7 @@ class StaffMobileApi(
             capabilities = CoreSessions.capabilities(me),
             departmentIds = people.services(token, me).map { CoreIds.number(it.getString("id")) },
             modules = CoreSessions.modules(me),
+            serviceRights = CoreSessions.serviceRights(me),
         )
     }
 
