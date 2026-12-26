@@ -4,6 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import ru.urbelyx.staff.network.ForemanApplication
+import ru.urbelyx.staff.network.SignalRecipient
+import ru.urbelyx.staff.network.StaffSignal
 import ru.urbelyx.staff.network.WorkerApplication
 
 class NewWorkDetectorTest {
@@ -26,6 +28,41 @@ class NewWorkDetectorTest {
         val gone = NewWorkDetector.detect(setOf("review:5"), emptyList())
         assertEquals(emptySet<String>(), gone.seen)
         assertEquals(listOf("review:5"), NewWorkDetector.detect(gone.seen, listOf(item("review:5"))).toNotify.map { it.key })
+    }
+
+    private fun signal(state: String, notifiedAt: String, sentAt: String = "") = StaffSignal("s1", "emergency", "t1", "t1", 7, "Запах газа", "ул. Учебная, 1", "ЖЭУ-1", state, notifiedAt, "",
+        "", "", "", false, 1, false, false, false, true, false, true, listOf(SignalRecipient("me", "Иван", "chief", notifiedAt, sentAt)))
+
+    @Test fun signalRingsAgainOnEveryRepeatUntilSomeoneAccepts() {
+        val first = WorkItems.signals(listOf(signal("open", "2026-12-23T05:00:00Z")), "me")
+        val shown = NewWorkDetector.detect(emptySet(), first)
+        assertEquals(listOf("Похоже на аварию №7"), shown.toNotify.map { it.title })
+        assertTrue(NewWorkDetector.detect(shown.seen, first).toNotify.isEmpty())
+        val again = WorkItems.signals(listOf(signal("open", "2026-12-23T05:05:00Z")), "me")
+        assertEquals(1, NewWorkDetector.detect(shown.seen, again).toNotify.size)
+        assertEquals(first.single().notificationKey, again.single().notificationKey)
+        assertTrue(WorkItems.signals(listOf(signal("accepted", "2026-12-23T05:05:00Z")), "me").isEmpty())
+        assertTrue(WorkItems.signals(listOf(signal("open", "2026-12-23T05:05:00Z")), "other").isEmpty())
+    }
+
+    @Test fun signalReplacesThePlainNotificationAboutTheSameApplication() {
+        val items = WorkItems.signals(listOf(signal("open", "2026-12-23T05:00:00Z")), "me") + item("unassigned:7") + item("unassigned:8")
+        val result = NewWorkDetector.detect(emptySet(), items)
+        assertEquals(listOf("signal:s1:1798002000000", "unassigned:8"), result.toNotify.map { it.key })
+        assertTrue("unassigned:7" in result.seen)
+    }
+
+    /** Время отправки в списке совпадает со временем в самом уведомлении: показанное через push второй раз не звонит. */
+    @Test fun deliveredSignalHasTheSameKeyAsItsPush() {
+        val sent = signal("open", "2026-12-23T05:00:00+00:00", "2026-12-23T05:00:03.250+00:00")
+        assertEquals("signal:s1:1798002003250", sent.alertKey("me"))
+        assertEquals("signal:s1:1798002300000", signal("open", "2026-12-23T05:05:00Z", "2026-12-23T05:00:03.250Z").alertKey("me"))
+    }
+
+    @Test fun onlyWorkersOwnTasksThatLeftAreClearedFromShade() {
+        val before = setOf("assigned:1", "assigned:2", "returned:3", "review:5")
+        assertEquals(setOf("assigned:2", "returned:3"), NewWorkDetector.gone(before, setOf("assigned:1")))
+        assertEquals(emptySet<String>(), NewWorkDetector.gone(null, setOf("assigned:1")))
     }
 
     @Test fun duplicatesRingOnce() {
@@ -71,6 +108,16 @@ class NewWorkDetectorTest {
     private fun staff(id: Long, status: String, assignee: Long?) = ForemanApplication(id = id, publicNumber = "QA-$id", status = status, priority = "normal",
         topic = "Засор", address = "ул. Тестовая, 2", description = "", createdAt = "", updatedAt = "", dueAt = "", departmentId = 1, departmentName = "ЖЭУ №1",
         assigneeUserId = assignee, assigneeName = if (assignee == null) "" else "QA Исполнитель", completionReportState = "")
+
+    @Test fun anOfferRingsUnlessItsTimeIsOverAndTheChiefIsNotCalledWhileCoreLooksForAWorker() {
+        val offer = ru.urbelyx.staff.network.WorkerOffer("o", "t", 5, "Течь", "ул. Тестовая, 1", "", expired = false)
+        val item = WorkItems.offers(listOf(offer, offer.copy(number = 6, expired = true), offer.copy(id = "", number = 7, version = 1))).single()
+        assertEquals("offer:5", item.key)
+        assertEquals("Предложена заявка", item.lockText)
+        assertTrue("ул." !in item.title + item.text)
+        val queue = listOf(staff(1, "new", null).copy(dispatch = "offering"), staff(2, "new", null).copy(dispatch = "waiting_shift"), staff(3, "new", null))
+        assertEquals(listOf("unassigned:3"), WorkItems.unassigned(queue).map { it.key })
+    }
 
     @Test fun workItemsForEachRole() {
         assertEquals("Новая заявка QA-1", WorkItems.worker(listOf(worker(1))).single().title)

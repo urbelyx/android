@@ -196,7 +196,7 @@ abstract class OfflineDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun saveApplications(applications: List<WorkerApplicationCacheEntity>)
 
-    @Query("UPDATE worker_application_cache SET assignmentState = 'STALE' WHERE profileKey = :profileKey")
+    @Query("UPDATE worker_application_cache SET assignmentState = 'STALE' WHERE profileKey = :profileKey AND assignmentState != 'REVOKED'")
     abstract suspend fun markApplicationsStale(profileKey: String)
 
     @Transaction
@@ -211,7 +211,8 @@ abstract class OfflineDao {
     @Query("UPDATE worker_application_cache SET assignmentState = 'REVOKED' WHERE profileKey = :profileKey AND applicationId = :applicationId")
     abstract suspend fun markApplicationRevoked(profileKey: String, applicationId: Long)
 
-    @Query("UPDATE worker_outbox SET state = 'RECONCILE_REQUIRED', error = 'Доступ к заявке отозван; локальный результат сохранён' WHERE profileKey = :profileKey AND applicationId = :applicationId AND state IN ('PENDING', 'UNKNOWN', 'SENDING')")
+    /** Отчёт и его фото не останавливаем: бывший исполнитель сдаёт их по прежнему назначению, решает ядро. */
+    @Query("UPDATE worker_outbox SET state = 'RECONCILE_REQUIRED', error = 'Доступ к заявке отозван; локальный результат сохранён' WHERE profileKey = :profileKey AND applicationId = :applicationId AND state IN ('PENDING', 'UNKNOWN', 'SENDING') AND NOT (kind IN ('COMPLETE', 'PHOTO') AND payload != '')")
     abstract suspend fun reconcileApplicationOperations(profileKey: String, applicationId: Long)
 
     @Transaction
@@ -394,6 +395,7 @@ abstract class OfflineDao {
     @Query("SELECT * FROM worker_outbox WHERE profileKey = :profileKey ORDER BY createdAt")
     abstract fun outbox(profileKey: String): Flow<List<WorkerOutboxEntity>>
 
+    /** Отчёт ждёт свою очередь, но не застревает за действием, которое сервер уже отклонил (например, «начать работу»). */
     @Query("""
         SELECT op.* FROM worker_outbox op
         WHERE op.profileKey = :profileKey AND op.state IN ('PENDING', 'UNKNOWN')
@@ -406,6 +408,7 @@ abstract class OfflineDao {
             SELECT 1 FROM worker_outbox prior
             WHERE prior.profileKey = op.profileKey AND prior.applicationId = op.applicationId
               AND prior.createdAt < op.createdAt AND prior.state NOT IN ('ACKED', 'CANCELLED')
+              AND NOT (op.kind IN ('COMPLETE', 'PHOTO') AND op.payload != '' AND prior.state IN ('CONFLICT', 'RECONCILE_REQUIRED', 'BLOCKED'))
           )
         ORDER BY op.createdAt, op.operationId LIMIT 1
     """)
@@ -440,6 +443,23 @@ abstract class OfflineDao {
 
     @Query("SELECT COUNT(*) FROM worker_outbox WHERE profileKey = :profileKey AND state IN ('PENDING', 'UNKNOWN')")
     abstract suspend fun syncableCount(profileKey: String): Int
+
+    /** Отчёт уже на сервере: отклонённое «начать работу» по этой заявке больше ничего не значит. */
+    @Query("UPDATE worker_outbox SET state = 'CANCELLED', error = NULL WHERE profileKey = :profileKey AND applicationId = :applicationId AND kind = 'START' AND state IN ('CONFLICT', 'RECONCILE_REQUIRED', 'BLOCKED')")
+    abstract suspend fun cancelRefusedStart(profileKey: String, applicationId: Long)
+
+    /** Отчёты, которые в прежнем виде больше не уйдут: приняты, отменены или отклонены сервером. */
+    @Query("SELECT * FROM worker_outbox WHERE profileKey = :profileKey AND kind = 'COMPLETE' AND state IN ('ACKED', 'CANCELLED', 'CONFLICT')")
+    abstract suspend fun finishedReports(profileKey: String): List<WorkerOutboxEntity>
+
+    @Query("UPDATE worker_outbox SET payload = :payload WHERE operationId = :operationId")
+    abstract suspend fun updatePayload(operationId: String, payload: String)
+
+    @Query("SELECT payload FROM worker_outbox WHERE profileKey = :profileKey AND applicationId = :applicationId AND kind = 'COMPLETE' ORDER BY createdAt DESC LIMIT 1")
+    abstract suspend fun lastReportPayload(profileKey: String, applicationId: Long): String?
+
+    @Query("UPDATE worker_outbox SET state = 'CANCELLED', error = NULL WHERE operationId = :operationId OR (kind = 'PHOTO' AND profileKey = :profileKey AND applicationId = :applicationId AND state != 'ACKED')")
+    abstract suspend fun cancelReport(profileKey: String, applicationId: Long, operationId: String)
 
     @Transaction
     open suspend fun acknowledge(operation: WorkerOutboxEntity, snapshot: WorkerApplicationCacheEntity, attachmentRemoteId: Long? = null) {
