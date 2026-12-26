@@ -23,6 +23,8 @@ data class StaffWorker(
     val channels: List<StaffWorkerChannel>,
     /** Доступ к приложению включён (Core `active`); отключённому код входа не выдаётся. */
     val active: Boolean = true,
+    /** Заявок этот человек по правам не видит: ни нагрузки, ни «свободен» показывать нельзя. */
+    val tasksHidden: Boolean = false,
 )
 
 data class StaffWorkerLoad(val active: Int, val inProgress: Int, val overdue: Int, val awaitingReview: Int)
