@@ -533,8 +533,9 @@ fun WorkApp(
             } catch (failure: WorkerApiException) {
                 if (failure.status in 400..499 && failure.status != 401 && failure.status != 429) cardActionKeys.remove(slot)
                 // Заявка уже не та, что на экране (например, работу начали): показываем свежую, лишние кнопки уйдут.
-                if (failure.status == 409) foremanSelected = runCatching { withContext(Dispatchers.IO) { activeApi.application(activeToken, application.id) } }.getOrDefault(foremanSelected)
-                if (failure.status == 401) applyUnauthorized(failure) else error = failure.message
+                val fresh = if (failure.status == 409) runCatching { withContext(Dispatchers.IO) { activeApi.application(activeToken, application.id) } }.getOrNull() else null
+                if (fresh != null) foremanSelected = fresh
+                if (failure.status == 401) applyUnauthorized(failure) else error = cardRefusal(failure, reread = fresh != null)
             } catch (_: IOException) {
                 error = "Нет связи. Повторите, когда появится интернет: действие не выполнится дважды."
             } catch (failure: Exception) {

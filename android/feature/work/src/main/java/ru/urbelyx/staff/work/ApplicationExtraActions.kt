@@ -34,6 +34,7 @@ import ru.urbelyx.staff.design.ui.StaffTextField
 import ru.urbelyx.staff.design.ui.staffPalette
 import ru.urbelyx.staff.network.ForemanApplication
 import ru.urbelyx.staff.network.ResolveKind
+import ru.urbelyx.staff.network.WorkerApiException
 
 const val EXCEPTION_CLOSE_CAPABILITY = "application.exception_close"
 const val RESIDENT_REPLY_CAPABILITY = "application.resident_reply"
@@ -51,6 +52,10 @@ internal const val RESIDENT_REPLY_MAX = 3500
 internal fun extraActionsFor(application: ForemanApplication, capabilities: Set<String>): Pair<Boolean, Boolean> =
     (EXCEPTION_CLOSE_CAPABILITY in capabilities && application.status in NOT_STARTED) to
         (RESIDENT_REPLY_CAPABILITY in capabilities && application.residentReachable)
+
+/** Отказ на действие в карточке. Кнопки «Обновить» в ней нет: если карточка уже перечитана, так и говорим. */
+internal fun cardRefusal(failure: WorkerApiException, reread: Boolean): String? =
+    if (failure.code == "stale_version" && reread) "Заявку изменили, пока вы её смотрели. Сейчас на экране свежая: проверьте её и повторите." else failure.message
 
 internal fun canCancel(application: ForemanApplication, capabilities: Set<String>): Boolean =
     CANCEL_CAPABILITY in capabilities && application.status in CANCELLABLE
@@ -75,14 +80,15 @@ fun ApplicationExtraActions(
     var note by rememberSaveable(application.id) { mutableStateOf("") }
     var reply by rememberSaveable(application.id) { mutableStateOf("") }
     var cancelling by rememberSaveable(application.id) { mutableStateOf(false) }
-    var cancelReason by rememberSaveable(application.id) { mutableStateOf(CANCEL_REASONS.first()) }
+    // Причину выбирает человек: выбранная заранее попала бы в историю при спешке.
+    var cancelReason by rememberSaveable(application.id) { mutableStateOf("") }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (canReply) SecondaryButton("Ответить жителю", onClick = { replying = true }, enabled = !busy, icon = Icons.AutoMirrored.Outlined.Reply,
             modifier = Modifier.testTag("card_resident_reply"), height = 52.dp)
         if (canClose) SecondaryButton("Без выезда", onClick = { closing = true }, enabled = !busy, icon = Icons.Outlined.Lock,
             modifier = Modifier.testTag("card_without_visit"), height = 52.dp)
         // Необратимое — последним и не кнопкой того же веса (П8).
-        if (canCancel) TextButton(onClick = { cancelling = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("card_cancel")) {
+        if (canCancel) TextButton(onClick = { cancelReason = ""; cancelling = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("card_cancel")) {
             Text("Отменить заявку", color = p.danger, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         }
     }
@@ -91,8 +97,9 @@ fun ApplicationExtraActions(
         title = { Text("Почему отменить заявку?") },
         text = { CancelForm(cancelReason) { cancelReason = it } },
         confirmButton = {
-            TextButton(onClick = { cancelling = false; onCancel(cancelReason) }, enabled = !busy, modifier = Modifier.testTag("cancel_confirm")) {
-                Text("Отменить заявку", color = p.danger, fontWeight = FontWeight.SemiBold)
+            val ready = !busy && cancelReason.isNotEmpty()
+            TextButton(onClick = { cancelling = false; onCancel(cancelReason) }, enabled = ready, modifier = Modifier.testTag("cancel_confirm")) {
+                Text("Отменить заявку", color = if (ready) p.danger else p.muted, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = { TextButton(onClick = { cancelling = false }) { Text("Не отменять") } },
@@ -125,7 +132,7 @@ fun ApplicationExtraActions(
     )
 }
 
-/** Причина отмены. При крупном шрифте листается. */
+/** Причина отмены; пустая — ещё не выбрана. При крупном шрифте листается. */
 @Composable
 internal fun CancelForm(reason: String, onReason: (String) -> Unit) {
     val p = staffPalette
