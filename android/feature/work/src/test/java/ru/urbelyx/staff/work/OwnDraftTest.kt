@@ -34,7 +34,7 @@ class OwnDraftTest {
         var opened by mutableStateOf(task(1))
         val draft = WorkerDraftEntity("p", 1, "", "Заменил кран", 1, 0)
         compose.setContent { StaffUiTheme {
-            ApplicationDetailScreen(details = ApplicationDetails(opened, emptyList()), busy = false, error = null, notice = null, onBack = {}, onStart = {}, onProgress = { _, _ -> },
+            DetailScreen(details = ApplicationDetails(opened, emptyList()), busy = false, error = null, notice = null, onBack = {}, onStart = {}, onProgress = { _, _ -> },
                 onComplete = { _, _, _, _, _ -> }, draft = draft, queued = emptyList(), attachmentCount = 0, offline = false, onDraftChanged = { _, _ -> },
                 onPhotosSelected = { _, _ -> }, createCameraCaptureUri = { null }, cleanupCameraCapture = {})
         } }
