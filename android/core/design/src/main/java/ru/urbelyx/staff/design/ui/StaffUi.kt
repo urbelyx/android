@@ -249,14 +249,15 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
 /** Network state is always visible: online, offline, or changes waiting to be sent. */
 /**
  * Значок связи в шапке. Всё хорошо — только маленькая галочка; заметным становится, когда что-то не так:
- * «отправка», «нет сети · N» (уйдёт само), «не отправлено» (нужно внимание). По нажатию — шторка с очередью.
+ * «отправка», «нет сети · N» (уйдёт само), «данные старые» (сервер не отвечает, [stale]), «не отправлено» (нужно внимание). По нажатию — шторка с очередью.
  */
 @Composable
-fun NetworkChip(offline: Boolean, pending: Int, failed: Int = 0, onClick: (() -> Unit)? = null) {
+fun NetworkChip(offline: Boolean, pending: Int, failed: Int = 0, stale: Boolean = false, onClick: (() -> Unit)? = null) {
     data class Look(val icon: ImageVector, val text: String?, val bg: Color, val fg: Color)
     val look = when {
         failed > 0 -> Look(Icons.Outlined.ErrorOutline, "не отправлено", Color(0xFFFCEBEB), Color(0xFF791F1F))
         offline -> Look(Icons.Outlined.CloudOff, if (pending > 0) "нет сети · $pending" else "нет сети", Color(0xFFFAEEDA), Color(0xFF633806))
+        stale -> Look(Icons.Outlined.CloudOff, if (pending > 0) "данные старые · $pending" else "данные старые", Color(0xFFFAEEDA), Color(0xFF633806))
         pending > 0 -> Look(Icons.Outlined.Sync, "отправка · $pending", p.onBar, p.bar)
         else -> Look(Icons.Filled.CheckCircle, null, p.onBar.copy(alpha = .18f), p.onBar)
     }
@@ -782,11 +783,12 @@ data class SyncRow(val icon: ImageVector, val title: String, val problem: String
  * и кнопка «Отправить». Затемнение — на весь экран, шторка — снизу.
  */
 @Composable
-fun SyncSheet(offline: Boolean, rows: List<SyncRow>, onDismiss: () -> Unit, onSend: () -> Unit) {
+fun SyncSheet(offline: Boolean, rows: List<SyncRow>, stale: Boolean = false, onDismiss: () -> Unit, onSend: () -> Unit) {
     val problems = rows.count { it.problem != null }
     val (title, text) = when {
         problems > 0 -> "Не отправлено" to "Сервер не принял часть действий. Откройте заявку и проверьте."
         offline -> "Нет сети" to "Всё сохранено на телефоне и уйдёт само, когда появится связь."
+        stale -> "Данные старые" to "Сервер не отвечает, новых заявок может быть не видно. Обновим сами, когда он ответит." + if (rows.isNotEmpty()) " Действия сохранены на телефоне и уйдут сами." else ""
         rows.isNotEmpty() -> "Отправка" to "Отправляем сохранённое на телефоне."
         else -> "Всё отправлено" to "Связь есть, все действия дошли до сервера."
     }
