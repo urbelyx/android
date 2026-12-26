@@ -111,6 +111,8 @@ import ru.urbelyx.staff.offline.toApplication
 
 /** Как часто открытое приложение перечитывает сигналы. */
 private const val SIGNALS_REFRESH_MS = 20_000L
+/** Без связи и при ошибках ядро спрашиваем реже, но не реже раза в минуту: иначе возвращение связи заметили бы слишком поздно. */
+private const val SIGNALS_REFRESH_LONGEST_MS = 60_000L
 private const val SIGNALS_SECTION = "signals"
 
 private fun traceRoomUiCollector(context: Context, source: String) {
@@ -252,6 +254,7 @@ fun WorkApp(
     var profileKey by remember { mutableStateOf(vault.readProfileKey()) }
     var offlineMode by remember { mutableStateOf(false) }
     val missedUpdates = remember { MissedUpdates() }
+    val quietRefresh = remember { QuietRefresh() }
     // Everything not yet confirmed by Core for this worker profile: the network chip and per-card «не отправлено».
     val pendingSummary by remember(profileKey) {
         profileKey?.let { offlineRepository.observePendingSummary(it) } ?: kotlinx.coroutines.flow.flowOf(ru.urbelyx.staff.offline.PendingSummary.Empty)
@@ -278,6 +281,7 @@ fun WorkApp(
     suspend fun refreshList() {
         val activeApi = api ?: throw IllegalArgumentException(appContext.getString(R.string.staff_no_server_profile))
         val activeToken = token ?: throw IllegalStateException(appContext.getString(R.string.staff_error_session))
+        quietRefresh.outdated()
         val fresh = withContext(Dispatchers.IO) { activeApi.applications(activeToken) }
         applications = fresh
         offers.refresh(activeApi, activeToken)
@@ -296,8 +300,9 @@ fun WorkApp(
             withContext(Dispatchers.IO) { runCatching { WorkerOutboxSyncWorker.sendNow(appContext, key, login) } }
         }
     }
-    /** Только предложения: пришло уведомление или приложение снова на экране. */
+    /** Только предложения: пришло уведомление или ответ на предложение не прошёл. */
     suspend fun refreshOffers() {
+        quietRefresh.outdated()
         if (session != null && staffSession == null) offers.refresh(api ?: return, token ?: return)
     }
     suspend fun refreshWorkers() {
@@ -611,6 +616,40 @@ fun WorkApp(
         } catch (failure: WorkerApiException) { if (failure.status == 401) applyUnauthorized(failure)
         } catch (_: Exception) { }
     }
+    /**
+     * Новую заявку работник видит, ничего не нажимая: назначенная авария не ждёт «Обновить». Открытую заявку с начатым отчётом
+     * не трогаем, список перечитаем, когда её закроют. Очередь отправки здесь не подталкиваем: у неё свои паузы.
+     */
+    suspend fun refreshListQuietly() {
+        val activeApi = api ?: return
+        val activeToken = token ?: return
+        try {
+            quietRefresh.run(
+                allowed = {
+                    session != null && staffSession == null && token == activeToken && selected == null && reports.open == null &&
+                        !busy && !loading && offers.busy == null && !offlineMode && !missedUpdates.pending
+                },
+                load = { withContext(Dispatchers.IO) { activeApi.applications(activeToken) to runCatching { activeApi.offers(activeToken) }.getOrNull() } },
+            ) { (fresh, freshOffers) ->
+                freshOffers?.let(offers::show)
+                val key = profileKey
+                if (key == null) applications = fresh
+                else {
+                    withContext(Dispatchers.IO) { offlineRepository.saveApplications(key, fresh) }
+                    restoreCachedAssignments(key)
+                }
+            }
+        } catch (cancelled: CancellationException) { throw cancelled
+        } catch (failure: Exception) {
+            if (token != activeToken) return
+            if (failure is WorkerApiException && failure.status == 401) { applyUnauthorized(failure); return }
+            missedUpdates.missed()
+            if (failure is IOException) offlineMode = true
+        }
+    }
+    // Заявку или отчёт закрыли: пока они были открыты, список не обновлялся.
+    val workerListShown = selected == null && reports.open == null
+    LaunchedEffect(workerListShown) { quietRefresh.outdated(); if (workerListShown) refreshListQuietly() }
     // Отправленное в фоне дошло до ядра: статусы на экране уже старые. Своё нажатие (busy) обновляет список само.
     LaunchedEffect(deliveredInBackground) { if (deliveredInBackground > 0) { delay(500); catchUp() } }
     var staffWaitingBefore by remember(staffProfileKey) { mutableStateOf(0) }
@@ -619,10 +658,12 @@ fun WorkApp(
         staffWaitingBefore = staffPendingSummary.waiting
         if (fewer && staffSession != null && !busy) catchUp()
     }
-    // Пока приложение на экране, сигналы перечитываются сами; в фоне о них сообщают уведомления.
+    // Пока приложение на экране, сигналы и список работника перечитываются сами, сразу при возвращении и дальше по кругу;
+    // в фоне о новом сообщают уведомления.
     val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(token, readinessRefreshKey) {
         val activeToken = token ?: run { signals.clear(); return@LaunchedEffect }
+        val pace = RefreshPace(SIGNALS_REFRESH_MS, SIGNALS_REFRESH_LONGEST_MS)
         while (true) {
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
                 signals.refresh(activeToken)
@@ -635,8 +676,9 @@ fun WorkApp(
                 }
                 // Ядро снова отвечает: список и отметку обновляем сами.
                 else if (offlineMode || missedUpdates.pending) catchUp()
+                else refreshListQuietly()
             }
-            delay(SIGNALS_REFRESH_MS)
+            delay(pace.next(succeeded = !signals.stale && !offlineMode && !missedUpdates.pending))
         }
     }
     fun showSignals(tab: SignalTab) {
@@ -1140,6 +1182,7 @@ fun WorkApp(
         if (offers.busy != null) return
         scope.launch {
             error = null; notice = null
+            quietRefresh.outdated()
             try {
                 if (reason == null) {
                     val mine = offers.accept(activeApi, activeToken, offer)
@@ -1158,7 +1201,8 @@ fun WorkApp(
             } catch (failure: Exception) { applyUnauthorized(failure) }
         }
     }
-    LaunchedEffect(session?.login, readinessRefreshKey) { if (session == null) offers.clear() else refreshOffers() }
+    // При возвращении в приложение предложения приходят вместе со списком (refreshListQuietly).
+    LaunchedEffect(session?.login) { if (session == null) offers.clear() else refreshOffers() }
     fun answerLoginRequest(request: ru.urbelyx.staff.network.PanelLoginRequest, number: String?) {
         val activeApi = staffApi ?: return
         val activeToken = token ?: return
