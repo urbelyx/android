@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ru.urbelyx.staff.design.ui.staffPalette
 import ru.urbelyx.staff.network.DangerEnd
 
 /** «Пахнет газом» в описании остаётся и после того, как опасность сняли: здесь видно, что сняли, кто и когда. */

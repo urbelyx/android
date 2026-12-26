@@ -72,6 +72,12 @@ class CoreEmergencyTest {
     }
 
     /** Сняли не всё или опасность назвали снова: авария идёт, успокаивать «устранена» нельзя. */
+    @Test fun flatIsNotNamedTwice() {
+        fun address(premise: String) = CoreTasks.address(JSONObject().put("address", JSONObject().put("text", "ул. Учебная, 1").put("premise", premise)))
+        assertEquals(listOf("кв. 7", "кв. 7", "офис 2").map { "ул. Учебная, 1, $it" }, listOf("7", "кв. 7", "офис 2").map(::address))
+        assertEquals("ул. Учебная, 1, кв. 7", CoreDebts.place(JSONObject().put("address", "ул. Учебная, 1").put("premise", "кв. 7")))
+    }
+
     @Test fun whileEmergencyGoesOnNothingIsCalledResolved() {
         val again = ended.replaceFirst("[", """[{"id":"d5","title":"газ","state":"active","places":["подъезд 2"],"endedAt":null,"endedBy":null},""")
         val opened = details(200 to again, ""","hazard":"gas","emergency":true""", "e-8").first
