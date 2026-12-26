@@ -92,6 +92,10 @@ data class ForemanApplication(
     /** Когда работник отметил «выполнено»: от этого времени заявка ждёт приёмки. Пусто — не сдана. */
     val doneAt: String = "",
 )
+/** Вместо номера службы: заявки всех служб, которые человеку видны. Настоящий номер службы всегда больше нуля. */
+const val ALL_SERVICES = 0L
+/** Очередь на экран. [cutFrom] — сколько заявок всего, если показаны не все; null — показаны все. */
+data class StaffQueue(val items: List<ForemanApplication>, val cutFrom: Int? = null)
 /** Чем закончилось обращение, по которому никто не выезжал. Те же два ответа, что в панели. */
 enum class ResolveKind(val code: String, val label: String) {
     CONSULTATION("consultation", "Консультация, работа не нужна"),
@@ -215,9 +219,16 @@ class StaffMobileApi(
     fun departments(token: String): List<StaffDepartment> =
         people.services(token, CoreSessions.me(http, token)).map { StaffDepartment(CoreIds.number(it.getString("id")), it.optString("title")) }
 
-    /** Очередь службы: active — все открытые, new — без исполнителя, urgent — поднятые выше, awaiting_review — ждут проверки. */
+    /** Очередь для экрана: вся, а не первая сотня. Иначе одиночная авария с дальним сроком (ядро поднимает только групповые) терялась. */
+    fun wholeQueue(token: String, departmentId: Long, filter: String = "active"): StaffQueue =
+        tasks.listAll(token, queueQuery(serviceParam(token, departmentId), filter, null)).let { (items, cutFrom) -> StaffQueue(items.map(CoreTasks::toForeman), cutFrom) }
+
+    /** [ALL_SERVICES] — без отбора: ядро само отдаёт только то, что человеку положено видеть. */
+    private fun serviceParam(token: String, departmentId: Long): String? = if (departmentId == ALL_SERVICES) null else people.serviceUuid(token, departmentId)
+
+    /** Начало очереди службы: active — все открытые, new — без исполнителя, urgent — поднятые выше, awaiting_review — ждут проверки. */
     fun queue(token: String, departmentId: Long, filter: String = "active"): List<ForemanApplication> =
-        tasks.list(token, queueQuery(people.serviceUuid(token, departmentId), filter, 100)).map(CoreTasks::toForeman)
+        tasks.list(token, queueQuery(serviceParam(token, departmentId), filter, 100)).map(CoreTasks::toForeman)
 
     /**
      * Числа всех вкладок очереди сразу, теми же отборами, что и сами списки (по `total` ядра):
@@ -228,14 +239,14 @@ class StaffMobileApi(
 
     /** Число одной вкладки очереди (`total` ядра); null — ядро числа не дало. Вкладки можно спрашивать параллельно. */
     fun queueCount(token: String, departmentId: Long, filter: String): Int? =
-        http.json("GET", "/tasks" + queueQuery(people.serviceUuid(token, departmentId), filter, 1), token).optInt("total", -1).takeIf { it >= 0 }
+        http.json("GET", "/tasks" + queueQuery(serviceParam(token, departmentId), filter, 1), token).optInt("total", -1).takeIf { it >= 0 }
 
     /**
      * Все 4 числа одним запросом GET /tasks/counts (договор 0.27.0: поля new и escalated).
      * null — ядро старее и этих полей не отдаёт; тогда спрашивать по вкладке ([queueCount]).
      */
     fun queueCountsAtOnce(token: String, departmentId: Long): Map<String, Int>? {
-        val c = http.json("GET", "/tasks/counts?serviceId=${CoreHttp.q(people.serviceUuid(token, departmentId))}", token)
+        val c = http.json("GET", "/tasks/counts" + CoreHttp.query("serviceId" to serviceParam(token, departmentId)), token)
         if (!c.has("new") || !c.has("escalated")) return null
         val done = c.optInt("awaitingConfirm")
         return mapOf("active" to c.optInt("open") + done, "new" to c.optInt("new"), "urgent" to c.optInt("escalated"), "awaiting_review" to done)
@@ -266,9 +277,9 @@ class StaffMobileApi(
     /** Вкладки очереди мастера. */
     val queueFilters: List<String> get() = QUEUE_FILTERS
 
-    private fun queueQuery(service: String, filter: String, limit: Int): String {
+    private fun queueQuery(service: String?, filter: String, limit: Int?): String {
         val open = "&status=new&status=assigned&status=in_progress&status=done"
-        return "?serviceId=${CoreHttp.q(service)}&sort=due&limit=$limit" + when (filter) {
+        return CoreHttp.query("serviceId" to service, "sort" to "due", "limit" to limit) + when (filter) {
             "new" -> "&status=new"
             "urgent" -> "$open&escalated=true"
             "awaiting_review" -> "&status=done"

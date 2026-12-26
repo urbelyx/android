@@ -33,6 +33,8 @@ internal object CoreSessions {
             if (wide("tasks.view")) { add("queue.read"); add("application.read"); add("application.history.read") }
             // Сводка директора (GET /signals/digest): просмотр заявок по всей организации.
             if ("org" in grants["tasks.view"].orEmpty()) add("signals.digest")
+            // Все службы одной очередью: только тем, кому ядро и так отдаёт заявки всей организации (диспетчер, директор).
+            if ("org" in grants["tasks.view"].orEmpty()) add("queue.all_services")
             if (grants.containsKey("tasks.assign")) add("application.update")
             // Мастер делает и свои заявки: «Начать» и «Выполнить» у назначенной на него.
             if (grants.containsKey("tasks.complete")) add("application.work")

@@ -186,6 +186,7 @@ fun WorkApp(
     var handoverNotice by remember { mutableStateOf<String?>(null) }
     var foremanAssigneePickerOpen by remember { mutableStateOf(false) }
     var foremanDepartments by remember { mutableStateOf<List<StaffDepartment>>(emptyList()) }
+    /** null — ещё не выбирали; ALL_SERVICES — все службы сразу. */
     var foremanDepartmentId by remember { mutableStateOf<Long?>(null) }
     var foremanApplications by remember { mutableStateOf<List<ForemanApplication>>(emptyList()) }
     var foremanCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
@@ -232,6 +233,8 @@ fun WorkApp(
     var area by remember { mutableStateOf(StaffArea.HOME) }
     var syncSheetOpen by remember { mutableStateOf(false) }
     // Какая очередь сейчас на экране (подразделение:фильтр): сохранённую подставляем только при смене.
+    // Сколько заявок в очереди всего, если на телефон пришли не все.
+    var foremanCutFrom by remember { mutableStateOf<Int?>(null) }
     var foremanListScope by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var loginTotpRequired by remember { mutableStateOf(false) }
@@ -312,24 +315,27 @@ fun WorkApp(
         if (cacheKey != null) {
             val cachedDepartments = if (foremanDepartments.isEmpty()) withContext(Dispatchers.IO) { offlineRepository.staffLists.departments(cacheKey) }.orEmpty() else foremanDepartments
             if (foremanDepartments.isEmpty() && cachedDepartments.isNotEmpty()) foremanDepartments = cachedDepartments
-            val cachedDepartmentId = foremanDepartmentId ?: cachedDepartments.firstOrNull()?.id
+            val cachedDepartmentId = foremanDepartmentId ?: queueDepartment(null, staffSession, cachedDepartments)
             // Только когда на экране пусто или открыта другая очередь: свежий список сохранённым не перебиваем.
             val wantedScope = "$cachedDepartmentId:$queueFilter"
             if (cachedDepartmentId != null && (foremanApplications.isEmpty() || foremanListScope != wantedScope)) {
                 withContext(Dispatchers.IO) { offlineRepository.staffLists.queue(cacheKey, cachedDepartmentId, queueFilter) }?.let { cached ->
                     if (foremanDepartmentId == null) foremanDepartmentId = cachedDepartmentId
-                    foremanApplications = cached; foremanListScope = wantedScope
+                    foremanApplications = cached; foremanListScope = wantedScope; foremanCutFrom = null
                 }
             }
         }
         staffSession = withContext(Dispatchers.IO) { activeApi.me(activeToken) }
         val fetched = withContext(Dispatchers.IO) { activeApi.departments(activeToken) }
         foremanDepartments = fetched
-        val departmentId = foremanDepartmentId?.takeIf { selected -> fetched.any { it.id == selected } } ?: fetched.firstOrNull()?.id
+        val departmentId = queueDepartment(foremanDepartmentId, staffSession, fetched)
             ?: throw IllegalStateException(appContext.getString(R.string.staff_no_department_access))
         foremanDepartmentId = departmentId
         val filter = queueFilter
-        foremanApplications = withContext(Dispatchers.IO) { activeApi.queue(activeToken, departmentId, filter) }
+        val queue = withContext(Dispatchers.IO) { activeApi.wholeQueue(activeToken, departmentId, filter) }
+        // Пока грузили, выбрали другую службу или вкладку: её загрузка уже идёт, этот ответ под её подписью показывать нельзя.
+        if (token != activeToken || foremanDepartmentId != departmentId || queueFilter != filter) return
+        foremanApplications = queue.items; foremanCutFrom = queue.cutFrom
         foremanListScope = "$departmentId:$filter"
         // Числа всех вкладок — отдельно от списка и все 4 запроса разом: обновление списка и открытие карточки их не ждут,
         // сбой чисел очередь не ломает. Пришли для другого участка или после выхода — не показываем.
@@ -1283,7 +1289,7 @@ fun WorkApp(
                         }, enabled = !loading, modifier = Modifier.testTag("refresh_workers")) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.staff_refresh)) }
                     }
                 } else if (session != null && staffSession != null && area != StaffArea.MORE) {
-                    val departmentName = foremanDepartments.firstOrNull { it.id == foremanDepartmentId }?.name.orEmpty()
+                    val departmentName = if (foremanDepartmentId == ru.urbelyx.staff.network.ALL_SERVICES) ALL_SERVICES_TITLE else foremanDepartments.firstOrNull { it.id == foremanDepartmentId }?.name.orEmpty()
                     ru.urbelyx.staff.design.ui.TopBar(
                         if (queueFilter == "awaiting_review") "На проверке" else "Очередь",
                         listOf(departmentName, session!!.displayName).filter { it.isNotBlank() }.joinToString(" · "),
@@ -1370,7 +1376,7 @@ fun WorkApp(
                                         scheduleStaffSync()
                                         session = WorkerSession(staff.token, staff.login, staff.displayName)
                                         foremanDepartments = withContext(Dispatchers.IO) { activeApi.departments(staff.token) }
-                                        foremanDepartmentId = foremanDepartments.firstOrNull()?.id
+                                        foremanDepartmentId = null
                                         foremanApplications = emptyList(); foremanCounts = emptyMap()
                                         workersOpen = false; workerCard = null; workersList = emptyList(); workersDepartmentId = null
                                         area = if (staff.capabilities.contains("application.completion_review")) StaffArea.WORK else StaffArea.HOME
@@ -1595,7 +1601,8 @@ fun WorkApp(
                             onDepartmentSelected = { selectedId -> foremanDepartmentId = selectedId; scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },
                             filter = queueFilter,
                             showDispatchFilters = staffSession?.capabilities?.contains("queue.read") == true,
-                            filterCounts = foremanCounts,
+                            filterCounts = foremanCounts, cutFrom = foremanCutFrom,
+                            allServices = seesAllServices(staffSession, foremanDepartments),
                             pendingReviews = pendingReviewOperations,
                             reports = listSlot("Отчёты ждут"),
                             aiSuggestions = aiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(), aiEnabled = !busy,

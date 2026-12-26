@@ -14,6 +14,22 @@ internal class CoreTasks(private val http: CoreHttp) {
     fun list(token: String, query: String): List<JSONObject> =
         http.json("GET", "/tasks$query", token).optJSONArray("items").objects().onEach { CoreIds.remember(it) }
 
+    /** Весь список страницами: ядро отдаёт не больше [PAGE] за раз. Больше [PAGES] страниц на телефон не тянем, тогда известно, сколько всего. */
+    fun listAll(token: String, query: String): Pair<List<JSONObject>, Int?> {
+        val items = mutableListOf<JSONObject>()
+        var cursor: String? = null
+        var total = 0
+        repeat(PAGES) {
+            val page = http.json("GET", "/tasks$query&limit=$PAGE" + cursor?.let { "&cursor=${CoreHttp.q(it)}" }.orEmpty(), token)
+            items += page.optJSONArray("items").objects().onEach { CoreIds.remember(it) }
+            total = page.optInt("total")
+            cursor = page.coreText("nextCursor")
+            // Пока листали, заявке могли сменить срок: на двух страницах сразу она должна остаться одна.
+            if (cursor == null) return items.distinctBy { it.optLong("number") } to null
+        }
+        return items.distinctBy { it.optLong("number") } to total
+    }
+
     fun get(token: String, number: Long): JSONObject {
         val ref = ref(token, number)
         return http.json("GET", "/tasks/${ref.id}", token).also { CoreIds.remember(it) }
@@ -35,6 +51,9 @@ internal class CoreTasks(private val http: CoreHttp) {
     }
 
     companion object {
+        private const val PAGE = 200
+        private const val PAGES = 5
+
         fun oldStatus(task: JSONObject): String = when (task.optString("status")) {
             "new" -> "new"
             "assigned" -> if (task.coreText("returnReason") != null) "needs_clarification" else "new"

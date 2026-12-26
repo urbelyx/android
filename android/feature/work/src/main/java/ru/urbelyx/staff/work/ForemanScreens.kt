@@ -136,6 +136,10 @@ fun ForemanQueueScreen(
     handovers: (@Composable () -> Unit)? = null,
     /** Отчёты с телефонов, которые ждут подтверждения или решения; null — таких нет. */
     reports: (@Composable () -> Unit)? = null,
+    /** Первым выбором — «Все службы»; тогда в карточке видно, чья заявка. */
+    allServices: Boolean = false,
+    /** Сколько заявок всего, если показаны не все. */
+    cutFrom: Int? = null,
 ) {
     val context = LocalContext.current
     val p = staffPalette
@@ -147,11 +151,15 @@ fun ForemanQueueScreen(
     val review = applications.filter { foremanTone(it) == Tone.REVIEW }
     // Число у вкладки остаётся, пока грузится другая: без этого подписи то теряют, то получают число и строка дёргается.
     val knownCounts = remember { mutableStateMapOf<String, Int>() }
-    if (!loading) androidx.compose.runtime.SideEffect { knownCounts[filter] = applications.size }
-    fun countFor(key: String): Int? = if (key == filter && !loading) applications.size else filterCounts[key] ?: knownCounts[key]
+    val loadedCount = cutFrom ?: applications.size
+    if (!loading) androidx.compose.runtime.SideEffect { knownCounts[filter] = loadedCount }
+    fun countFor(key: String): Int? = if (key == filter && !loading) loadedCount else filterCounts[key] ?: knownCounts[key]
     val reviewing = if (showDispatchFilters) filter == "awaiting_review" else localTab == 3
-    val shown = (if (showDispatchFilters) applications else when (localTab) { 1 -> unassigned; 2 -> urgent; 3 -> review; else -> applications })
-        .sortedWith(if (reviewing) reviewOrder else foremanUrgencyOrder)
+    // Порядок разбирает даты каждой заявки: при всех службах их сотни, на каждую перерисовку это заметно.
+    val shown = remember(applications, showDispatchFilters, localTab, reviewing) {
+        (if (showDispatchFilters) applications else when (localTab) { 1 -> unassigned; 2 -> urgent; 3 -> review; else -> applications })
+            .sortedWith(if (reviewing) reviewOrder else foremanUrgencyOrder)
+    }
     LazyColumn(Modifier.fillMaxSize().testTag("foreman_queue"), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.testTag("foreman_summary")) {
@@ -181,8 +189,9 @@ fun ForemanQueueScreen(
         }
         if (reports != null) item(key = "reports") { Column(Modifier.padding(horizontal = 16.dp)) { reports() } }
         if (departments.size > 1) item {
-            QuickFilters(departments.map { it.name to null }, departments.indexOfFirst { it.id == selectedDepartmentId }.coerceAtLeast(0),
-                onSelect = { onDepartmentSelected(departments[it].id) }, tags = departments.map { "foreman_department_${it.id}" })
+            val choices = if (allServices) listOf(ru.urbelyx.staff.network.StaffDepartment(ru.urbelyx.staff.network.ALL_SERVICES, ALL_SERVICES_TITLE)) + departments else departments
+            QuickFilters(choices.map { it.name to null }, choices.indexOfFirst { it.id == selectedDepartmentId }.coerceAtLeast(0),
+                onSelect = { onDepartmentSelected(choices[it].id) }, tags = choices.map { "foreman_department_${it.id}" })
         }
         items(pendingReviews, key = { "pending-review-${it.applicationId}" }) { operation ->
             Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.warning.copy(alpha = .12f))
@@ -201,10 +210,14 @@ fun ForemanQueueScreen(
                 Text(stringResource(R.string.staff_queue_empty_filter), Modifier.padding(top = 4.dp, bottom = 10.dp), color = p.muted, fontSize = 14.sp)
             } }
         }
+        if (cutFrom != null && !loading) item(key = "queue_cut") {
+            Text("Показаны ${applications.size} заявок из $cutFrom. Чтобы увидеть остальные, выберите " + if (allServices && selectedDepartmentId == ru.urbelyx.staff.network.ALL_SERVICES) "одну службу." else "другую вкладку.",
+                Modifier.padding(horizontal = 16.dp).testTag("queue_cut"), color = p.muted, fontSize = 14.sp)
+        }
         items(shown, key = { it.id }) { item ->
             val assignable = canAssign && item.assigneeUserId == null && open(item) && item.status != "closed"
             val reviewable = canReview && foremanTone(item) == Tone.REVIEW
-            ForemanApplicationCard(item, onClick = { onSelect(item) }, action = when {
+            ForemanApplicationCard(item, showService = allServices && selectedDepartmentId == ru.urbelyx.staff.network.ALL_SERVICES, onClick = { onSelect(item) }, action = when {
                 assignable -> ({ CardButton("Назначить", Icons.Filled.PersonAdd, primary = true, tag = "foreman_assign_inline_${item.id}") { onAssign(item) } })
                 reviewable -> ({ CardButton("Проверить отчёт", Icons.Filled.CheckCircle, primary = true, tag = "foreman_review_inline_${item.id}") { onSelect(item) } })
                 else -> null
@@ -212,6 +225,8 @@ fun ForemanQueueScreen(
         }
     }
 }
+
+internal const val ALL_SERVICES_TITLE = "Все службы"
 
 @Composable
 fun ForemanApplicationScreen(
@@ -352,7 +367,7 @@ fun ForemanAssigneePickerDialog(
 }
 
 @Composable
-private fun ForemanApplicationCard(application: ForemanApplication, onClick: () -> Unit, action: (@Composable () -> Unit)? = null) {
+private fun ForemanApplicationCard(application: ForemanApplication, showService: Boolean = false, onClick: () -> Unit, action: (@Composable () -> Unit)? = null) {
     val context = LocalContext.current
     val overdue = StaffLanguage.isOverdue(application.dueAt) && foremanTone(application) !in setOf(Tone.DONE, Tone.REVIEW)
     RequestCard(
@@ -363,6 +378,7 @@ private fun ForemanApplicationCard(application: ForemanApplication, onClick: () 
             status = StaffLanguage.status(context, application.status), tone = foremanTone(application), overdue = overdue,
             assignee = application.assigneeName.ifBlank { dispatchLabel(application)?.let { stringResource(it) } ?: "Не назначен" },
             urgent = urgencyWord(application.priority),
+            work = if (showService) application.departmentName else "",
         ),
         modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clickable(onClick = onClick).testTag("foreman_application_${application.id}"),
         assigneeTag = "foreman_assignee_${application.id}",

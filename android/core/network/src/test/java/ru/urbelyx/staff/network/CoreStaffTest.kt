@@ -172,6 +172,38 @@ class CoreStaffTest {
     }
 
     @Test
+    fun allServicesComeWholeAndWithoutServiceFilter() {
+        val open = "&status=new&status=assigned&status=in_progress&status=done"
+        val second = CoreStub.task("new", ""","hazard":"gas"""").replace("\"number\":41", "\"number\":42")
+        val core = CoreStub(mapOf(
+            "GET /tasks?sort=due$open&limit=200" to (200 to """{"items":[${CoreStub.task("new")}],"total":2,"nextCursor":"next"}"""),
+            "GET /tasks?sort=due$open&limit=200&cursor=next" to (200 to """{"items":[${CoreStub.task("new")},$second],"total":2,"nextCursor":null}"""),
+            "GET /tasks/counts" to (200 to """{"open":2,"awaitingConfirm":0,"new":2,"escalated":0}"""),
+        ))
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        val queue = api.wholeQueue("all-1", ALL_SERVICES)
+        assertEquals("авария со второй страницы на месте, повтор один", listOf(41L, 42L), queue.items.map { it.id })
+        assertEquals(StaffPriority.EMERGENCY, queue.items.last().priority)
+        assertEquals(null, queue.cutFrom)
+        assertEquals(2, api.queueCountsAtOnce("all-1", ALL_SERVICES)!!["active"])
+        assertTrue(core.paths().none { "serviceId" in it })
+    }
+
+    @Test
+    fun hugeQueueSaysHowManyAreNotShown() {
+        val core = CoreStub(mapOf("GET /tasks" to (200 to """{"items":[${CoreStub.task("new")}],"total":1500,"nextCursor":"more"}""")))
+        val queue = StaffMobileApi(ROOT) { core.open(it) }.wholeQueue("all-2", ALL_SERVICES)
+        assertEquals(1500, queue.cutFrom)
+        assertEquals(5, core.calls.size)
+    }
+
+    @Test
+    fun allServicesOnlyWithOrganizationWideView() {
+        assertTrue("queue.all_services" in CoreSessions.capabilities(JSONObject(CoreStub.me("tasks.view" to "org"))))
+        assertTrue("queue.all_services" !in CoreSessions.capabilities(JSONObject(CoreStub.me("tasks.view" to "service"))))
+    }
+
+    @Test
     fun olderCoreWithoutNewCountsFallsBack() {
         val core = stub(mapOf(
             "GET /tasks/counts?serviceId=$SERVICE" to (200 to """{"open":4,"awaitingConfirm":2,"unassigned":0}"""),

@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import ru.urbelyx.staff.network.ForemanApplication
 import ru.urbelyx.staff.network.StaffDepartment
+import ru.urbelyx.staff.network.StaffPriority
 
 /**
  * Последние загруженные очередь и подразделения сотрудника: экран открывается сразу с ними, свежие данные
@@ -11,7 +12,7 @@ import ru.urbelyx.staff.network.StaffDepartment
  */
 class StaffListCache(private val dao: OfflineDao, private val now: () -> Long = System::currentTimeMillis) {
     suspend fun saveQueue(profileKey: String, departmentId: Long, filter: String, items: List<ForemanApplication>) =
-        dao.saveStaffList(StaffListCacheEntity(profileKey, queueScope(departmentId, filter), JSONArray(items.map { it.toJson() }).toString(), now()))
+        dao.saveStaffList(StaffListCacheEntity(profileKey, queueScope(departmentId, filter), JSONArray(toStore(items).map { it.toJson() }).toString(), now()))
 
     suspend fun queue(profileKey: String, departmentId: Long, filter: String): List<ForemanApplication>? =
         dao.staffList(profileKey, queueScope(departmentId, filter))?.let { entry -> runCatching { parseQueue(entry.json) }.getOrNull() }
@@ -28,6 +29,10 @@ class StaffListCache(private val dao: OfflineDao, private val now: () -> Long = 
     companion object {
         private const val DEPARTMENTS = "departments"
         internal fun queueScope(departmentId: Long, filter: String) = "queue:$departmentId:$filter"
+
+        /** Одна запись базы больше 2 МБ не читается: большую очередь храним началом, аварии в него попадают всегда. */
+        internal fun toStore(items: List<ForemanApplication>): List<ForemanApplication> =
+            items.sortedBy { !StaffPriority.isEmergency(it.priority) }.take(200)
 
         internal fun ForemanApplication.toJson(): JSONObject = JSONObject()
             .put("id", id).put("publicNumber", publicNumber).put("status", status).put("priority", priority).put("topic", topic)

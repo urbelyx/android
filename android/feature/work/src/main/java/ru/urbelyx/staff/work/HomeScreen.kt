@@ -5,6 +5,8 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import ru.urbelyx.staff.design.StaffArea
+import ru.urbelyx.staff.network.ALL_SERVICES
+import ru.urbelyx.staff.network.StaffDepartment
 import ru.urbelyx.staff.network.StaffMobileSession
 
 /**
@@ -27,4 +29,15 @@ internal fun rememberWorkersShown(session: () -> StaffMobileSession?, opened: ()
     remember { derivedStateOf { workersShown(session(), opened(), area()) } }
 
 /** Служба, чьих людей предлагать для заявки: своя у заявки; выбранная в очереди — только если ядро службу не назвало. */
-internal fun assigneesDepartment(application: ru.urbelyx.staff.network.ForemanApplication, selected: Long?): Long? = application.departmentId ?: selected
+internal fun assigneesDepartment(application: ru.urbelyx.staff.network.ForemanApplication, selected: Long?): Long? =
+    application.departmentId ?: selected?.takeIf { it != ALL_SERVICES }
+
+/** Можно ли смотреть все службы одной очередью: ядро отдаёт этому человеку заявки всей организации, и служб больше одной. */
+internal fun seesAllServices(session: StaffMobileSession?, departments: List<StaffDepartment>): Boolean =
+    departments.size > 1 && "queue.all_services" in session?.capabilities.orEmpty()
+
+/** Какую очередь показать: выбранную; после входа диспетчеру все службы, остальным первую свою. null — служб нет. */
+internal fun queueDepartment(selected: Long?, session: StaffMobileSession?, departments: List<StaffDepartment>): Long? {
+    val all = seesAllServices(session, departments)
+    return selected?.takeIf { (it == ALL_SERVICES && all) || departments.any { own -> own.id == it } } ?: if (all) ALL_SERVICES else departments.firstOrNull()?.id
+}

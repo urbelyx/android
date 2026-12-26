@@ -30,6 +30,12 @@ class StaffListCacheTest {
         assertNull(restored.debtMark)
     }
 
+    @Test fun hugeQueueIsStoredFromTheStartWithEmergencies() {
+        val stored = StaffListCache.toStore((1L..500L).map { app(it, null) } + app(501, null).copy(priority = "emergency"))
+        assertEquals(200, stored.size)
+        assertEquals(501L, stored.first().id)
+    }
+
     @Test fun eachDepartmentAndFilterHasItsOwnScope() {
         assertNotEquals(queueScope(1, "active"), queueScope(1, "awaiting_review"))
         assertNotEquals(queueScope(1, "active"), queueScope(2, "active"))
