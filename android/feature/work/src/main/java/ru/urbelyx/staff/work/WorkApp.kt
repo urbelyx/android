@@ -1424,9 +1424,8 @@ fun WorkApp(
                         reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap()
                     }) { ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true }) }
                 } else if (session != null && newTask.shownTo(staffSession?.id?.toString())) {
-                    ru.urbelyx.staff.design.ui.TopBar("Новая заявка", null, onBack = { newTask.close(); error = null; notice = null }, backTag = "new_task_back") {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
-                    }
+                    StateTopBar("Новая заявка", null, HeaderNetwork(offlineMode, listStale, staffPendingSummary.waiting, staffPendingSummary.problems), onNetwork = { syncSheetOpen = true },
+                        onBack = { newTask.close(); error = null; notice = null }, backTag = "new_task_back")
                 } else if (session != null && staffSession != null && signals.tab != null) {
                     ru.urbelyx.staff.design.ui.TopBar("Сигналы", session!!.displayName.takeIf { it.isNotBlank() }, onMenu = openMenu) {
                         ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode || signals.stale && signals.unreachable, stale = listStale || signals.stale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
@@ -1458,12 +1457,12 @@ fun WorkApp(
                     }
                 } else if (session != null && staffSession != null && area != StaffArea.MORE) {
                     val departmentName = if (foremanDepartmentId == ru.urbelyx.staff.network.ALL_SERVICES) ALL_SERVICES_TITLE else foremanDepartments.firstOrNull { it.id == foremanDepartmentId }?.name.orEmpty()
-                    ru.urbelyx.staff.design.ui.TopBar(
+                    StateTopBar(
                         if (queueFilter == "awaiting_review") "На проверке" else "Очередь",
                         listOf(departmentName, session!!.displayName).filter { it.isNotBlank() }.joinToString(" · "),
+                        HeaderNetwork(offlineMode, listStale, staffPendingSummary.waiting, staffPendingSummary.problems), onNetwork = { syncSheetOpen = true },
                         onMenu = openMenu,
                     ) {
-                        ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
                         if (CREATE_CAPABILITY in staffSession!!.capabilities) IconButton(onClick = { error = null; notice = null; newTask.openFor(staffSession!!.id.toString()) },
                             modifier = Modifier.testTag("new_task")) { Icon(Icons.Default.Add, contentDescription = "Новая заявка") }
                         IconButton(onClick = {
