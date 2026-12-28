@@ -61,6 +61,8 @@ class NewTaskScreenTest {
     @Test fun unknownAddressAndFailedDirectoryAreExplained() {
         var broken = false
         compose.setContent { StaffUiTheme { NewTaskScreen(state, { throw IOException() }, { if (broken) throw IOException() else emptyList() }) {} } }
+        // Справочник отвечает из другого потока: покоя экрана для этого мало, ждём сам ответ.
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("new_task_types_retry").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("new_task_types_retry").performScrollTo()
         compose.onNodeWithTag("new_task_address").performTextInput("Неизвестная")
         compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("В справочнике не нашли", substring = true)).fetchSemanticsNodes().isNotEmpty() }
