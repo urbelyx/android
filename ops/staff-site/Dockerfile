@@ -12,7 +12,7 @@ FROM caddy:2.11.9-alpine@sha256:0bbb055bda6793c999bde78b1b5ce3e89f829fb031af2cf5
 COPY --from=caddy-builder /usr/bin/caddy /usr/bin/caddy
 
 COPY --chown=10001:10001 Caddyfile /etc/caddy/Caddyfile
-COPY --chown=10001:10001 index.html app.js styles.css qr.svg /srv/
+COPY --chown=10001:10001 index.html app.js styles.css qr.svg logo.svg favicon.svg /srv/
 COPY --chown=10001:10001 latest.json /srv/latest-empty.json
 
 USER 10001:10001

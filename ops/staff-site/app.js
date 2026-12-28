@@ -20,7 +20,7 @@ copyButton.addEventListener('click', async () => {
 
 shareButton.addEventListener('click', async () => {
   try {
-    await navigator.share({ title: 'Urbelyx Staff', url: pageUrl });
+    await navigator.share({ title: 'Ядро: приложение для сотрудников', url: pageUrl });
   } catch (error) {
     if (error.name !== 'AbortError') copyStatus.textContent = 'Не удалось открыть меню отправки ссылки.';
   }
@@ -42,6 +42,8 @@ fetch('/latest.json', { cache: 'no-store' })
     if (release.available !== true || typeof release.version !== 'string' || !href) return;
 
     downloadLink.href = href;
+    // Имя файла на сайте проверяет обновлятель; человеку сохраняем под названием приложения.
+    downloadLink.download = `yadro-${release.version}.apk`;
     downloadLink.setAttribute('aria-disabled', 'false');
     downloadLink.removeAttribute('tabindex');
     statusTitle.textContent = `Доступна версия ${release.version}`;
@@ -49,7 +51,7 @@ fetch('/latest.json', { cache: 'no-store' })
     // Size only: the build number and the checksum are for checking the file, not for reading.
     statusMessage.textContent = Number.isSafeInteger(release.sizeBytes)
       ? `Размер ${(release.sizeBytes / 1024 / 1024).toFixed(1)} МБ`
-      : 'Загрузите актуальный утверждённый APK.';
+      : 'Нажмите кнопку ниже, чтобы скачать.';
 
     // «Что нового» as a list, every line (the manifest allows up to 30), never glued into one paragraph.
     const changes = Array.isArray(release.changelog)

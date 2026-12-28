@@ -11,6 +11,6 @@ qr.add_data(PUBLIC_URL)
 qr.make(fit=True)
 qr.make_image(
     image_factory=SvgPathImage,
-    fill_color="#332823",
+    fill_color="#0b2545",
     back_color="#ffffff",
 ).save(OUTPUT)

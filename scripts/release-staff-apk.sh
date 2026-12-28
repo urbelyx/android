@@ -161,7 +161,9 @@ if [[ "$publish" == true && "$published_sha" != "$sha256" ]]; then
   # Ключ подписи выпусков — тот же, которым подписывается staff-site (allowed_signers обновлятеля сайта).
   STAFF_RELEASE_GIT_SIGNING_KEY="${STAFF_RELEASE_GIT_SIGNING_KEY:-$(ssh-add -L 2>/dev/null | awk '$3 == "urbelyx-staff-site-signing-primary" {print $1" "$2; exit}')}"
   [[ -n "$STAFF_RELEASE_GIT_SIGNING_KEY" ]] || { echo 'The staff-site signing key is not loaded in ssh-agent (urbelyx-staff-site-signing-primary)' >&2; exit 2; }
-  remote="$(git -C "$project_dir" remote get-url origin)"
+  # Сайт забирает выпуски из LoliCatis/urbelyx-staff-android (install-vps.sh, repo_url), а не из репозитория кода:
+  # выпуск, отправленный в origin (urbelyx/android), сайт никогда не увидит. Способ входа в git — как у origin.
+  remote="${STAFF_SITE_REMOTE:-$(git -C "$project_dir" remote get-url origin | sed -E 's#[^/:]+/[^/:]+$#LoliCatis/urbelyx-staff-android.git#')}"
   old_tip="$(git ls-remote "$remote" refs/heads/staff-apk | awk '{print $1}')"
   repo="$tmp_dir/staff-apk"
   git init -q "$repo"
