@@ -792,8 +792,9 @@ private fun DrawerRow(item: NavItem, on: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Строка шторки синхронизации: что ждёт отправки и в каком оно состоянии. [text] — отклонённые слова, [onRemove] — строку можно убрать. */
-data class SyncRow(val icon: ImageVector, val title: String, val problem: String?, val text: String = "", val onRemove: (() -> Unit)? = null)
+/** Строка шторки синхронизации: что ждёт отправки и в каком оно состоянии. [text] — отклонённые слова, [onRemove] — строку можно убрать;
+ * [id] отличает строки с одинаковыми словами: вопрос «Точно убрать?» не переходит с убранной строки на следующую. */
+data class SyncRow(val icon: ImageVector, val title: String, val problem: String?, val text: String = "", val id: String = "", val onRemove: (() -> Unit)? = null)
 
 /**
  * Шторка по нажатию на метку сети: нет сети / отправка / не отправлено / всё отправлено, список ожидающего
@@ -832,7 +833,7 @@ fun SyncSheet(offline: Boolean, rows: List<SyncRow>, stale: Boolean = false, onD
                             if (row.problem != null) Text(row.problem, color = p.danger, fontSize = 12.sp, lineHeight = 16.sp)
                             row.onRemove?.let { remove ->
                                 // Второе нажатие вместо окна поверх шторки: набранные слова не должны пропасть от случайного касания.
-                                var sure by remember(row.title, row.text) { mutableStateOf(false) }
+                                var sure by remember(row.id) { mutableStateOf(false) }
                                 TextButton(onClick = { if (sure) remove() else sure = true }, Modifier.heightIn(min = 48.dp).testTag("sync_remove_$index"), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
                                     Text(if (sure) "Точно убрать?" else "Убрать", color = if (sure) p.danger else p.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                 }

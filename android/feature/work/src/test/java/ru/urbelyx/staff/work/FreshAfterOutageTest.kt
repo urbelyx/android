@@ -99,6 +99,19 @@ class FreshAfterOutageTest {
         compose.onNodeWithTag("sync_send").assertIsDisplayed()
     }
 
+    /** Найдено на эмуляторе 28.12: вторая такая же запись вставала на место убранной и сразу спрашивала «Точно убрать?». */
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(sdk = [34], qualifiers = "w360dp-h640dp-xxhdpi") fun sameNoteBelowIsNotRemovedByTheSameTaps() {
+        var items by mutableStateOf(listOf("a", "b").map { ru.urbelyx.staff.offline.PendingItem(it, 44, ru.urbelyx.staff.offline.PendingItem.Kind.WORKER_PROGRESS, 1, "Заявка передана", "Жду прокладку", removable = true) })
+        compose.setContent { StaffUiTheme {
+            SyncSheet(offline = false, rows = items.map { item -> syncRow(item, "№44") { items = items - item } }, onDismiss = {}, onSend = {})
+        } }
+        repeat(2) { compose.onNodeWithTag("sync_remove_0").performClick(); compose.waitForIdle() }
+        assertEquals(listOf("b"), items.map { it.operationId })
+        compose.onNodeWithText("Точно убрать?").assertDoesNotExist()
+        compose.onNodeWithTag("sync_remove_0").performClick()
+        compose.runOnIdle { assertEquals("третье касание только спрашивает", 1, items.size) }
+    }
+
     @Test fun refusalIsNotAnOutage() {
         assertTrue(coreUnavailable(java.io.IOException("нет сети")))
         assertTrue(coreUnavailable(WorkerApiException(503, "сбой")))

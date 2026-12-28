@@ -2146,7 +2146,7 @@ internal fun syncRow(item: ru.urbelyx.staff.offline.PendingItem, publicNumber: S
         ru.urbelyx.staff.offline.PendingItem.Kind.REVIEW_ACCEPT -> Icons.Default.Done to "Отчёт по $number принят"
         ru.urbelyx.staff.offline.PendingItem.Kind.REVIEW_RETURN -> Icons.Default.Refresh to "Возврат $number на доработку"
     }
-    return ru.urbelyx.staff.design.ui.SyncRow(icon, title, item.problem, item.text, onRemove = onRemove.takeIf { item.removable })
+    return ru.urbelyx.staff.design.ui.SyncRow(icon, title, item.problem, item.text, id = item.operationId, onRemove = onRemove.takeIf { item.removable })
 }
 
 /** Не дошли до ядра у вошедшего сотрудника. Ответ ядра с отказом и неудачный вход — не потеря связи. */
