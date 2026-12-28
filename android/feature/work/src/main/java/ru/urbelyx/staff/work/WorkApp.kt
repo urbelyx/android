@@ -486,7 +486,11 @@ fun WorkApp(
                     else error = appContext.getString(R.string.staff_report_changed) + heard(failure)
                 } catch (refreshFailure: Exception) { error = StaffLanguage.error(appContext, (refreshFailure as? WorkerApiException)?.status, refreshFailure) }
             } else {
-                withContext(Dispatchers.IO) { offlineRepository.failCompletionReview(operation, ru.urbelyx.staff.offline.PendingSummary.REVIEW_FAILED) }
+                withContext(Dispatchers.IO) {
+                    // Отказ в правах окончательный: в очереди стоит причина, и строку можно убрать. Остальное можно повторить из карточки.
+                    offlineRepository.failCompletionReview(operation, (failure as? WorkerApiException)?.takeIf { it.status == 403 }
+                        ?.let { "Не выполнено. ${it.message}" } ?: ru.urbelyx.staff.offline.PendingSummary.REVIEW_FAILED)
+                }
                 pendingReviewOperations = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReviews(operation.profileKey) }
                 error = if (failure is WorkerApiException && failure.status == 403) appContext.getString(R.string.staff_sync_access_ended)
                     else StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure, resultMayBeUnknown = true)
