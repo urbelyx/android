@@ -120,7 +120,10 @@ class StaffCommandProcessor(
             // 426: the app must update first; the command stays untouched and is sent after the update.
             426, 408, 429 -> Outcome.Retry
             in 500..599 -> Outcome.Retry
-            401, 403 -> Outcome.AuthBlocked
+            401 -> Outcome.AuthBlocked
+            // Вход проверен в начале прохода (meUserId): 403 здесь — отказ именно в этом действии («Свою работу принять нельзя»,
+            // права закончились). Остальные назначения и решения уходят дальше. Об услышанной опасности ядро пишет в самом сообщении.
+            403 -> Outcome.Refused("Не выполнено. ${failure.message}")
             404 -> Outcome.Refused("Заявка больше недоступна вашему профилю" + failure.aboutDanger?.let { ". $it" }.orEmpty())
             409 -> Outcome.Refused("Не выполнено: заявка уже изменилась. ${failure.message}".trim())
             else -> Outcome.Refused("Сервер не принял действие: ${failure.message}")
