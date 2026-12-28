@@ -95,6 +95,7 @@ import ru.urbelyx.staff.network.WorkerApplication
 import ru.urbelyx.staff.network.WorkerSession
 import ru.urbelyx.staff.network.StaffMobileApi
 import ru.urbelyx.staff.network.StaffMobileSession
+import ru.urbelyx.staff.network.StaffPriority
 import ru.urbelyx.staff.network.StaffAppLoginApi
 import ru.urbelyx.staff.network.StaffAppLoginException
 import ru.urbelyx.staff.network.StaffDepartment
@@ -114,6 +115,9 @@ private const val SIGNALS_REFRESH_MS = 20_000L
 /** Без связи и при ошибках ядро спрашиваем реже, но не реже раза в минуту: иначе возвращение связи заметили бы слишком поздно. */
 private const val SIGNALS_REFRESH_LONGEST_MS = 60_000L
 private const val SIGNALS_SECTION = "signals"
+/** Сколько раз и как часто перечитывать открытую заявку, пока её пометка аварии не сойдётся с сигналами. */
+private const val CARD_REREADS = 3
+private const val CARD_REREAD_MS = 10_000L
 
 private fun traceRoomUiCollector(context: Context, source: String) {
     if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
@@ -1067,6 +1071,21 @@ fun WorkApp(
                 is ReportAction.Accept -> reports.act(activeToken, "Отчёт принят.", staff, ::applyUnauthorized) { it.accept(activeToken, report.id, action.currentWork) }
                 is ReportAction.Reject -> reports.act(activeToken, "Отчёт не принят. Работник увидит причину.", staff, ::applyUnauthorized) { it.reject(activeToken, report.id, action.reason) }
             }
+        }
+    }
+    // Авария началась или закончилась, а карточка открыта: заявку перечитываем, иначе её пометка и порядок отстают от сигналов.
+    // Отчёт не трогаем: перед решением приложение само сверяет, тот ли он (reviewCompletion). Набранный текст остаётся.
+    LaunchedEffect(foremanSelected?.id, signals.alarmOfTask) {
+        val number = foremanSelected?.id ?: return@LaunchedEffect
+        repeat(CARD_REREADS) {
+            val shown = foremanSelected?.takeIf { it.id == number } ?: return@LaunchedEffect
+            if (StaffPriority.isEmergency(shown.priority) == signals.alarmOfTask) return@LaunchedEffect
+            val activeApi = staffApi ?: return@LaunchedEffect
+            val activeToken = token ?: return@LaunchedEffect
+            val fresh = runCatching { withContext(Dispatchers.IO) { activeApi.application(activeToken, number) } }.getOrNull()
+            // Пока ждали ответа, карточку могли закрыть или уже обновить действием.
+            if (fresh != null && foremanSelected?.id == number && (fresh.version ?: 0) >= (foremanSelected?.version ?: 0)) foremanSelected = fresh
+            delay(CARD_REREAD_MS)
         }
     }
     LaunchedEffect(noticeOperationId, queuedOperations) {

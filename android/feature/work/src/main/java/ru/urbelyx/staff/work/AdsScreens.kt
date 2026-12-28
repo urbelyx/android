@@ -89,11 +89,12 @@ fun AdsReviewScreen(
                 if (application.dueAt.isNotBlank()) InfoField(stringResource(R.string.staff_due_date), formatStaffDate(application.dueAt, context))
             }
         }
+        // Ответ на нажатие — выше сигналов: под ними его не видно.
+        if (error != null) item { ErrorMessage(error) }
+        if (notice != null) item { SuccessMessage(notice) }
         // Работа сдана: главное — решить по отчёту, сигналы и остальное под ним. Пока идёт авария, она выше: сначала её.
         val reportFirst = application.status == "awaiting_review" && !alarm && !ru.urbelyx.staff.network.StaffPriority.isEmergency(application.priority)
         if (extraActions != null && !reportFirst) item(key = "extra") { extraActions() }
-        if (error != null) item { ErrorMessage(error) }
-        if (notice != null) item { SuccessMessage(notice) }
         // Мастер (может назначать, но не принимать отчёт) раньше видел отчёт без кнопок и без объяснения.
         if (!canReview && application.completionReportState == "pending") item {
             ru.urbelyx.staff.design.ui.EmptyState(stringResource(R.string.staff_read_only_title), stringResource(R.string.staff_report_waits_for_leader))

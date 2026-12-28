@@ -233,7 +233,7 @@ class RoleScreensBaselineTest {
         val app = androidx.compose.runtime.mutableStateOf(foreman(203, "awaiting_review", "QA Исполнитель", "pending"))
         compose.setContent {
             AdsReviewScreen(application = app.value, reports = listOf(report), history = emptyList(), photos = emptyMap(),
-                pending = null, canReview = true, loading = false, error = null, notice = null,
+                pending = null, canReview = true, loading = false, error = "Ядро отказало".takeIf { alarm.value }, notice = null,
                 onOpenPhoto = {}, onAccept = {}, onReturn = { _, _ -> }, onRetry = {}, onBack = {}, alarm = alarm.value,
                 extraActions = { androidx.compose.material3.Text("Сигналы по заявке") })
         }
@@ -245,6 +245,7 @@ class RoleScreensBaselineTest {
         compose.waitForIdle()
         org.junit.Assert.assertFalse(reportFirst())
         compose.onNodeWithTag("ads_accept_1").assertIsNotEnabled()
+        org.junit.Assert.assertTrue("отказ не прячется под сигналами", top(compose.onNodeWithText("Ядро отказало")) < top(compose.onNodeWithText("Сигналы по заявке")))
         compose.onNodeWithText("Сначала авария: сигнал выше").assertExists()
         alarm.value = false
         compose.waitForIdle()
