@@ -89,9 +89,10 @@ class FreshAfterOutageTest {
         compose.onNodeWithTag("sync_send").assertIsDisplayed()
         compose.onNodeWithText("«Жду прокладку»").assertIsDisplayed()
         compose.onNodeWithTag("sync_remove_0").performScrollTo().performClick()
-        assertEquals("одно касание слов не стирает", 0, removed)
+        compose.runOnIdle { assertEquals("одно касание слов не стирает", 0, removed) }
+        compose.onNodeWithText("Точно убрать?").assertIsDisplayed()
         compose.onNodeWithTag("sync_remove_0").performScrollTo().performClick()
-        assertEquals(1, removed)
+        compose.runOnIdle { assertEquals(1, removed) }
         compose.onNodeWithText("Сообщение по №51").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("sync_send").assertIsDisplayed()
     }
