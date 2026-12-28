@@ -265,6 +265,10 @@ class WorkerOfflineRepository(
         )
     }
 
+    /** Фото, которое выбрал или снял человек: в отчёт оно попадает уже JPEG и нужного размера. Не открылось — [UnreadablePhotoException]. */
+    suspend fun importPhoto(profileKey: String, applicationId: Long, source: ByteArray): WorkerAttachmentEntity =
+        addDraftAttachment(profileKey, applicationId, PhotoPrep.JPEG, PhotoPrep.toJpeg(source))
+
     suspend fun addDraftAttachment(profileKey: String, applicationId: Long, mimeType: String, bytes: ByteArray): WorkerAttachmentEntity {
         require(mimeType in SUPPORTED_IMAGE_TYPES) { "Формат фотографии не поддерживается" }
         require(bytes.size in 1..MAX_PHOTO_BYTES) { "Размер фотографии должен быть не более 8 МБ" }
@@ -496,7 +500,8 @@ class WorkerOfflineRepository(
         const val MAX_PHOTOS_PER_APPLICATION = 8
         /** Предел `photoIds` в договоре ядра. */
         const val MAX_PHOTOS_PER_REPORT = 10
-        val SUPPORTED_IMAGE_TYPES = setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/avif")
+        /** Что принимает ядро (`putReportPhoto`). Остальное до сохранения переводит [PhotoPrep]. */
+        val SUPPORTED_IMAGE_TYPES = setOf("image/jpeg", "image/png")
 
         private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
     }

@@ -128,15 +128,16 @@ class MainActivity : FragmentActivity() {
                                 val output = java.io.ByteArrayOutputStream()
                                 val buffer = ByteArray(16 * 1024)
                                 var total = 0
-                                while (total <= 8 * 1024 * 1024) {
-                                    val read = input.read(buffer, 0, minOf(buffer.size, 8 * 1024 * 1024 + 1 - total))
+                                // Большой снимок уменьшит PhotoPrep, здесь предел только для памяти телефона.
+                                val limit = ru.urbelyx.staff.offline.PhotoPrep.MAX_SOURCE_BYTES
+                                while (total <= limit) {
+                                    val read = input.read(buffer, 0, minOf(buffer.size, limit + 1 - total))
                                     if (read < 0) break
                                     output.write(buffer, 0, read)
                                     total += read
                                 }
                                 output.toByteArray()
                             } },
-                            mimeType = { uri -> contentResolver.getType(uri) },
                             createCameraCaptureUri = { createCameraCaptureUri(it) },
                             cleanupCameraCapture = { cleanupCameraCapture(it) },
                             takePendingCameraCapture = { takePendingCameraCapture(it) },

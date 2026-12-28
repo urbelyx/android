@@ -199,7 +199,7 @@
     <string name="staff_error_invalid_input">Проверьте заполнение полей и попробуйте ещё раз.</string>
     <string name="staff_error_action_failed">Не удалось выполнить действие. Проверьте данные и повторите попытку.</string>
     <string name="staff_error_photo_read">Не удалось открыть выбранное фото. Выберите его ещё раз.</string>
-    <string name="staff_error_photo_type">Формат фото не поддерживается. Выберите JPEG, PNG или WebP.</string>
+    <string name="staff_error_photo_type">Одно из фото не открывается, оно не сохранено. Выберите другое или снимите камерой из приложения.</string>
     <string name="staff_error_photo_add">Не удалось сохранить фото. Попробуйте выбрать его ещё раз.</string>
     <string name="staff_error_local_storage">Не удалось открыть сохранённые данные. Черновик не удалён; обратитесь в поддержку.</string>
     <string name="staff_no_date">Дата не указана</string>
