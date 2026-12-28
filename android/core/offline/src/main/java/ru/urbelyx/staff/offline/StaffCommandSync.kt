@@ -121,7 +121,7 @@ class StaffCommandProcessor(
             426, 408, 429 -> Outcome.Retry
             in 500..599 -> Outcome.Retry
             401, 403 -> Outcome.AuthBlocked
-            404 -> Outcome.Refused("Заявка больше недоступна вашему профилю" + if (failure.dangerHeard) ". ${WorkerApiException.HEARD}" else "")
+            404 -> Outcome.Refused("Заявка больше недоступна вашему профилю" + failure.aboutDanger?.let { ". $it" }.orEmpty())
             409 -> Outcome.Refused("Не выполнено: заявка уже изменилась. ${failure.message}".trim())
             else -> Outcome.Refused("Сервер не принял действие: ${failure.message}")
         }

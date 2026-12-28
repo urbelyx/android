@@ -166,7 +166,12 @@ class WorkerApiException(val status: Int, override val message: String, val code
     /** Заявку передали другому исполнителю или в другую службу; [message] говорит, кому и кто решил. */
     val isApplicationTransferred: Boolean get() = status == 404 && code in setOf(APPLICATION_TRANSFERRED, TASK_TRANSFERRED)
 
+    /** Что ядро сказало о словах про опасность. Свой текст вместо [message] обязан это повторить: людей позвали или, наоборот, нужно написать ещё раз. */
+    val aboutDanger: String? get() = when { dangerHeard -> HEARD; HEARD_BEFORE in message -> "$HEARD_BEFORE."; else -> null }
+
     companion object {
+        /** Повтор уже разобранных слов, а опасность с тех пор сняли: заново ядро не зовёт. */
+        const val HEARD_BEFORE = "По этим словам людей уже вызывали, и опасность сняли. Если она есть сейчас, напишите о ней ещё раз"
         const val HEARD = "Слова об опасности сохранены в заявке, сигнал об аварии отправлен."
         const val APPLICATION_TRANSFERRED = "application_transferred"
         /** Тот же случай в договоре нового ядра. */

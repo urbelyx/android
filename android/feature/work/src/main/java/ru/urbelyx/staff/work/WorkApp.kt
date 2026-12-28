@@ -539,6 +539,8 @@ fun WorkApp(
                 // Заявка уже не та, что на экране (например, работу начали): показываем свежую, лишние кнопки уйдут.
                 val fresh = if (failure.status == 409) runCatching { withContext(Dispatchers.IO) { activeApi.application(activeToken, application.id) } }.getOrNull() else null
                 if (fresh != null) foremanSelected = fresh
+                // Слова отказа подняли тревогу: показываем её сразу, не дожидаясь очередного обновления.
+                if (failure.dangerHeard) signals.loadTask(activeToken, application.id)
                 if (failure.status == 401) applyUnauthorized(failure) else error = cardRefusal(failure, reread = fresh != null)
             } catch (_: IOException) {
                 error = "Нет связи. Повторите, когда появится интернет: действие не выполнится дважды."
@@ -1523,7 +1525,12 @@ fun WorkApp(
             // Плавная смена экранов: новый экран проявляется за 160 мс (одна копия экрана, без двойной отрисовки).
             val screenKey = listOf(staffSession != null, area, selected?.application?.id, foremanSelected?.id, workersOnScreen, workerCard?.worker?.id, showReadiness,
                 sectionState.sectionId, sectionState.card != null, reports.open?.id, signals.tab != null, newTask.shownTo(staffSession?.id?.toString()))
-            Box(Modifier.fillMaxSize().padding(insets)) {
+            // Всё, что меняется на открытом экране само и двигает кнопки: сигналы, предложения, списки заявок, передачи, отчёты, сообщения.
+            val places = listOf(signals.mine.look(), signals.ofTask.look(), signals.list?.look(), signals.stale, signals.error, signals.notice,
+                offers.items.map { it.key }, applications.map { it.id to it.status }, foremanApplications.map { it.id to it.status }, handoverInbox.map { it.id },
+                reports.waiting.map { it.id }, reports.ofTask.map { it.id }, selected?.application?.status, foremanSelected?.let { it.status to it.priority },
+                error, notice, handoverNotice, offlineMode)
+            Box(Modifier.fillMaxSize().padding(insets).settledTaps(screenKey, places)) {
                 androidx.compose.runtime.key(screenKey) { ru.urbelyx.staff.design.ui.FadeIn {
                 if (pendingAppUpdate != null) {
                     val update = pendingAppUpdate!!

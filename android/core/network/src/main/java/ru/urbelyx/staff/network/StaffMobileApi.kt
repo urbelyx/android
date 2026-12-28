@@ -364,7 +364,7 @@ class StaffMobileApi(
         stale
     } catch (refusal: WorkerApiException) {
         if (refusal.status in NOT_ANSWERED || refusal.status >= 500) throw refusal
-        if (refusal.dangerHeard) WorkerApiException(stale.status, "${stale.message} ${WorkerApiException.HEARD}", stale.code, dangerHeard = true) else stale
+        refusal.aboutDanger?.let { WorkerApiException(stale.status, "${stale.message} $it", stale.code, refusal.dangerHeard) } ?: stale
     }
 
     fun assignees(token: String, departmentId: Long): List<StaffAssignee> = people.assignees(token, departmentId)

@@ -36,7 +36,8 @@ import ru.urbelyx.staff.network.PanelLoginRequest
 @Composable
 fun LoginConfirmDialog(request: PanelLoginRequest, busy: Boolean, onPick: (String) -> Unit, onDeny: () -> Unit) {
     Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnClickOutside = false)) {
-        LoginConfirmCard(request, busy, onPick, onDeny)
+        // Окно появляется само: палец мог уже идти к кнопке под ним.
+        Box(Modifier.settledTaps(request, null, appeared = true)) { LoginConfirmCard(request, busy, onPick, onDeny) }
     }
 }
 

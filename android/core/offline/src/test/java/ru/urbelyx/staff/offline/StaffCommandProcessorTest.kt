@@ -136,6 +136,14 @@ class StaffCommandProcessorTest {
         assertTrue(store.reviews.all { it.error!!.endsWith(WorkerApiException.HEARD) })
     }
 
+    @Test fun refusalOfARepeatDoesNotPromiseASignal() = runBlocking {
+        val store = FakeStore().apply { reviews += review("r1", app = 3, decision = "return") }
+        val gateway = FakeGateway(refuse = mapOf("r1" to WorkerApiException(404, "Не найдена. ${WorkerApiException.HEARD_BEFORE}", "not_found")))
+        assertEquals(PassResult.COMPLETE, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        val said = store.reviews.single().error!!
+        assertTrue(said.contains("напишите о ней ещё раз") && WorkerApiException.HEARD !in said)
+    }
+
     @Test fun refusedCommandsAreNotResentAutomatically() = runBlocking {
         val store = FakeStore().apply { assignments += assignment("a1", error = "уже назначено") }
         val gateway = FakeGateway()

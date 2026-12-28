@@ -394,6 +394,10 @@ class CoreStaffTest {
         assertEquals(listOf<Any>("stale_report", false), listOf(plain.code, plain.dangerHeard))
         assertTrue(!plain.message.contains(WorkerApiException.HEARD))
 
+        val (_, before) = refused(409 to """{"code":"stale_version","message":"Устарело. ${WorkerApiException.HEARD_BEFORE}","requestId":"r"}""")
+        assertEquals(listOf<Any>("stale_report", false), listOf(before.code, before.dangerHeard))
+        assertTrue(before.message.contains(WorkerApiException.HEARD_BEFORE))
+
         // Ядро не ответило по существу: отказом это не считаем, иначе решение ушло бы из очереди вместе со словами.
         listOf(401, 429, 503).forEach { assertEquals(it, refused(it to """{"code":"x","message":"x"}""").second.status) }
     }

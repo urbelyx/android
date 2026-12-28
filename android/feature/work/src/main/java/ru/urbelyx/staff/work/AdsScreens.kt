@@ -75,7 +75,9 @@ fun AdsReviewScreen(
     var returnReason by rememberSaveable { mutableStateOf("") }
     var showReturn by remember { mutableStateOf(false) }
     val p = staffPalette
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 14.dp)) {
+    // Авария поднимается над отчётом сама: нажатие, которое метило в «Вернуть», не должно принять сигнал.
+    val places = listOf(alarm, application.status, application.priority, reports.map { it.id to it.state }, pending != null, error, notice, aiSuggestions.map { it.id })
+    LazyColumn(Modifier.fillMaxSize().settledTaps(application.id, places).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 14.dp)) {
         item { ForemanApplicationHeader(application) }
         aiSuggestions.forEach { suggestion -> item(key = "ai-${suggestion.id}") {
             AiSuggestionCard(suggestion, pending = suggestion.id in pendingAiIds, enabled = !loading,

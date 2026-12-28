@@ -105,6 +105,9 @@ class NewTaskScreenTest {
         assertTrue(cardRefusal(stale, reread = true)!!.contains("на экране свежая"))
         assertEquals(stale.message, cardRefusal(stale, reread = false))
         assertTrue(cardRefusal(WorkerApiException(409, "Устарело", "stale_version", dangerHeard = true), reread = true)!!.endsWith(WorkerApiException.HEARD))
+        // Повтор разобранных слов: никого не позвали, и совет написать ещё раз теряться не должен.
+        val before = cardRefusal(WorkerApiException(409, "Устарело. ${WorkerApiException.HEARD_BEFORE}", "stale_version"), reread = true)!!
+        assertTrue(before.endsWith("напишите о ней ещё раз.") && WorkerApiException.HEARD !in before)
         assertEquals("Опасность не снята", cardRefusal(WorkerApiException(409, "Опасность не снята", "emergency_active"), reread = true))
     }
 
