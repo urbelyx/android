@@ -11,8 +11,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -26,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import ru.urbelyx.staff.design.ui.NetworkChip
 import ru.urbelyx.staff.design.ui.StaffUiTheme
 import ru.urbelyx.staff.design.ui.SyncSheet
@@ -76,7 +75,8 @@ class FreshAfterOutageTest {
     }
 
     /** Найдено на эмуляторе 28.12: при крупном шрифте кнопки уходили за край, а отклонённую запись нельзя было прочитать и убрать. */
-    @Test @Config(sdk = [34], qualifiers = "w360dp-h640dp-xxhdpi") fun refusedNoteIsReadableAndButtonsStayInSight() {
+    // NATIVE: упрощённая графика не считает скруглённый верх шторки, и нажатия внутри неё до кнопок не доходят.
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(sdk = [34], qualifiers = "w360dp-h640dp-xxhdpi") fun refusedNoteIsReadableAndButtonsStayInSight() {
         val item = ru.urbelyx.staff.offline.PendingItem("op", 38, ru.urbelyx.staff.offline.PendingItem.Kind.WORKER_PROGRESS, 1, "Заявка передана другому", "Жду прокладку", removable = true)
         var removed = 0
         val row = syncRow(item, "№38") { removed++ }
@@ -90,19 +90,12 @@ class FreshAfterOutageTest {
         compose.onNodeWithTag("sync_close").assertIsDisplayed()
         compose.onNodeWithTag("sync_send").assertIsDisplayed()
         compose.onNodeWithText("«Жду прокладку»").assertIsDisplayed()
-        fun diag(what: String) = java.io.FileOutputStream(java.io.FileDescriptor.out).write(("\nDIAG $what\n" + compose.onRoot(useUnmergedTree = true).printToString(40) + "\nDIAGEND\n").toByteArray())
-        diag("before")
-        compose.onNodeWithTag("sync_remove_0").performScrollTo()
-        diag("scrolled")
-        compose.onNodeWithTag("sync_remove_0").performClick()
-        diag("clicked removed=$removed")
-        compose.onNodeWithTag("sync_remove_0").performClick()
-        diag("clicked2 removed=$removed")
+        compose.onNodeWithTag("sync_remove_0").performScrollTo().performClick()
         compose.runOnIdle { assertEquals("одно касание слов не стирает", 0, removed) }
         compose.onNodeWithText("Точно убрать?").assertIsDisplayed()
         compose.onNodeWithTag("sync_remove_0").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1, removed) }
-        compose.onNodeWithText("Сообщение по №51").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Сообщение по №51", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("sync_send").assertIsDisplayed()
     }
 
