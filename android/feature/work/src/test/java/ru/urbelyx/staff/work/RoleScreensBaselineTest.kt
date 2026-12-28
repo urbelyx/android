@@ -5,6 +5,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -221,6 +222,24 @@ class RoleScreensBaselineTest {
             history = listOf(StaffHistoryEvent("created", "Заявка зарегистрирована", "2026-11-16T09:00:00+05:00", null)), photos = emptyMap(),
             pending = null, canReview = true, loading = false, error = null, notice = null,
             onOpenPhoto = {}, onAccept = {}, onReturn = { _, _ -> }, onRetry = {}, onBack = {})
+    }
+
+    /** Работа сдана: решение по отчёту выше сигналов. Пока идёт авария — наоборот. */
+    @Test fun reportComesBeforeSignalsUnlessEmergency() {
+        val report = StaffCompletionReport(id = 1, result = "Готово", state = "pending", reportedAt = "2026-11-16T15:00:00+05:00",
+            workerName = "QA Исполнитель", reviewedAt = null, reviewerName = null, reviewNote = null, attachments = emptyList())
+        val app = androidx.compose.runtime.mutableStateOf(foreman(203, "awaiting_review", "QA Исполнитель", "pending"))
+        compose.setContent {
+            AdsReviewScreen(application = app.value, reports = listOf(report), history = emptyList(), photos = emptyMap(),
+                pending = null, canReview = true, loading = false, error = null, notice = null,
+                onOpenPhoto = {}, onAccept = {}, onReturn = { _, _ -> }, onRetry = {}, onBack = {}, extraActions = { androidx.compose.material3.Text("Сигналы по заявке") })
+        }
+        fun top(node: androidx.compose.ui.test.SemanticsNodeInteraction) = node.fetchSemanticsNode().positionInRoot.y
+        fun reportFirst() = top(compose.onNodeWithTag("ads_accept_1")) < top(compose.onNodeWithText("Сигналы по заявке"))
+        org.junit.Assert.assertTrue(reportFirst())
+        app.value = app.value.copy(priority = ru.urbelyx.staff.network.StaffPriority.EMERGENCY)
+        compose.waitForIdle()
+        org.junit.Assert.assertFalse(reportFirst())
     }
 
     @Test fun operatorReadOnlyReview() = shot("operator_review_readonly") {

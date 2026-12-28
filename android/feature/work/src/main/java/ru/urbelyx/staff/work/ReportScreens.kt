@@ -109,7 +109,7 @@ internal fun ReportScreen(
             can("confirm") -> ActionBar("Сделал эту работу", "Сделал другое", primaryEnabled = !busy, primaryTag = "report_same_work", onPrimary = { onAction(ReportAction.SameWork) },
                 secondaryEnabled = !busy, secondaryTag = "report_other_work", onSecondary = { dialog = ReportDialog.OTHER_WORK })
             can("correct") -> ActionBar("Исправить отчёт", primaryEnabled = !busy, primaryTag = "report_correct", onPrimary = { onAction(ReportAction.Correct) })
-            can("accept") -> ActionBar("Принять", "Не принимать", primaryEnabled = !busy, primaryTag = "report_accept", onPrimary = { dialog = ReportDialog.ACCEPT },
+            can("accept") -> ActionBar("Принять отчёт", "Не принимать", primaryEnabled = !busy, primaryTag = "report_accept", onPrimary = { dialog = ReportDialog.ACCEPT },
                 secondaryEnabled = !busy, secondaryTag = "report_reject", onSecondary = { dialog = ReportDialog.REJECT })
             can("reject") -> ActionBar("Не принимать", primaryEnabled = !busy, primaryTag = "report_reject", onPrimary = { dialog = ReportDialog.REJECT })
         }

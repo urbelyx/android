@@ -310,7 +310,7 @@ class StaffMobileApi(
     fun history(token: String, applicationId: Long): List<StaffHistoryEvent> =
         http.json("GET", "/tasks/${tasks.ref(token, applicationId).id}/history", token).optJSONArray("items").objects().map { row ->
             val action = row.optString("action")
-            StaffHistoryEvent(action, CoreReports.label(action, row), row.optString("at"), row.coreText("actorName"))
+            StaffHistoryEvent(action, CoreReports.label(action, row), row.optString("at"), row.coreText("actorName"), CoreReports.reason(action, row))
         }
 
     fun completionReports(token: String, applicationId: Long): List<StaffCompletionReport> {

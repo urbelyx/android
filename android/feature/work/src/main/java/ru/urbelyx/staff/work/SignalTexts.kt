@@ -59,7 +59,12 @@ internal object SignalTexts {
     /** Чего в приложении сделать нельзя, говорим прямо: слова жителя, «Завести заявку» и «Заявка не нужна» есть только в панели. */
     fun where(signal: StaffSignal): String = if (signal.kind == "unparsed" && signal.state != "ended") "Само сообщение — в панели, раздел «Заявки», вверху списка." else ""
 
-    fun accept(signal: StaffSignal): String = if (signal.kind == "unclassified") "Взять на разбор" else "Принять"
+    /** «Принять» у сданной работы читают как «принять работу», а кнопка только говорит «этим занимаюсь». */
+    fun accept(signal: StaffSignal): String = when (signal.kind) {
+        "unclassified" -> "Взять на разбор"
+        "review", "report_review" -> "Вижу, проверю"
+        else -> "Принять сигнал"
+    }
 
     /** Сначала то, что никто не принял, внутри — аварии, затем давние. */
     fun sorted(signals: List<StaffSignal>): List<StaffSignal> =

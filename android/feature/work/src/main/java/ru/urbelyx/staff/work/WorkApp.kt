@@ -770,7 +770,7 @@ fun WorkApp(
                 "Заявка передана: ${service.title}."
             } },
         )
-        if (canWait(opened, profile)) WaitActions(opened.id, opened.wait, enabled = !busy && !loading,
+        if (canWait(opened, profile)) WaitActions(opened.id, opened.wait, enabled = !busy && !loading, days = waitDays(opened, profile),
             onWait = { reason, until, note -> runCardAction("wait", "${opened.version}:${reason.code}:$until:$note") { activeApi, activeToken, id, key ->
                 val fresh = withContext(Dispatchers.IO) { activeApi.waitTask(activeToken, id, reason, until, note, key, opened.version) }
                 runCatching { openStaffApplication(id) }

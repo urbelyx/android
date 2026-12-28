@@ -127,6 +127,12 @@ class SignalScreenTest {
         assertEquals(emptyList<String>(), opened)
     }
 
+    /** Кнопку сигнала нельзя спутать с приёмкой работы: у «Принять отчёт» и у сигнала разные слова. */
+    @Test fun signalButtonIsNotTakenForAcceptingTheWork() {
+        assertEquals(listOf("Принять сигнал", "Вижу, проверю", "Вижу, проверю", "Взять на разбор"),
+            listOf("emergency", "review", "report_review", "unclassified").map { SignalTexts.accept(gas.copy(kind = it)) })
+    }
+
     @Test fun notAcceptedEmergenciesComeFirst() {
         val old = gas.copy(id = "old", kind = "overdue", openedAt = "2026-12-22T05:00:00Z")
         val taken = gas.copy(id = "taken", state = "accepted", openedAt = "2026-12-21T05:00:00Z")

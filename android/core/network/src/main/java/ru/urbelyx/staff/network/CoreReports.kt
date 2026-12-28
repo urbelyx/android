@@ -14,10 +14,43 @@ internal object CoreReports {
         "confirm" -> "Выполнение подтверждено"
         "return" -> "Возвращена на доработку"
         "resolve" -> "Закрыта без выезда"
-        "transfer" -> "Передана в службу" + (row.coreText("serviceName")?.let { ": $it" } ?: "")
+        "transfer" -> "Передана в службу" + service(row)
         "cancel" -> "Отменена"
         "classify" -> "Изменён вид работ"
-        "escalate" -> "Передана выше"
+        "escalate" -> "Не взяли вовремя, поднята выше"
+        "referral" -> "Отдана другой организации"
+        "edit" -> "Исправлено: " + edited(row)
+        "complexity" -> "Поправлена сложность"
+        "handover_request" -> "Просьба передать" + service(row)
+        "handover_decline" -> "Служба отказалась" + service(row)
+        "handover_dispute" -> "Нет ответа в срок, решает диспетчер"
+        "handover_withdraw" -> "Просьба о передаче отозвана"
+        "handover_keep" -> "Диспетчер оставил у прежней службы"
+        "handover_close" -> "Просьба о передаче закрыта вместе с заявкой"
+        "outage_check" -> "Похожа на отключение, ждёт проверки"
+        "outage_off" -> "Связь с отключением снята"
+        "outage_link" -> "Связана с отключением, закрыта"
+        "outage_repair" -> "Направлена на ремонт"
+        "offered" -> "Предложена" + people(row)
+        "offer_declined" -> "Отказ" + people(row) + declined(row.coreText("reason"))
+        "offers_closed" -> "Предложение отозвано" + people(row)
+        "dispatch_waiting" -> "Ожидает начала смены"
+        "dispatch_alerted" -> "Подбору нужен человек, сообщили ответственным"
+        "ai_suggested" -> "Подсказка помощника"
+        "ai_decided" -> "Решение по подсказке"
+        "triage" -> "Взята на разбор"
+        "triage_release" -> "Возвращена с разбора"
+        "emergency" -> "Возможная авария: много обращений по дому"
+        "signal_accepted" -> "Сигнал принят"
+        "signal_released" -> "Сигнал передан дальше"
+        "signal_handover" -> "Сигнал передан со сменой"
+        "emergency_confirmed" -> "Авария подтверждена"
+        "emergency_dismissed" -> "Пометка аварии снята"
+        "emergency_resolved" -> "Авария устранена"
+        "danger_resolved" -> "Одна из опасностей устранена"
+        "danger_dismissed" -> "Одна из опасностей не подтвердилась"
+        "dangers_merged" -> "Опасности объединены в одну"
+        "danger_split" -> "Опасность разделена на две"
         "wait" -> "Отложена: " + waitWords(row.coreText("reason"), row.coreText("waitUntil"))
         "wait_ended" -> when (row.coreText("reason")) {
             "expired" -> "Пришёл день возврата"
@@ -42,6 +75,29 @@ internal object CoreReports {
         "report_recheck" -> "Назначена повторная проверка"
         "report_replaced" -> "Отчёт заменён исправленным"
         else -> if (action.startsWith("report_")) "Отчёт с телефона" else "Изменена"
+    }
+
+    /** Причина словами: передача, отказ, решение диспетчера, основание снятия опасности. У остальных событий там код, он уже назван в [label]. */
+    fun reason(action: String, row: JSONObject): String? =
+        row.coreText("reason")?.takeIf { action == "transfer" || action.startsWith("handover_") || action.startsWith("emergency_") || action.startsWith("danger") }
+
+    private fun service(row: JSONObject) = row.coreText("serviceName")?.let { ": $it" }.orEmpty()
+
+    private fun people(row: JSONObject) = row.optJSONArray("people")?.let { names -> (0 until names.length()).joinToString { names.optString(it) } }
+        ?.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()
+
+    private fun declined(code: String?) = when (code) {
+        "busy" -> ", занят"
+        "not_mine" -> ", не его работа"
+        "no_parts" -> ", нет материалов или инструмента"
+        "shift_ends" -> ", не успеет до конца смены"
+        else -> ", другая причина"
+    }
+
+    private fun edited(row: JSONObject): String {
+        val fields = row.optJSONArray("changes").objects().map { it.optString("field") }
+        val what = listOfNotNull("адрес".takeIf { "address" in fields }, "описание".takeIf { "description" in fields })
+        return what.joinToString(" и ").ifBlank { "данные заявки" }
     }
 
     /**

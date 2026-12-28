@@ -109,6 +109,27 @@ class WaitActionsTest {
         compose.onNodeWithTag("wait_send").performScrollTo().assertIsNotEnabled()
     }
 
+    @Test fun longerThanMonthOnlyForChiefOfThisService() {
+        val chief = session(WAIT_CAPABILITY, "application.handover")
+        assertEquals(WAIT_DAYS_CHIEF, waitDays(app("new"), chief))
+        assertEquals(WAIT_DAYS, waitDays(app("new"), session(WAIT_CAPABILITY)))
+        assertEquals("начальник другой службы", WAIT_DAYS, waitDays(app("new"), chief.copy(departmentIds = listOf(3, 4), serviceRights = mapOf("application.handover" to setOf(4L)))))
+        wait = TaskWait("material", LocalDate.now().plusDays(31).toString())
+        show()
+        compose.onNodeWithTag("wait_open").performClick()
+        compose.onNodeWithTag("wait_reason_resident").performScrollTo().performClick()
+        compose.onNodeWithTag("wait_hint").assertTextContains("Дольше 30 дней откладывает только начальник службы.")
+        compose.onNodeWithTag("wait_send").performScrollTo().assertIsNotEnabled()
+    }
+
+    @Test fun hintPromisesSilenceOnlyForTwoReminders() {
+        wait = TaskWait("material", LocalDate.now().plusDays(30).toString())
+        show()
+        compose.onNodeWithTag("wait_open").performClick()
+        compose.onNodeWithTag("wait_hint").assertTextContains(WAIT_HINT)
+        assertTrue(WAIT_HINT.contains("Об опасности позовём сразу"))
+    }
+
     @Test fun markSaysWhatAndUntilWhen() {
         compose.setContent { StaffUiTheme { WaitMark(TaskWait("material", "2030-12-30", "насос", "Пётр")) } }
         listOf("Ждёт материал до 30.12", "насос", "Пётр").forEach { compose.onNodeWithText(it).assertExists() }

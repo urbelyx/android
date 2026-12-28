@@ -52,7 +52,11 @@ const val WAIT_CAPABILITY = "application.wait"
 internal const val WAIT_ENDED_NOTICE = "Заявка больше не ждёт."
 /** Больше ядро не примет. */
 private const val WAIT_NOTE_MAX = 200
-private const val WAIT_DAYS_MAX = 366L
+/** На сколько суток вперёд: до года — начальник службы и заместитель, остальные до 30 дней. Так же решает ядро. */
+internal const val WAIT_DAYS = 30L
+internal const val WAIT_DAYS_CHIEF = 366L
+/** Молчат только два напоминания, остальное зовёт как обычно. */
+internal const val WAIT_HINT = "Срок не изменится, просрочка останется видна. До этого дня не напоминаем, что заявку не взяли или просрочили. Об опасности позовём сразу."
 private const val DAY_MILLIS = 86_400_000L
 private val WAITABLE = setOf("new", "needs_clarification", "in_progress")
 
@@ -63,6 +67,10 @@ internal fun canWait(status: String, priority: String): Boolean = status in WAIT
 internal fun canWait(application: ForemanApplication, session: StaffMobileSession?): Boolean =
     session != null && application.assigneeUserId != null && canWait(application.status, application.priority) &&
         (WAIT_CAPABILITY in session.capabilitiesIn(application.departmentId) || canWorkOn(application, session))
+
+/** Начальника и заместителя именно этой службы узнаём по праву просить о передаче: у мастера его нет. */
+internal fun waitDays(application: ForemanApplication, session: StaffMobileSession?): Long =
+    if ("application.handover" in session?.capabilitiesIn(application.departmentId).orEmpty()) WAIT_DAYS_CHIEF else WAIT_DAYS
 
 /** Итог для человека. [wait] = null — в пояснении назвали опасность: такую заявку ядро не откладывает, а зовёт людей. */
 internal fun waitNotice(wait: TaskWait?): String =
@@ -85,7 +93,10 @@ internal fun WaitMark(wait: TaskWait) {
  * Причину и день заранее не отмечаем, их выбирает человек.
  */
 @Composable
-internal fun WaitActions(applicationId: Long, wait: TaskWait?, enabled: Boolean, onWait: (WaitReason, until: String, note: String) -> Unit, onResume: () -> Unit) {
+internal fun WaitActions(
+    applicationId: Long, wait: TaskWait?, enabled: Boolean, onWait: (WaitReason, until: String, note: String) -> Unit, onResume: () -> Unit,
+    days: Long = WAIT_DAYS,
+) {
     val p = staffPalette
     // Ключ — само ожидание: сохранилось новое, форма закрылась; отказали — ожидание прежнее, форма открыта.
     val saved = "$applicationId:${wait?.reason}:${wait?.until}:${wait?.note}"
@@ -108,6 +119,7 @@ internal fun WaitActions(applicationId: Long, wait: TaskWait?, enabled: Boolean,
         chosen == null -> "Выберите, чего ждём."
         day == null -> "Выберите, когда вернуться."
         day < tomorrow -> "Вернуться можно не раньше завтрашнего дня."
+        day >= tomorrow.plusDays(days) -> if (days > WAIT_DAYS) "Отложить можно не больше чем на год." else "Дольше $WAIT_DAYS дней откладывает только начальник службы."
         else -> null
     }
     Panel {
@@ -122,9 +134,9 @@ internal fun WaitActions(applicationId: Long, wait: TaskWait?, enabled: Boolean,
                     }
                 }
             }
-            WaitDayRow(day, tomorrow, enabled) { until = it.toString() }
+            WaitDayRow(day, tomorrow, days, enabled) { until = it.toString() }
             StaffTextField(note, { note = it.take(WAIT_NOTE_MAX) }, "Пояснение (необязательно)", singleLine = false, minLines = 2, modifier = Modifier.testTag("wait_note"))
-            Text(problem ?: "Срок заявки не изменится, просрочка останется видна. До этого дня звать по ней не будем.", Modifier.testTag("wait_hint"), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
+            Text(problem ?: WAIT_HINT, Modifier.testTag("wait_hint"), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
             PrimaryButton(if (wait != null) "Сохранить" else "Отложить", onClick = { chosen?.let { onWait(it, until, note.trim()) } },
                 enabled = enabled && problem == null && changed, modifier = Modifier.testTag("wait_send"))
             TextButton(onClick = { editing = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Отмена", color = p.muted) }
@@ -136,7 +148,7 @@ private val DAY_TEXT = DateTimeFormatter.ofPattern("d MMMM, EEEE", Locale("ru"))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun WaitDayRow(day: LocalDate?, tomorrow: LocalDate, enabled: Boolean, onDay: (LocalDate) -> Unit) {
+private fun WaitDayRow(day: LocalDate?, tomorrow: LocalDate, days: Long, enabled: Boolean, onDay: (LocalDate) -> Unit) {
     val p = staffPalette
     var picking by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, onClickLabel = "Выбрать день") { picking = true }.padding(vertical = 6.dp).testTag("wait_day"),
@@ -152,7 +164,7 @@ private fun WaitDayRow(day: LocalDate?, tomorrow: LocalDate, enabled: Boolean, o
     val dates = rememberDatePickerState(
         initialSelectedDateMillis = day?.toEpochDay()?.takeIf { it >= first }?.times(DAY_MILLIS), initialDisplayedMonthMillis = (day?.toEpochDay() ?: first).coerceAtLeast(first) * DAY_MILLIS,
         selectableDates = object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long) = Math.floorDiv(utcTimeMillis, DAY_MILLIS) in first until first + WAIT_DAYS_MAX
+            override fun isSelectableDate(utcTimeMillis: Long) = Math.floorDiv(utcTimeMillis, DAY_MILLIS) in first until first + days
         },
     )
     DatePickerDialog(onDismissRequest = { picking = false },

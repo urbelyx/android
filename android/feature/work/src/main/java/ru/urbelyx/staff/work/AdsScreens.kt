@@ -87,7 +87,9 @@ fun AdsReviewScreen(
                 if (application.dueAt.isNotBlank()) InfoField(stringResource(R.string.staff_due_date), formatStaffDate(application.dueAt, context))
             }
         }
-        if (extraActions != null) item { extraActions() }
+        // Работа сдана: главное — решить по отчёту, сигналы и остальное под ним. Пока идёт авария, она выше: сначала её.
+        val reportFirst = application.status == "awaiting_review" && !ru.urbelyx.staff.network.StaffPriority.isEmergency(application.priority)
+        if (extraActions != null && !reportFirst) item { extraActions() }
         if (error != null) item { ErrorMessage(error) }
         if (notice != null) item { SuccessMessage(notice) }
         // Мастер (может назначать, но не принимать отчёт) раньше видел отчёт без кнопок и без объяснения.
@@ -143,6 +145,7 @@ fun AdsReviewScreen(
                 }
             }
         }
+        if (extraActions != null && reportFirst) item { extraActions() }
         item { ru.urbelyx.staff.design.ui.SectionTitle(stringResource(R.string.staff_history)) }
         if (history.isEmpty()) item { ru.urbelyx.staff.design.ui.EmptyState(stringResource(R.string.staff_history_unavailable)) }
         // History is one panel: events as a timeline with a dot and a thin line between entries.
