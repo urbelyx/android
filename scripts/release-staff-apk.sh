@@ -75,6 +75,14 @@ STAFF_PUBLIC_MANIFEST_URL="${STAFF_PUBLIC_MANIFEST_URL:-https://edge.sky-guide.r
 STAFF_CORE_TARGET="${STAFF_CORE_TARGET:-irkc-linux-207}"
 STAFF_CORE_DEPLOY_DIR="${STAFF_CORE_DEPLOY_DIR:-urbelyx-platform/infra/deploy}"
 STAFF_PUBLISH_TIMEOUT="${STAFF_PUBLISH_TIMEOUT:-600}"
+# Название и значок в сборке (-PstaffBrand) и подпись приложения, которая обязана получиться.
+STAFF_BRAND="${STAFF_BRAND:-yadro}"
+STAFF_APP_LABEL="${STAFF_APP_LABEL:-Ядро}"
+[[ "$STAFF_BRAND" =~ ^[a-z][a-z0-9-]*$ ]] || { echo 'Invalid STAFF_BRAND' >&2; exit 2; }
+# Адрес ядра: пусто — тот, что задан в сборке.
+STAFF_SERVER_URL="${STAFF_SERVER_URL:-}"
+gradle_args=("-PstaffBrand=$STAFF_BRAND")
+[[ -z "$STAFF_SERVER_URL" ]] || gradle_args+=("-PstaffServerUrl=$STAFF_SERVER_URL")
 STAFF_RELEASE_DIR="${STAFF_RELEASE_DIR:-$HOME/Downloads/urbelyx-release}"
 [[ "$STAFF_CORE_DEPLOY_DIR" =~ ^[A-Za-z0-9_./-]+$ && "$STAFF_CORE_DEPLOY_DIR" != *'..'* ]] \
   || { echo 'Core deploy path must contain only safe path characters' >&2; exit 2; }
@@ -101,7 +109,7 @@ trap 'rm -rf "$tmp_dir"' EXIT
 commit="$(git -C "$project_dir" rev-parse HEAD)"
 
 # 1. Сборка и проверки. Адрес ядра — из сборки (https://urbelyx.sky-guide.ru:8443), Gradle принимает только https.
-(cd "$project_dir/android" && ./gradlew --no-daemon :app:assembleRelease -PstaffVersionName="$version" -PstaffVersionCode="$version_code")
+(cd "$project_dir/android" && ./gradlew --no-daemon :app:assembleRelease -PstaffVersionName="$version" -PstaffVersionCode="$version_code" "${gradle_args[@]}")
 apk="$project_dir/android/app/build/outputs/apk/release/app-release.apk"
 [[ -f "$apk" ]] || { echo 'Signed release APK was not produced' >&2; exit 1; }
 build_tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
@@ -109,11 +117,13 @@ build_tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -
 actual_signer="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$tmp_dir/apksigner.txt" | head -1 | tr 'A-F' 'a-f')"
 expected_signer="$(printf '%s' "$STAFF_RELEASE_SIGNER_SHA256" | tr 'A-F' 'a-f' | tr -d ':')"
 [[ "$actual_signer" == "$expected_signer" ]] || { echo 'APK signer does not match the approved release fingerprint' >&2; exit 1; }
-badging="$("$build_tools/aapt2" dump badging "$apk" | sed -n '1p')"
+"$build_tools/aapt2" dump badging "$apk" > "$tmp_dir/badging.txt"
+badging="$(sed -n '1p' "$tmp_dir/badging.txt")"
 badge() { sed -E "s/.* $1='([^']*)'.*/\1/" <<<"$badging"; }
 [[ "$(sed -E "s/^package: name='([^']*)'.*/\1/" <<<"$badging")" == 'ru.urbelyx.staff' ]] || { echo 'Unexpected APK application ID' >&2; exit 1; }
 [[ "$(badge versionName)" == "$version" ]] || { echo 'APK version name mismatch' >&2; exit 1; }
 [[ "$(badge versionCode)" == "$version_code" ]] || { echo 'APK version code mismatch' >&2; exit 1; }
+grep -qxF "application-label:'$STAFF_APP_LABEL'" "$tmp_dir/badging.txt" || { echo "APK label is not \"$STAFF_APP_LABEL\": check -PstaffBrand" >&2; exit 1; }
 apk_commit="$(unzip -p "$apk" assets/build-commit.txt 2>/dev/null | tr -d '[:space:]')"
 [[ "$apk_commit" == "$commit" ]] || { echo "Commit inside the APK ($apk_commit) differs from HEAD ($commit)" >&2; exit 1; }
 
