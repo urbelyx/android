@@ -1,5 +1,7 @@
 package ru.urbelyx.staff.push
 
+import ru.urbelyx.staff.brand.Brand
+
 /**
  * Push из Core (docs/staff-push.md): только data, все значения — строки. Адресов, телефонов и имён жителей в нём нет;
  * [lockText] — единственная строка, которая видна на заблокированном экране.
