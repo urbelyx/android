@@ -67,6 +67,8 @@ fun AdsReviewScreen(
     onAiDecide: (ru.urbelyx.staff.network.AiSuggestion, Boolean) -> Unit = { _, _ -> },
     /** «Без выезда» / «Ответить жителю»; null — у роли нет этих прав, пустого места в карточке нет. */
     extraActions: (@Composable () -> Unit)? = null,
+    /** Авария пришла, пока карточка открыта: [application] о ней ещё не знает. */
+    alarm: Boolean = false,
 ) {
     val context = LocalContext.current
     var selectedForDecision by remember { mutableStateOf<StaffCompletionReport?>(null) }
@@ -88,8 +90,8 @@ fun AdsReviewScreen(
             }
         }
         // Работа сдана: главное — решить по отчёту, сигналы и остальное под ним. Пока идёт авария, она выше: сначала её.
-        val reportFirst = application.status == "awaiting_review" && !ru.urbelyx.staff.network.StaffPriority.isEmergency(application.priority)
-        if (extraActions != null && !reportFirst) item { extraActions() }
+        val reportFirst = application.status == "awaiting_review" && !alarm && !ru.urbelyx.staff.network.StaffPriority.isEmergency(application.priority)
+        if (extraActions != null && !reportFirst) item(key = "extra") { extraActions() }
         if (error != null) item { ErrorMessage(error) }
         if (notice != null) item { SuccessMessage(notice) }
         // Мастер (может назначать, но не принимать отчёт) раньше видел отчёт без кнопок и без объяснения.
@@ -136,8 +138,9 @@ fun AdsReviewScreen(
                     if (report.state == "pending" && canReview && pending == null && application.status == "awaiting_review") {
                         // Accept first and full width, return below it: both labels fit on one line.
                         Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ru.urbelyx.staff.design.ui.PrimaryButton(stringResource(R.string.staff_accept_report), onClick = { selectedForDecision = report; onAccept(report) },
-                                enabled = !loading, modifier = Modifier.testTag("ads_accept_${report.id}"))
+                            // При аварии ядро отчёт не примет. Говорим это на самой кнопке: карточка могла быть прокручена, и сигнал выше не виден.
+                            ru.urbelyx.staff.design.ui.PrimaryButton(if (alarm) "Сначала авария: сигнал выше" else stringResource(R.string.staff_accept_report), onClick = { selectedForDecision = report; onAccept(report) },
+                                enabled = !loading && !alarm, modifier = Modifier.testTag("ads_accept_${report.id}"))
                             ru.urbelyx.staff.design.ui.SecondaryButton(stringResource(R.string.staff_return_for_revision), onClick = { selectedForDecision = report; showReturn = true; returnReason = "" },
                                 enabled = !loading, modifier = Modifier.testTag("ads_return_${report.id}"), height = 52.dp)
                         }
@@ -145,7 +148,7 @@ fun AdsReviewScreen(
                 }
             }
         }
-        if (extraActions != null && reportFirst) item { extraActions() }
+        if (extraActions != null && reportFirst) item(key = "extra") { extraActions() }
         item { ru.urbelyx.staff.design.ui.SectionTitle(stringResource(R.string.staff_history)) }
         if (history.isEmpty()) item { ru.urbelyx.staff.design.ui.EmptyState(stringResource(R.string.staff_history_unavailable)) }
         // History is one panel: events as a timeline with a dot and a thin line between entries.

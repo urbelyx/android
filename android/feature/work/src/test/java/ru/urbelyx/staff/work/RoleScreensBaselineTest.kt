@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -228,14 +229,25 @@ class RoleScreensBaselineTest {
     @Test fun reportComesBeforeSignalsUnlessEmergency() {
         val report = StaffCompletionReport(id = 1, result = "Готово", state = "pending", reportedAt = "2026-11-16T15:00:00+05:00",
             workerName = "QA Исполнитель", reviewedAt = null, reviewerName = null, reviewNote = null, attachments = emptyList())
+        val alarm = androidx.compose.runtime.mutableStateOf(false)
         val app = androidx.compose.runtime.mutableStateOf(foreman(203, "awaiting_review", "QA Исполнитель", "pending"))
         compose.setContent {
             AdsReviewScreen(application = app.value, reports = listOf(report), history = emptyList(), photos = emptyMap(),
                 pending = null, canReview = true, loading = false, error = null, notice = null,
-                onOpenPhoto = {}, onAccept = {}, onReturn = { _, _ -> }, onRetry = {}, onBack = {}, extraActions = { androidx.compose.material3.Text("Сигналы по заявке") })
+                onOpenPhoto = {}, onAccept = {}, onReturn = { _, _ -> }, onRetry = {}, onBack = {}, alarm = alarm.value,
+                extraActions = { androidx.compose.material3.Text("Сигналы по заявке") })
         }
         fun top(node: androidx.compose.ui.test.SemanticsNodeInteraction) = node.fetchSemanticsNode().positionInRoot.y
         fun reportFirst() = top(compose.onNodeWithTag("ads_accept_1")) < top(compose.onNodeWithText("Сигналы по заявке"))
+        org.junit.Assert.assertTrue(reportFirst())
+        // Авария пришла в открытую карточку: сама заявка ещё с обычной срочностью.
+        alarm.value = true
+        compose.waitForIdle()
+        org.junit.Assert.assertFalse(reportFirst())
+        compose.onNodeWithTag("ads_accept_1").assertIsNotEnabled()
+        compose.onNodeWithText("Сначала авария: сигнал выше").assertExists()
+        alarm.value = false
+        compose.waitForIdle()
         org.junit.Assert.assertTrue(reportFirst())
         app.value = app.value.copy(priority = ru.urbelyx.staff.network.StaffPriority.EMERGENCY)
         compose.waitForIdle()

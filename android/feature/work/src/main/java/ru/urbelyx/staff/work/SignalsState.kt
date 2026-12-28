@@ -21,6 +21,8 @@ internal enum class SignalTab(val title: String) { MINE("Мне"), ALL("Все �
 internal class SignalsState(private val api: SignalsApi?) {
     var mine by mutableStateOf<List<StaffSignal>>(emptyList()); private set
     var ofTask by mutableStateOf<List<StaffSignal>>(emptyList()); private set
+    /** По открытой заявке идёт авария. Сигналы обновляются сами, а сама заявка нет: её пометка может отстать. */
+    val alarmOfTask: Boolean get() = ofTask.any { it.kind == "emergency" && it.state != "ended" }
     var tab by mutableStateOf<SignalTab?>(null); private set
     /** null — ещё не загрузилось. */
     var list by mutableStateOf<List<StaffSignal>?>(null); private set

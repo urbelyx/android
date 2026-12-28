@@ -1695,7 +1695,7 @@ fun WorkApp(
                                 executeReview(operation)
                             } catch (failure: Exception) { error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure) } } },
                             onRetry = { operation -> scope.launch { executeReview(operation) } },
-                            extraActions = cardExtraActions,
+                            extraActions = cardExtraActions, alarm = signals.alarmOfTask,
                             onBack = { foremanSelected = null; foremanAssigneePickerOpen = false; error = null; notice = null; reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap() },
                             canAssign = staffSession?.capabilitiesIn(foremanSelected?.departmentId)?.contains("application.update") == true,
                             onAssigneePickerOpen = { foremanAssigneePickerOpen = true },
