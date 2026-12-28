@@ -8,6 +8,10 @@ data class PendingItem(
     val createdAt: Long,
     /** Plain-language reason when Core refused the action or it needs checking; null while it simply waits for the network. */
     val problem: String?,
+    /** Набранные слова, которые сервер не принял: карточки может уже не быть, прочитать их больше негде. */
+    val text: String = "",
+    /** Отклонённую строку можно убрать: сама она уже не уйдёт. Отчёт с фото так не убирают. */
+    val removable: Boolean = false,
 ) {
     enum class Kind { WORKER_START, WORKER_PROGRESS, WORKER_PHOTO, WORKER_COMPLETION, WORKER_OTHER, ASSIGNMENT, REVIEW_ACCEPT, REVIEW_RETURN }
 }
@@ -26,13 +30,23 @@ data class PendingSummary(val items: List<PendingItem>) {
         )
 
         fun of(worker: List<WorkerOutboxEntity>, assignments: List<PendingStaffAssignmentEntity>, reviews: List<PendingCompletionReviewEntity>) = PendingSummary(
-            (worker.filter { it.state != WorkerOfflineRepository.STATE_ACKED }.map { op ->
+            (worker.filter { it.state !in setOf(WorkerOfflineRepository.STATE_ACKED, WorkerOfflineRepository.STATE_CANCELLED) }.map { op ->
                 PendingItem(op.operationId, op.applicationId, workerKind(op.kind), op.createdAt,
-                    if (op.state in workerProblemStates) op.error ?: "Нужно проверить заявку" else null)
+                    if (op.state in workerProblemStates) op.error ?: "Нужно проверить заявку" else null,
+                    text = if (op.state in workerProblemStates) typedText(op) else "", removable = isRemovable(op))
             } + assignments.map { PendingItem(it.operationId, it.applicationId, PendingItem.Kind.ASSIGNMENT, it.createdAt, it.error) } +
                 reviews.map { PendingItem(it.operationId, it.applicationId, if (it.decision == "return") PendingItem.Kind.REVIEW_RETURN else PendingItem.Kind.REVIEW_ACCEPT, it.createdAt, it.error) })
                 .sortedBy { it.createdAt },
         )
+
+        private fun typedText(op: WorkerOutboxEntity): String = when (op.kind) {
+            WorkerOfflineRepository.KIND_PROGRESS -> op.payload
+            WorkerOfflineRepository.KIND_COMPLETE -> QueuedReport.decode(op.payload)?.text.orEmpty()
+            else -> ""
+        }
+
+        internal fun isRemovable(op: WorkerOutboxEntity): Boolean = op.kind in setOf(WorkerOfflineRepository.KIND_START, WorkerOfflineRepository.KIND_PROGRESS) &&
+            op.state in setOf(WorkerOfflineRepository.STATE_CONFLICT, WorkerOfflineRepository.STATE_RECONCILE, WorkerOfflineRepository.STATE_BLOCKED)
 
         private fun workerKind(kind: String) = when (kind.uppercase()) {
             "START" -> PendingItem.Kind.WORKER_START

@@ -1,0 +1,67 @@
+package ru.urbelyx.staff.network
+
+import org.json.JSONObject
+
+/** Дом из справочника. [serviceId] — участок (ЖЭУ), за которым он закреплён; null — участка нет. */
+data class HouseChoice(val id: String, val address: String, val serviceId: String? = null)
+
+/** Вид работ. [overHouse] — работу всегда делает служба вида работ, чей бы ни был дом (например, свет). */
+data class WorkTypeChoice(val id: String, val title: String, val serviceId: String? = null, val overHouse: Boolean = false)
+
+/** Из чего собирают новую заявку. [everywhere] — человек заводит заявки для любой службы; иначе только для [own]. */
+data class NewTaskOptions(val workTypes: List<WorkTypeChoice>, val own: List<HandoverService>, val everywhere: Boolean)
+
+/** В какую службу уйдёт заявка: [serviceId] — в эту, [choose] — человек выбирает из своих, [stop] — завести нельзя. Всё пусто — решает ядро. */
+data class NewTaskTarget(val serviceId: String? = null, val choose: Boolean = false, val stop: String? = null)
+
+/**
+ * Правило панели (`targetForNew`), слово в слово: у мастера и начальника право действует только в своих службах.
+ * Свой дом — решает ядро; дом без участка — своя служба; чужие дом и работа — к диспетчеру. Проверяет всё равно ядро.
+ */
+fun newTaskTarget(options: NewTaskOptions, house: HouseChoice?, workType: WorkTypeChoice?): NewTaskTarget {
+    if (options.everywhere) return NewTaskTarget()
+    fun mine(serviceId: String) = options.own.any { it.id == serviceId }
+    val workService = workType?.serviceId
+    if (workType?.overHouse == true && workService != null && !mine(workService)) return NewTaskTarget(stop = "Эту работу делает другая служба. Сообщите диспетчеру: передаёт он.")
+    val houseService = house?.serviceId
+    if (houseService != null) return if (mine(houseService)) NewTaskTarget() else NewTaskTarget(stop = "Дом закреплён за другим ЖЭУ. Сообщите диспетчеру: заявку заведёт он.")
+    return options.own.singleOrNull()?.let { NewTaskTarget(serviceId = it.id) } ?: NewTaskTarget(choose = true)
+}
+
+/** Тело `POST /tasks` (TaskCreate). Одна строка на все повторы: другое содержимое с тем же ключом ядро не примет. */
+fun newTaskBody(workType: WorkTypeChoice, house: HouseChoice?, address: String, premise: String, phone: String, description: String, serviceId: String?): String {
+    val place = JSONObject().put("text", house?.address ?: address.trim())
+    house?.let { place.put("houseId", it.id) }
+    premise.trim().takeIf { it.isNotEmpty() }?.let { place.put("premise", it) }
+    return JSONObject().put("title", workType.title).put("workTypeId", workType.id).put("description", description.trim()).put("address", place).apply {
+        phone.trim().takeIf { it.isNotEmpty() }?.let { put("applicantPhone", it) }
+        serviceId?.let { put("serviceId", it) }
+    }.toString()
+}
+
+/** Новая заявка по звонку или обращению лично (право `tasks.create`): договор ядра `/houses`, `/work-types`, `POST /tasks`. */
+internal class CoreNewTask(private val http: CoreHttp) {
+
+    fun options(token: String): NewTaskOptions {
+        val me = CoreSessions.me(http, token)
+        val types = http.json("GET", "/work-types", token).optJSONArray("items").objects()
+            // Оповещение жителям — не работа: заявка по нему не заводится.
+            .filterNot { it.optBoolean("notification") }
+            .map { WorkTypeChoice(it.getString("id"), it.optString("title"), it.coreText("serviceId"), it.optBoolean("overHouse")) }
+        // Не все свои службы, а те, где право действует: мастер помогает соседям работником, заявок там не заводит.
+        val allowed = CoreSessions.serviceRights(me)["application.create"]
+        val own = me.optJSONArray("memberships").objects().map { HandoverService(it.getString("serviceId"), it.optString("serviceName")) }.distinctBy { it.id }
+            .filter { allowed == null || CoreIds.number(it.id) in allowed }
+        return NewTaskOptions(types, own, everywhere = "org" in CoreSessions.grants(me)["tasks.create"].orEmpty())
+    }
+
+    fun houses(token: String, query: String): List<HouseChoice> =
+        http.json("GET", "/houses" + CoreHttp.query("q" to query.trim(), "limit" to HOUSES), token).optJSONArray("items").objects()
+            .map { HouseChoice(it.getString("id"), it.optString("addressText"), it.coreText("serviceId")) }
+
+    /** [body] уходит байт в байт, как собрано первый раз. */
+    fun create(token: String, body: String, operationId: String): JSONObject =
+        http.json("POST", "/tasks", token, idempotencyKey = operationId, rawBody = body.toByteArray(Charsets.UTF_8)).also { CoreIds.remember(it) }
+
+    private companion object { const val HOUSES = 6 }
+}

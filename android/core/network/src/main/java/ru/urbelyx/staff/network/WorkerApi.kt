@@ -3,6 +3,7 @@ package ru.urbelyx.staff.network
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.IOException
 import java.util.UUID
 
 data class WorkerSession(val token: String, val login: String, val displayName: String)
@@ -28,11 +29,23 @@ data class WorkerApplication(
     val completionReviewNote: String = "",
     /** Заявка пришла из чата жителя: у неё может быть переписка. У сохранённой на телефоне копии — всегда «нет». */
     val residentReachable: Boolean = false,
+    /** Содержание заявки, каким его видит работник (CoreTasks.seen). Пусто — копия сохранена прежней версией приложения. */
+    val seenContent: String = "",
+    /** Телефон жителя: ядро отдаёт его, только пока заявка у этого работника. До принятия и после передачи — пусто. */
+    val residentPhone: String = "",
+    /** Отложена с причиной и днём возврата; null — не ждёт. */
+    val wait: TaskWait? = null,
 )
 
 data class WorkerAttachment(val id: Long, val url: String, val clientOperationId: String? = null)
 data class WorkerPhotoUploadResult(val attachmentId: Long, val replayed: Boolean)
-data class ApplicationDetails(val application: WorkerApplication, val attachments: List<WorkerAttachment>)
+data class ApplicationDetails(
+    val application: WorkerApplication, val attachments: List<WorkerAttachment>,
+    /** Какие опасности назвали и ещё не закончили: название и места, как в сигнале. */
+    val dangers: List<String> = emptyList(),
+    /** Чем закончилась авария; пусто — её не было или она идёт. */
+    val dangerEnds: List<DangerEnd> = emptyList(),
+)
 
 /**
  * Запросы исполнителя к ядру новой платформы (договор `urbelyx/api`). Методы и данные — прежние,
@@ -45,8 +58,10 @@ class WorkerApi(
     private val openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
 ) {
     private val http = CoreHttp(baseUrl, appVersionName, { update -> onAppUpdate?.invoke(update) }, openConnection)
+    private val dangers = CoreDangers(http)
     private val tasks = CoreTasks(http)
     private val talk = CoreResidentTalk(http, tasks)
+    private val offers = CoreOffers(http)
 
     fun login(login: String, password: String, deviceLabel: String = "Urbelyx Staff Android"): WorkerSession {
         val result = StaffAppLoginApi(baseUrl, appVersionName, onAppUpdate, openConnection).login(login, password)
@@ -79,15 +94,28 @@ class WorkerApi(
         return tasks.list(token, query).map(CoreTasks::toWorker)
     }
 
+    /** Заявки, которые мне предложили и на которые я ещё не ответил, и свободные, которые я могу взять сам. */
+    fun offers(token: String): List<WorkerOffer> = offers.list(token)
+
+    /** Принять: кто первым — за тем заявка. Уже взял другой — 409 с понятным текстом ядра. */
+    fun acceptOffer(token: String, offer: WorkerOffer, operationId: String): WorkerApplication =
+        CoreTasks.toWorker(offers.accept(token, offer, operationId))
+
+    /** Отказаться; ответ — предложения, которые остались. */
+    fun declineOffer(token: String, offer: WorkerOffer, reason: OfferDeclineReason, operationId: String): List<WorkerOffer> =
+        offers.decline(token, offer, reason, operationId)
+
     fun application(token: String, id: Long): ApplicationDetails {
         val task = tasks.get(token, id)
         val photos = http.json("GET", "/tasks/${task.getString("id")}/photos", token).optJSONArray("items").objects()
+        val application = CoreTasks.toWorker(task)
         return ApplicationDetails(
-            CoreTasks.toWorker(task),
+            application,
             photos.map { photo ->
                 val photoId = photo.getString("id")
                 WorkerAttachment(CoreIds.number(photoId), "${http.root}/tasks/${task.getString("id")}/photos/$photoId")
             },
+            dangers.active(token, task), dangers.ended(token, task),
         )
     }
 
@@ -98,6 +126,13 @@ class WorkerApi(
 
     fun start(token: String, id: Long, operationId: String): WorkerApplication =
         CoreTasks.toWorker(tasks.act(token, id, "start", JSONObject(), operationId))
+
+    /** Отложить свою заявку с причиной до дня [until] или изменить этот день. Срок заявки не двигается. */
+    fun waitTask(token: String, id: Long, reason: WaitReason, until: String, note: String, operationId: String): WorkerApplication =
+        CoreTasks.toWorker(tasks.wait(token, id, reason, until, note, operationId, null))
+
+    /** «Продолжить»: заявка больше не ждёт. */
+    fun resumeTask(token: String, id: Long, operationId: String): WorkerApplication = CoreTasks.toWorker(tasks.resume(token, id, operationId, null))
 
     fun uploadPhoto(token: String, id: Long, operationId: String, mimeType: String, bytes: ByteArray): WorkerPhotoUploadResult {
         require(mimeType in setOf("image/jpeg", "image/png")) { "Нужен снимок JPEG или PNG" }
@@ -111,20 +146,33 @@ class WorkerApi(
         return CoreTasks.toWorker(tasks.act(token, id, "complete", body, operationId))
     }
 
-    /** Промежуточный отчёт: запись к задаче, статус не меняется. */
-    fun reportProgress(token: String, id: Long, operationId: String, report: String): WorkerApplication {
-        val ref = tasks.ref(token, id)
-        http.json("POST", "/tasks/${ref.id}/notes", token, JSONObject().put("text", report), operationId)
-        return CoreTasks.toWorker(tasks.get(token, id))
+    /**
+     * Промежуточный отчёт: запись к задаче, статус не меняется. [taskId] — UUID, запомненный с карточкой: заявку могли передать,
+     * и по номеру прежний исполнитель её уже не найдёт, а дописать вправе. Ответ — свежая карточка; null — запись принята, но
+     * карточку прочитать не вышло: это не повод считать запись неотправленной.
+     */
+    fun reportProgress(token: String, id: Long, operationId: String, report: String, taskId: String = ""): WorkerApplication? {
+        val task = taskId.ifBlank { tasks.ref(token, id).id }
+        http.json("POST", "/tasks/$task/notes", token, JSONObject().put("text", report), operationId)
+        return try {
+            CoreTasks.toWorker(tasks.get(token, id))
+        } catch (_: WorkerApiException) { null } catch (_: IOException) { null }
     }
 }
 
-/** Ошибка ядра: [status] HTTP, [code] — код договора (`stale_version`, `forbidden`…), пусто у старых ответов. */
-class WorkerApiException(val status: Int, override val message: String, val code: String = "") : Exception(message) {
+/** Ошибка ядра: [status] HTTP, [code] — код договора (`stale_version`, `forbidden`…), пусто у старых ответов.
+ * [dangerHeard]: отказано, но слова об опасности ядро сохранило и людей позвало — сказать об этом обязательно. */
+class WorkerApiException(val status: Int, override val message: String, val code: String = "", val dangerHeard: Boolean = false) : Exception(message) {
     /** Заявку передали другому исполнителю или в другую службу; [message] говорит, кому и кто решил. */
     val isApplicationTransferred: Boolean get() = status == 404 && code in setOf(APPLICATION_TRANSFERRED, TASK_TRANSFERRED)
 
+    /** Что ядро сказало о словах про опасность. Свой текст вместо [message] обязан это повторить: людей позвали или, наоборот, нужно написать ещё раз. */
+    val aboutDanger: String? get() = when { dangerHeard -> HEARD; HEARD_BEFORE in message -> "$HEARD_BEFORE."; else -> null }
+
     companion object {
+        /** Повтор уже разобранных слов, а опасность с тех пор сняли: заново ядро не зовёт. */
+        const val HEARD_BEFORE = "По этим словам людей уже вызывали, и опасность сняли. Если она есть сейчас, напишите о ней ещё раз"
+        const val HEARD = "Слова об опасности сохранены в заявке, сигнал об аварии отправлен."
         const val APPLICATION_TRANSFERRED = "application_transferred"
         /** Тот же случай в договоре нового ядра. */
         const val TASK_TRANSFERRED = "task_transferred"

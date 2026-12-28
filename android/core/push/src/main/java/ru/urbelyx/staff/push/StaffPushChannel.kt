@@ -12,12 +12,14 @@ enum class StaffPushChannel(val id: String, val title: String, val description: 
     RESIDENT_HANDOFF("resident_handoff", "Житель просит оператора", "Житель в боте просит живого человека — откройте чат", true),
     RESIDENT_REPLY("resident_reply", "Ответы жителей", "Житель ответил на вопрос по заявке", true),
     ASSIGNED("assigned", "Новые заявки", "Вам назначили заявку", true),
+    OFFER("offer", "Предложенные заявки", "Вам предложили заявку: примите или откажитесь", true),
     REPORT_RETURNED("report_returned", "Отчёт вернули", "Отчёт вернули на доработку", true),
     REPORT_REVIEW("report_review", "Отчёты на проверку", "Исполнитель отправил отчёт", false),
     UNASSIGNED("unassigned", "Заявки без исполнителя", "Новая заявка в вашем ЖЭУ ждёт назначения", false),
     INCIDENT("incident", "Возможные аварии", "Несколько похожих обращений по одному адресу", true),
+    ESCALATED("escalated", "Просрочки и назначения", "Заявка просрочена, никто не взял или нужно решение ответственного", true),
     POWER_JOB("power_job", "Задачи электромонтёру", "Отключить или подключить свет по реестру должников", true),
-    TRANSFER("transfer", "Передача заявок", "Заявку передали другому исполнителю", false),
+    TRANSFER("transfer", "Передача заявок", "Заявку передают другому исполнителю или службе", false),
     APP_UPDATE("app_update", "Обновления приложения", "Вышла новая версия Urbelyx Про", false),
     OTHER("other", "Прочие уведомления", "Другие рабочие события", false);
 

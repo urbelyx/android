@@ -107,6 +107,7 @@ private fun LoadLine(load: StaffWorkerLoad, fontSize: Int = 14) {
         withStyle(SpanStyle(color = p.muted)) { append(if (load.active == 0) "Заявок нет" else "В работе ${load.inProgress} из ${load.active}") }
         if (load.overdue > 0) { withStyle(SpanStyle(color = p.muted)) { append("  ·  ") }; withStyle(SpanStyle(color = p.danger, fontWeight = FontWeight.SemiBold)) { append("просрочено ${load.overdue}") } }
         if (load.awaitingReview > 0) { withStyle(SpanStyle(color = p.muted)) { append("  ·  ") }; withStyle(SpanStyle(color = p.review)) { append("на проверке ${load.awaitingReview}") } }
+        if (load.waiting > 0) withStyle(SpanStyle(color = p.muted)) { append("  ·  ждут ${load.waiting}") }
     }, fontSize = fontSize.sp)
 }
 
@@ -141,16 +142,30 @@ private fun EmptyNote(text: String) = EmptyState(text, modifier = Modifier.paddi
 fun WorkersListScreen(
     workers: List<StaffWorker>, departments: List<StaffDepartment>, selectedDepartmentId: Long?, loading: Boolean, error: String?,
     pending: List<PendingStaffCommandEntity>, onDepartmentSelected: (Long?) -> Unit, onSelect: (StaffWorker) -> Unit, onDropPending: (PendingStaffCommandEntity) -> Unit,
+    /** Для администратора и ответственного за сотрудников это главный экран: сказать, где остальное. */
+    onlySection: Boolean = false,
 ) {
     val p = staffPalette
+    val tasksHidden = workers.any { it.tasksHidden }
     LazyColumn(Modifier.fillMaxSize().testTag("workers_list"), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 14.dp, bottom = 24.dp)) {
+        // Пока список не загружен, вместо чисел прочерк: нули читались бы как «людей нет».
+        // Место под плитки занято сразу: появись они после загрузки, список сдвинулся бы, и числа оказались бы выше экрана.
         item {
-            SummaryTiles(listOf(
-                Tile("${workers.size}", "Всего"),
-                Tile("${workers.count { it.assignable && it.state != "busy" }}", "Свободны", Tone.DONE),
-                Tile("${workers.count { !it.assignable }}", "Вне работы", Tone.RETURNED),
-                Tile("${workers.sumOf { it.load.overdue }}", "Истёк срок", Tone.OVERDUE),
+            val known = workers.isNotEmpty()
+            fun number(count: Int) = if (known) "$count" else "–"
+            if (tasksHidden) SummaryTiles(listOf(
+                Tile(number(workers.size), "Всего"),
+                Tile(number(workers.count { !it.assignable }), "Не на связи", Tone.RETURNED),
+            )) else SummaryTiles(listOf(
+                Tile(number(workers.size), "Всего"),
+                Tile(number(workers.count { it.assignable && it.state != "busy" }), "Свободны", Tone.DONE),
+                Tile(number(workers.count { !it.assignable }), "Вне работы", Tone.RETURNED),
+                Tile(number(workers.sumOf { it.load.overdue }), "Истёк срок", Tone.OVERDUE),
             ))
+        }
+        if (onlySection) item(key = "only_section") {
+            Text("В приложении для вас открыты исполнители и сигналы. Остальное пока в панели на компьютере.", Modifier.padding(horizontal = 16.dp).testTag("workers_only_section"),
+                color = p.muted, fontSize = 14.sp, lineHeight = 20.sp)
         }
         if (departments.size > 1) item {
             val options = listOf<StaffDepartment?>(null) + departments
@@ -173,7 +188,7 @@ fun WorkersListScreen(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(worker.name, color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    LoadLine(worker.load, 13)
+                    if (!worker.tasksHidden) LoadLine(worker.load, 13)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         StatusPill(worker.stateText(), worker.stateTone(), Modifier.testTag("worker_state_${worker.id}"))
                         worker.specialties.forEach { SpecialtyChip(it.label) }
@@ -220,7 +235,7 @@ fun WorkerCardScreen(
         if (error != null) ErrorMessage(error) else if (notice != null) SuccessMessage(notice)
     }
     LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("worker_card"), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(top = 14.dp, bottom = 24.dp)) {
-        item {
+        if (!worker.tasksHidden) item {
             SummaryTiles(listOf(
                 Tile("${worker.load.inProgress}", "В работе", Tone.ACTIVE),
                 Tile("${worker.load.active}", "Всего"),
@@ -287,13 +302,13 @@ fun WorkerCardScreen(
                 }
             }
         }
-        item {
+        if (!worker.tasksHidden) item {
             SectionTitle("Заявки · ${card.applications.size}", padded) {
                 if (canManage && card.applications.any { it.transferable }) TextButton(onClick = { transfer = true }, enabled = !busy && peers.isNotEmpty(),
                     modifier = Modifier.testTag("worker_transfer")) { Text("Передать…", fontWeight = FontWeight.SemiBold) }
             }
         }
-        if (card.applications.isEmpty()) item { EmptyNote("Открытых заявок нет.") }
+        if (!worker.tasksHidden && card.applications.isEmpty()) item { EmptyNote("Открытых заявок нет.") }
         items(card.applications, key = { "app-${it.id}" }) { application ->
             Column(padded.staffCard().padding(14.dp).testTag("worker_application_${application.id}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

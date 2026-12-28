@@ -13,7 +13,11 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Per-profile AES-GCM photo store. Plain bytes exist only in the caller's memory. */
-class EncryptedAttachmentStore(context: Context) {
+class EncryptedAttachmentStore(
+    context: Context,
+    /** Ключ шифрования по профилю; null — из хранилища ключей Android. Подменяется только в тестах без телефона. */
+    private val keySource: ((String) -> SecretKey)? = null,
+) {
     private val root = File(context.applicationContext.filesDir, "worker-attachments").apply { mkdirs() }
 
     fun pathFor(profileKey: String, attachmentId: String): String {
@@ -80,6 +84,7 @@ class EncryptedAttachmentStore(context: Context) {
     }
 
     private fun key(scope: String): SecretKey {
+        keySource?.let { return it(scope) }
         val alias = "urbelyx.staff.photo.$scope.v1"
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(alias, null) as? SecretKey)?.let { return it }

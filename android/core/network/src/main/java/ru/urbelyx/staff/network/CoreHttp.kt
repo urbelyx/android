@@ -86,9 +86,9 @@ internal class CoreHttp(
             CoreClient.appBuild.takeIf { it > 0 }?.let { connection.setRequestProperty("X-App-Build", it.toString()) }
             token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
             idempotencyKey?.let { connection.setRequestProperty("Idempotency-Key", it) }
-            // POST/PUT без тела всё равно уходит как пустой JSON: иначе Android шлёт form-urlencoded и ядро отвечает 415.
+            // POST, PUT и DELETE без тела всё равно уходит как пустой JSON: иначе Android шлёт form-urlencoded и ядро отвечает 415.
             val payload = rawBody ?: body?.toString()?.toByteArray(Charsets.UTF_8)
-                ?: if (method in setOf("POST", "PUT", "PATCH")) "{}".toByteArray() else null
+                ?: if (method in setOf("POST", "PUT", "PATCH", "DELETE")) "{}".toByteArray() else null
             if (payload != null) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", if (rawBody != null) contentType else JSON_TYPE)
@@ -108,7 +108,7 @@ internal class CoreHttp(
         if (status == 426) onAppUpdate?.let { notify -> json?.toUpdate()?.let(notify) }
         val code = json?.optString("code").orEmpty()
         val message = json?.optString("message").orEmpty().ifBlank { defaultMessage(status) }
-        return WorkerApiException(status, message, code)
+        return WorkerApiException(status, message, code, json?.optBoolean("dangerHeard") == true)
     }
 
     /** Ответ 426 ядра: `update` в виде AppVersion (с `latestBuild` и `sizeBytes`). */

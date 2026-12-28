@@ -75,6 +75,21 @@ class CoreWorkerTest {
     }
 
     @Test
+    fun residentPhoneComesOnlyWithTheTaskItself() {
+        val mine = CoreStub(mapOf(
+            "GET /tasks" to (200 to """{"items":[${CoreStub.task("assigned", ""","applicantPhone":"+70000000001"""")}]}"""),
+            "GET /me" to (200 to worker),
+        ))
+        assertEquals("+70000000001", WorkerApi(ROOT) { mine.open(it) }.applications("w-7").single().residentPhone)
+        // Прежнему исполнителю ядро заявку не отдаёт совсем, а без номера в ответе кнопке взяться неоткуда.
+        val hidden = CoreStub(mapOf(
+            "GET /tasks" to (200 to """{"items":[${CoreStub.task("assigned", ""","applicantPhone":null""")}]}"""),
+            "GET /me" to (200 to worker),
+        ))
+        assertEquals("", WorkerApi(ROOT) { hidden.open(it) }.applications("w-8").single().residentPhone)
+    }
+
+    @Test
     fun staleVersionKeepsCoreCode() {
         val stub = CoreStub(mapOf(
             "GET /tasks" to (200 to """{"items":[${CoreStub.task("assigned")}]}"""),
@@ -131,5 +146,13 @@ class CoreWorkerTest {
     @Test
     fun rejectsNonHttpsServerAddress() {
         assertThrows(IllegalArgumentException::class.java) { WorkerApi("http://core.example.test") }
+    }
+
+    /** Заявку передали: прежний исполнитель карточку уже не видит, но запись принята и повторять её не нужно. */
+    @Test
+    fun noteOfAFormerPerformerGoesByRememberedTask() {
+        val stub = CoreStub(mapOf("POST /tasks/$TASK/notes" to (201 to "{}")))
+        assertEquals(null, WorkerApi(ROOT) { stub.open(it) }.reportProgress("w-9", 987654, "progress-key", "Пахнет газом", TASK))
+        assertEquals(listOf("POST /tasks/$TASK/notes"), stub.paths().take(1))
     }
 }

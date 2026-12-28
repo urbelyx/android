@@ -65,15 +65,19 @@ fun AdsReviewScreen(
     onAssigneePickerOpen: () -> Unit = {}, onLoadAssignees: () -> Unit = {},
     aiSuggestions: List<ru.urbelyx.staff.network.AiSuggestion> = emptyList(), pendingAiIds: Set<Long> = emptySet(),
     onAiDecide: (ru.urbelyx.staff.network.AiSuggestion, Boolean) -> Unit = { _, _ -> },
-    /** «Закрыть без отчёта» / «Ответить жителю»; null — у роли нет этих прав, пустого места в карточке нет. */
+    /** «Без выезда» / «Ответить жителю»; null — у роли нет этих прав, пустого места в карточке нет. */
     extraActions: (@Composable () -> Unit)? = null,
+    /** Авария пришла, пока карточка открыта: [application] о ней ещё не знает. */
+    alarm: Boolean = false,
 ) {
     val context = LocalContext.current
     var selectedForDecision by remember { mutableStateOf<StaffCompletionReport?>(null) }
     var returnReason by rememberSaveable { mutableStateOf("") }
     var showReturn by remember { mutableStateOf(false) }
     val p = staffPalette
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 14.dp)) {
+    // Авария поднимается над отчётом сама: нажатие, которое метило в «Вернуть», не должно принять сигнал.
+    val places = listOf(alarm, application.status, application.priority, reports.map { it.id to it.state }, pending != null, error, notice, aiSuggestions.map { it.id })
+    LazyColumn(Modifier.fillMaxSize().settledTaps(application.id, places).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 14.dp)) {
         item { ForemanApplicationHeader(application) }
         aiSuggestions.forEach { suggestion -> item(key = "ai-${suggestion.id}") {
             AiSuggestionCard(suggestion, pending = suggestion.id in pendingAiIds, enabled = !loading,
@@ -87,9 +91,12 @@ fun AdsReviewScreen(
                 if (application.dueAt.isNotBlank()) InfoField(stringResource(R.string.staff_due_date), formatStaffDate(application.dueAt, context))
             }
         }
-        if (extraActions != null) item { extraActions() }
+        // Ответ на нажатие — выше сигналов: под ними его не видно.
         if (error != null) item { ErrorMessage(error) }
         if (notice != null) item { SuccessMessage(notice) }
+        // Работа сдана: главное — решить по отчёту, сигналы и остальное под ним. Пока идёт авария, она выше: сначала её.
+        val reportFirst = application.status == "awaiting_review" && !alarm && !ru.urbelyx.staff.network.StaffPriority.isEmergency(application.priority)
+        if (extraActions != null && !reportFirst) item(key = "extra") { extraActions() }
         // Мастер (может назначать, но не принимать отчёт) раньше видел отчёт без кнопок и без объяснения.
         if (!canReview && application.completionReportState == "pending") item {
             ru.urbelyx.staff.design.ui.EmptyState(stringResource(R.string.staff_read_only_title), stringResource(R.string.staff_report_waits_for_leader))
@@ -134,8 +141,9 @@ fun AdsReviewScreen(
                     if (report.state == "pending" && canReview && pending == null && application.status == "awaiting_review") {
                         // Accept first and full width, return below it: both labels fit on one line.
                         Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ru.urbelyx.staff.design.ui.PrimaryButton(stringResource(R.string.staff_accept_report), onClick = { selectedForDecision = report; onAccept(report) },
-                                enabled = !loading, modifier = Modifier.testTag("ads_accept_${report.id}"))
+                            // При аварии ядро отчёт не примет. Говорим это на самой кнопке: карточка могла быть прокручена, и сигнал выше не виден.
+                            ru.urbelyx.staff.design.ui.PrimaryButton(if (alarm) "Сначала авария: сигнал выше" else stringResource(R.string.staff_accept_report), onClick = { selectedForDecision = report; onAccept(report) },
+                                enabled = !loading && !alarm, modifier = Modifier.testTag("ads_accept_${report.id}"))
                             ru.urbelyx.staff.design.ui.SecondaryButton(stringResource(R.string.staff_return_for_revision), onClick = { selectedForDecision = report; showReturn = true; returnReason = "" },
                                 enabled = !loading, modifier = Modifier.testTag("ads_return_${report.id}"), height = 52.dp)
                         }
@@ -143,6 +151,7 @@ fun AdsReviewScreen(
                 }
             }
         }
+        if (extraActions != null && reportFirst) item(key = "extra") { extraActions() }
         item { ru.urbelyx.staff.design.ui.SectionTitle(stringResource(R.string.staff_history)) }
         if (history.isEmpty()) item { ru.urbelyx.staff.design.ui.EmptyState(stringResource(R.string.staff_history_unavailable)) }
         // History is one panel: events as a timeline with a dot and a thin line between entries.
@@ -167,7 +176,7 @@ fun AdsReviewScreen(
     if (showReturn) AlertDialog(
         onDismissRequest = { showReturn = false }, containerColor = p.surface, shape = RoundedCornerShape(24.dp),
         title = { Text(stringResource(R.string.staff_return_report_title), color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold) },
-        text = { OutlinedTextField(value = returnReason, onValueChange = { returnReason = it.take(2000) }, label = { Text(stringResource(R.string.staff_return_reason_label)) }, supportingText = { Text(stringResource(R.string.staff_return_reason_min)) }, modifier = Modifier.fillMaxWidth().testTag("ads_return_reason"),
+        text = { OutlinedTextField(value = returnReason, onValueChange = { returnReason = it.take(ru.urbelyx.staff.offline.WorkerOfflineRepository.MAX_RETURN_REASON) }, label = { Text(stringResource(R.string.staff_return_reason_label)) }, supportingText = { Text(stringResource(R.string.staff_return_reason_min)) }, modifier = Modifier.fillMaxWidth().testTag("ads_return_reason"),
             shape = ru.urbelyx.staff.design.ui.StaffFieldShape, colors = ru.urbelyx.staff.design.ui.staffFieldColors(), minLines = 2) },
         confirmButton = { TextButton(onClick = { val report = selectedForDecision ?: return@TextButton; showReturn = false; onReturn(report, returnReason) }, enabled = returnReason.trim().length >= 3 && !loading, modifier = Modifier.testTag("ads_confirm_return")) { Text(stringResource(R.string.staff_return_for_revision)) } },
         dismissButton = { TextButton(onClick = { showReturn = false }) { Text(stringResource(R.string.staff_cancel), color = p.ink) } },

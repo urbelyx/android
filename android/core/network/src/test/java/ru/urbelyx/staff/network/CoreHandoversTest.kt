@@ -1,0 +1,86 @@
+package ru.urbelyx.staff.network
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import ru.urbelyx.staff.network.CoreStub.Companion.ROOT
+import ru.urbelyx.staff.network.CoreStub.Companion.SERVICE
+import ru.urbelyx.staff.network.CoreStub.Companion.TASK
+
+/** Передача между службами (договор 0.41.0) на поддельном ядре. */
+class CoreHandoversTest {
+    private val other = "55555555-5555-4555-8555-555555555555"
+
+    private fun handover(id: String, state: String = "waiting", cause: String = "null", extra: String = "") = """{"id":"$id","state":"$state","cause":$cause,
+        "fromServiceId":"$SERVICE","fromServiceName":"ЖЭУ-1","toServiceId":"$other","toServiceName":"Аварийная","reason":"Стояк в подвале",
+        "requestedBy":"p","requestedByName":"Анна","requestedAt":"2030-01-01T01:00:00Z","respondBy":"2030-01-01T01:30:00Z","answerReason":null,
+        "canAnswer":true,"canWithdraw":false,"canSettle":false$extra,
+        "task":{"id":"$TASK","number":41,"version":3,"title":"Течь: стояк","description":null,"address":{"text":"ул. Учебная, 1","premise":"5"},"status":"new","dueAt":"2030-01-02T01:00:00Z","emergency":true}}"""
+
+    private fun core(vararg extra: Pair<String, Pair<Int, String>>) = CoreStub(mapOf(
+        "GET /tasks" to (200 to """{"items":[${CoreStub.task("new")}]}"""),
+        "GET /tasks/$TASK" to (200 to CoreStub.task("new", ""","handover":{"id":"h1","state":"dispute","toServiceId":"$other","toServiceName":"Аварийная","respondBy":null}""")),
+    ) + extra)
+
+    @Test
+    fun listIsReadToTheEnd() {
+        val core = core(
+            "GET /handovers?open=true&limit=200" to (200 to """{"items":[${handover("h1")}],"nextCursor":"n","counts":{}}"""),
+            "GET /handovers?open=true&limit=200&cursor=n" to (200 to """{"items":[${handover("h2", "dispute", "\"declined\"")}],"nextCursor":null,"counts":{}}"""),
+        )
+        val list = StaffMobileApi(ROOT) { core.open(it) }.openHandovers("h-l")
+        assertEquals(listOf("h1", "h2"), list.map { it.id })
+        val first = list.first()
+        assertEquals("ул. Учебная, 1, кв. 5", first.address)
+        assertEquals(listOf("ЖЭУ-1", "Аварийная", "Стояк в подвале", "Анна"), listOf(first.fromServiceName, first.toServiceName, first.reason, first.requestedByName))
+        assertTrue(first.emergency && first.forMe && !first.dispute)
+        assertEquals("" to "", first.description to first.answerReason)
+        assertTrue(list[1].dispute)
+        assertEquals("declined", list[1].cause)
+    }
+
+    @Test
+    fun oldCoreHasNoHandovers() {
+        val api = StaffMobileApi(ROOT) { core().open(it) }
+        assertEquals(emptyList<StaffHandover>(), api.openHandovers("h-o"))
+        assertNull(api.handoverOf("h-o", 41))
+    }
+
+    @Test
+    fun actionsCarryReasonVersionAndKey() {
+        val core = core(
+            "POST /tasks/$TASK/handovers" to (201 to handover("h1")),
+            "POST /handovers/h1/accept" to (200 to handover("h1", "accepted")),
+            "POST /handovers/h1/withdraw" to (200 to handover("h1", "withdrawn")),
+            "POST /handovers/h1/decline" to (200 to handover("h1", "dispute", "\"declined\"")),
+            "POST /handovers/h1/settle" to (200 to handover("h1", "settled", "\"declined\"")),
+            "GET /handovers/services" to (200 to """{"items":[{"id":"$other","title":"Аварийная"}]}"""),
+        )
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        val opened = api.application("h-a", 41).handover!!
+        assertTrue(opened.dispute)
+        assertEquals("", opened.respondBy)
+        assertEquals(listOf(HandoverService(other, "Аварийная")), api.handoverServices("h-a"))
+        api.requestHandover("h-a", 41, other, "Стояк в подвале", "key-1")
+        val asked = core.calls.last()
+        val body = JSONObject(asked.text())
+        assertEquals(listOf(other, "Стояк в подвале", 3), listOf(body.getString("serviceId"), body.getString("reason"), body.getInt("expectedVersion")))
+        assertEquals("key-1", asked.getRequestProperty("Idempotency-Key"))
+        assertEquals("accepted", api.acceptHandover("h-a", "h1", "k").state)
+        assertEquals("withdrawn", api.withdrawHandover("h-a", "h1", "k").state)
+        assertTrue(api.declineHandover("h-a", "h1", "Не наш дом", "k").dispute)
+        assertEquals("Не наш дом", JSONObject(core.calls.last().text()).getString("reason"))
+        api.settleHandover("h-a", "h1", other, "Так решено", "k")
+        assertEquals(other, JSONObject(core.calls.last().text()).getString("serviceId"))
+    }
+
+    @Test
+    fun onlyChiefAsksDispatcherSettles() {
+        fun can(scope: String) = CoreSessions.capabilities(JSONObject(CoreStub.me("tasks.view" to scope, "tasks.handover" to scope)))
+        assertTrue("application.handover" in can("service"))
+        assertFalse("application.handover" in can("org"))
+    }
+}

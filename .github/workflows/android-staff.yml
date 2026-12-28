@@ -44,7 +44,7 @@ jobs:
 
       - name: Run unit tests and build installable debug APK
         working-directory: android
-        run: ./gradlew --no-daemon clean :app:testDebugUnitTest :core:model:testDebugUnitTest :core:network:testDebugUnitTest :core:offline:testDebugUnitTest :feature:work:testDebugUnitTest :feature:work:verifyRoborazziDebug :feature:demo:testDebugUnitTest :app:assembleDebug
+        run: ./gradlew --no-daemon clean :app:testDebugUnitTest :core:model:testDebugUnitTest :core:network:testDebugUnitTest :core:offline:testDebugUnitTest :core:push:testDebugUnitTest :feature:work:testDebugUnitTest :feature:work:verifyRoborazziDebug :feature:demo:testDebugUnitTest :app:assembleDebug
 
       - name: Upload screenshot differences
         if: failure()
