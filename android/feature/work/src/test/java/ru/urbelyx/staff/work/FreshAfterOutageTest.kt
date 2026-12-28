@@ -74,7 +74,7 @@ class FreshAfterOutageTest {
     }
 
     /** Найдено на эмуляторе 28.12: при крупном шрифте кнопки уходили за край, а отклонённую запись нельзя было прочитать и убрать. */
-    @Test fun refusedNoteIsReadableAndButtonsStayInSight() {
+    @Test @Config(sdk = [34], qualifiers = "w360dp-h640dp-xxhdpi") fun refusedNoteIsReadableAndButtonsStayInSight() {
         val item = ru.urbelyx.staff.offline.PendingItem("op", 38, ru.urbelyx.staff.offline.PendingItem.Kind.WORKER_PROGRESS, 1, "Заявка передана другому", "Жду прокладку", removable = true)
         var removed = 0
         val row = syncRow(item, "№38") { removed++ }
@@ -88,9 +88,9 @@ class FreshAfterOutageTest {
         compose.onNodeWithTag("sync_close").assertIsDisplayed()
         compose.onNodeWithTag("sync_send").assertIsDisplayed()
         compose.onNodeWithText("«Жду прокладку»").assertIsDisplayed()
-        compose.onNodeWithTag("sync_remove_0").performClick()
+        compose.onNodeWithTag("sync_remove_0").performScrollTo().performClick()
         assertEquals("одно касание слов не стирает", 0, removed)
-        compose.onNodeWithTag("sync_remove_0").performClick()
+        compose.onNodeWithTag("sync_remove_0").performScrollTo().performClick()
         assertEquals(1, removed)
         compose.onNodeWithText("Сообщение по №51").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("sync_send").assertIsDisplayed()
