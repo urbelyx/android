@@ -100,6 +100,23 @@ class OfflineReportTest {
         assertEquals(listOf("CONFLICT", "Отчёт можно добавить только к задаче в работе"), listOf(op.state, op.error))
     }
 
+    /** Заявку передали, ядро отказало, но слова об опасности сохранило: запись дошла. Отчёт с тем же признаком не принят, обычная запись не сохранена. */
+    @Test fun heardNoteOfATransferredTaskIsNotShownAsUnsent() = runBlocking {
+        val working = app.copy(status = "in_progress")
+        fun refused(heard: Boolean) = FakeCore(app).apply { refusal = WorkerApiException(404, "Заявка передана", "task_transferred", dangerHeard = heard) }
+        repository.saveApplication(profile, working)
+        repository.enqueueProgress(profile, working, "Пахнет газом")
+        assertEquals(PassResult.COMPLETE, run(refused(true)))
+        assertEquals(listOf("PROGRESS" to "ACKED"), states())
+        assertEquals("REVOKED", repository.cachedApplicationEntry(profile, app.id)?.assignmentState)
+        repository.enqueueProgress(profile, working, "Жду прокладку")
+        run(refused(false))
+        assertEquals(listOf("ACKED", "CONFLICT"), states().map { it.second })
+        repository.enqueueCompletion(profile, working, "Пахнет газом, ушёл")
+        run(refused(true))
+        assertEquals("CONFLICT", states().single { it.first == "COMPLETE" }.second)
+    }
+
     @Test fun lostAnswerRepeatsSameNote() = runBlocking {
         repository.enqueueProgress(profile, app.copy(status = "in_progress"), "Пахнет газом")
         val core = FakeCore(app).apply { loseAnswers = 1 }
@@ -294,6 +311,7 @@ class OfflineReportTest {
         val operations = mutableListOf<String>()
         val notes = mutableListOf<String>()
         var refuseStart = false
+        var refusal: WorkerApiException? = null
 
         private fun answer() { if (loseAnswers > 0) { loseAnswers--; throw IOException("ответ потерян") } }
         override fun me() = "worker"
@@ -303,6 +321,7 @@ class OfflineReportTest {
             return app.copy(status = "in_progress")
         }
         override fun progress(id: Long, operationId: String, text: String, taskId: String): WorkerApplication? {
+            refusal?.let { throw it }
             refuse?.let { throw WorkerApiException(409, it, "wrong_status") }
             log += "note:$text"; notes += taskId; operations += operationId
             answer()
@@ -311,6 +330,7 @@ class OfflineReportTest {
         override fun uploadPhoto(id: Long, operationId: String, mimeType: String, bytes: ByteArray): WorkerPhotoUploadResult = error("фото отчёта идёт в отчёт")
         override fun complete(id: Long, operationId: String, text: String): WorkerApplication = error("прежний способ не используется")
         override fun sendReport(id: Long, operationId: String, report: NewTaskReport) {
+            refusal?.let { throw it }
             refuse?.let { throw WorkerApiException(409, it, "report_exists") }
             log += "report"; reports += report; operations += operationId
             answer()

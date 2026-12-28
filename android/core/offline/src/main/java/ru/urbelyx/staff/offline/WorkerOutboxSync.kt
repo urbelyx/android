@@ -220,7 +220,11 @@ class WorkerOutboxProcessor(
                     repository.updateState(claimed, WorkerOfflineRepository.STATE_UNKNOWN, "Сервер не подтвердил отчёт, отправим ещё раз")
                     return false
                 }
-                else -> stop(WorkerOfflineRepository.STATE_CONFLICT, failure.message)
+                else -> {
+                    // Слова об опасности ядро сохранило в заявке: запись дошла, «не отправлено» было бы неправдой. Отчёт с тем же признаком не принят.
+                    if (note && failure.dangerHeard) repository.acknowledgeReport(claimed) else stop(WorkerOfflineRepository.STATE_CONFLICT, failure.message)
+                    if (note && failure.status == 404) repository.markApplicationRevoked(profileKey, operation.applicationId)
+                }
             }
         } catch (_: IOException) {
             repository.updateState(claimed, WorkerOfflineRepository.STATE_UNKNOWN, "Ответ не получен, отправим ещё раз")
