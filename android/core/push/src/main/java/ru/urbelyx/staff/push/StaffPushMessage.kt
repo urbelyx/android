@@ -95,7 +95,7 @@ data class StaffPushMessage(
                 // Сервер может направить вид в общий канал (сообщение из чата → «Ответы жителей»); неизвестный канал — по виду.
                 channel = StaffPushChannel.entries.firstOrNull { it.id == channelId && it != StaffPushChannel.OTHER } ?: HANDOVER_CHANNELS[type] ?: NOTE_CHANNELS[type] ?: StaffPushChannel.forType(type),
                 screen = screen?.takeIf { it in SCREENS } ?: if (applicationId != null) "application" else "home",
-                title = clean(data["title"], 120).ifBlank { "Urbelyx Про" },
+                title = clean(data["title"], 120).ifBlank { Brand.NAME },
                 body = clean(data["body"], 200),
                 lockText = clean(data["lockText"], 80).ifBlank { "Новое рабочее событие" },
                 applicationId = applicationId,

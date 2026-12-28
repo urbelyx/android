@@ -27,7 +27,7 @@
     <string name="staff_code_field">Код из 8 цифр</string>
     <string name="staff_code_scan">Сканировать QR-код</string>
     <string name="staff_code_back">Войти по логину и паролю</string>
-    <string name="staff_code_not_ours">Это не QR-код входа Urbelyx. Попросите мастера показать код из карточки исполнителя.</string>
+    <string name="staff_code_not_ours">Это не QR-код входа в %1$s. Попросите мастера показать код из карточки исполнителя.</string>
     <string name="staff_code_scan_unavailable">Сканер QR недоступен на этом телефоне. Введите 8 цифр кода вручную.</string>
     <string name="staff_error_code">Код не подошёл: он неверный, уже использован или истёк. Попросите мастера выдать новый.</string>
     <string name="staff_profile">Профиль</string>
@@ -36,7 +36,6 @@
     <string name="staff_profile_employee">Сотрудник</string>
     <string name="staff_profile_login">Учётная запись</string>
     <string name="staff_about_title">О приложении</string>
-    <string name="staff_about_subtitle">Urbelyx Про</string>
     <string name="staff_about_version">Версия</string>
     <string name="staff_about_support_note">По вопросам доступа обратитесь к администратору вашей организации.</string>
     <string name="staff_sign_out_app">Выйти из приложения</string>
@@ -271,7 +270,7 @@
     <string name="staff_push_session_revoked">Вход на этом телефоне завершён из панели. Войдите снова.</string>
     <string name="staff_push_resident_chat_hint">Житель просит оператора. Ответьте ему в панели: чат в приложении появится в следующей версии.</string>
     <string name="staff_notifications_ask_title">Разрешите уведомления</string>
-    <string name="staff_notifications_ask_text">Urbelyx Про сразу сообщит о новой заявке, возврате отчёта или вопросе жителя — без ожидания и обновления списка.\n\nНа заблокированном экране не видно адресов, имён и телефонов: только «Новая заявка» и похожие короткие строки.</string>
+    <string name="staff_notifications_ask_text">%1$s сразу сообщит о новой заявке, возврате отчёта или вопросе жителя — без ожидания и обновления списка.\n\nНа заблокированном экране не видно адресов, имён и телефонов: только «Новая заявка» и похожие короткие строки.</string>
     <string name="staff_notifications_ask_allow">Разрешить</string>
     <string name="staff_notifications_ask_later">Не сейчас</string>
     <string name="staff_push_ready_title">Push-уведомления</string>

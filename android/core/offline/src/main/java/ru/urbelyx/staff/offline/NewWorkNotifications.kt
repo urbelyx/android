@@ -17,6 +17,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import ru.urbelyx.staff.brand.Brand
+import ru.urbelyx.staff.brand.R as BrandR
 import ru.urbelyx.staff.network.SessionVault
 import ru.urbelyx.staff.network.StaffMobileApi
 import ru.urbelyx.staff.network.WorkerApi
@@ -248,14 +250,16 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
             val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
                 PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             }
-            val icon = R.drawable.ic_stat_urbelyx
+            val icon = BrandR.drawable.ic_stat_brand
+            val colour = context.getColor(BrandR.color.staff_brand_notification)
             val compat = NotificationManagerCompat.from(context)
             // Шторка ставит выше то, что пришло позже: самые срочные отправляем последними, чтобы они были сверху.
             items.take(MAX_SHOWN).asReversed().forEach { item ->
                 // The lock screen shows only a neutral line; the address is visible after unlocking.
-                val public = NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(icon).setContentTitle("Urbelyx Про").setContentText(item.lockText).build()
+                val public = NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(icon).setColor(colour).setContentTitle(Brand.NAME).setContentText(item.lockText).build()
                 val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                     .setSmallIcon(icon)
+                    .setColor(colour)
                     .setContentTitle(item.title)
                     .setContentText(item.text)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(item.text))
@@ -269,10 +273,10 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
                 try { compat.notify(item.notificationKey.hashCode(), notification) } catch (_: SecurityException) { }
             }
             if (items.size > MAX_SHOWN) {
-                val summary = NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(icon)
+                val summary = NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(icon).setColor(colour)
                     .setContentTitle("Ещё ${items.size - MAX_SHOWN} новых").setContentText("Откройте приложение, чтобы увидеть все")
                     .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(
-                        NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(icon).setContentTitle("Urbelyx Про").setContentText("Новые заявки").build(),
+                        NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(icon).setColor(colour).setContentTitle(Brand.NAME).setContentText("Новые заявки").build(),
                     ).setAutoCancel(true).apply { if (open != null) setContentIntent(open) }.build()
                 try { compat.notify(CHANNEL_ID.hashCode(), summary) } catch (_: SecurityException) { }
             }

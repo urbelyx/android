@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import ru.urbelyx.staff.brand.Brand
 import ru.urbelyx.staff.design.R
 
 /**
@@ -46,7 +47,7 @@ internal fun NotificationPermissionCard(onAllow: () -> Unit, onLater: () -> Unit
             Icon(Icons.Default.Notifications, contentDescription = null, tint = p.accent)
         }
         Text(stringResource(R.string.staff_notifications_ask_title), color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(stringResource(R.string.staff_notifications_ask_text), color = p.muted, fontSize = 15.sp, lineHeight = 22.sp)
+        Text(stringResource(R.string.staff_notifications_ask_text, Brand.IN_TEXT), color = p.muted, fontSize = 15.sp, lineHeight = 22.sp)
         ru.urbelyx.staff.design.ui.PrimaryButton(stringResource(R.string.staff_notifications_ask_allow), onClick = onAllow, modifier = Modifier.fillMaxWidth().testTag("notification_permission_allow"))
         ru.urbelyx.staff.design.ui.SecondaryButton(stringResource(R.string.staff_notifications_ask_later), onClick = onLater, modifier = Modifier.fillMaxWidth().testTag("notification_permission_later"), height = 48.dp)
     }

@@ -20,4 +20,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "UrbelyxStaff"
-include(":app", ":core:model", ":core:network", ":core:offline", ":core:design", ":core:push", ":feature:work", ":feature:demo")
+include(":app", ":core:brand", ":core:model", ":core:network", ":core:offline", ":core:design", ":core:push", ":feature:work", ":feature:demo")
