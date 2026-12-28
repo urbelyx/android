@@ -11,6 +11,8 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -88,7 +90,14 @@ class FreshAfterOutageTest {
         compose.onNodeWithTag("sync_close").assertIsDisplayed()
         compose.onNodeWithTag("sync_send").assertIsDisplayed()
         compose.onNodeWithText("«Жду прокладку»").assertIsDisplayed()
-        compose.onNodeWithTag("sync_remove_0").performScrollTo().performClick()
+        fun diag(what: String) = java.io.FileOutputStream(java.io.FileDescriptor.out).write(("\nDIAG $what\n" + compose.onRoot(useUnmergedTree = true).printToString(40) + "\nDIAGEND\n").toByteArray())
+        diag("before")
+        compose.onNodeWithTag("sync_remove_0").performScrollTo()
+        diag("scrolled")
+        compose.onNodeWithTag("sync_remove_0").performClick()
+        diag("clicked removed=$removed")
+        compose.onNodeWithTag("sync_remove_0").performClick()
+        diag("clicked2 removed=$removed")
         compose.runOnIdle { assertEquals("одно касание слов не стирает", 0, removed) }
         compose.onNodeWithText("Точно убрать?").assertIsDisplayed()
         compose.onNodeWithTag("sync_remove_0").performScrollTo().performClick()
