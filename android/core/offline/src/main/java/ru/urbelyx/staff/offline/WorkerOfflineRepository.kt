@@ -315,6 +315,7 @@ class WorkerOfflineRepository(
         forgetResidents(profileKey)
     }
 
+    /** Запись о ходе работ. Уходит следом за «начать работу», но от него не зависит: в словах может быть опасность. */
     suspend fun enqueueProgress(profileKey: String, application: WorkerApplication, report: String): WorkerOutboxEntity {
         val normalized = report.trim().take(2000)
         require(normalized.length >= 3) { "Сообщение должно содержать не менее 3 символов" }
@@ -323,20 +324,21 @@ class WorkerOfflineRepository(
         val op = WorkerOutboxEntity(
             operationId = UUID.randomUUID().toString(), profileKey = profileKey, applicationId = application.id,
             kind = KIND_PROGRESS, payload = normalized, expectedStatus = effectiveStatus(application, prerequisite),
-            attachmentId = null, state = STATE_PENDING, createdAt = now, attempts = 0, error = null,
+            attachmentId = null, state = STATE_PENDING, createdAt = now + 1, attempts = 0, error = null,
         )
         val draft = dao.draft(profileKey, application.id)
         val nextDraft = WorkerDraftEntity(profileKey, application.id, normalized, draft?.completionText.orEmpty(), (draft?.revision ?: 0) + 1, now)
-        val prior = dao.unresolvedOperationIds(profileKey, application.id)
-        val deps = (prior + listOfNotNull(prerequisite?.operationId)).distinct().map { WorkerOutboxDependencyEntity(op.operationId, it) }
         database.withTransaction {
             dao.saveDraft(nextDraft)
             prerequisite?.let { dao.insertOperation(it) }
             dao.insertOperation(op)
-            if (deps.isNotEmpty()) dao.insertDependencies(deps)
         }
         return op
     }
+
+    /** UUID заявки, запомненный вместе с карточкой; пусто — карточку сохранила прежняя версия приложения. */
+    suspend fun taskId(profileKey: String, applicationId: Long): String =
+        dao.metadata(seenKey(profileKey, applicationId))?.let { runCatching { JSONObject(it).optString("taskId") }.getOrNull() }.orEmpty()
 
     suspend fun enqueueStart(profileKey: String, application: WorkerApplication): WorkerOutboxEntity {
         require(application.status in setOf("new", "needs_clarification"))

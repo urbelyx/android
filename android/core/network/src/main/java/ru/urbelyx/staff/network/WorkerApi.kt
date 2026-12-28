@@ -3,6 +3,7 @@ package ru.urbelyx.staff.network
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.IOException
 import java.util.UUID
 
 data class WorkerSession(val token: String, val login: String, val displayName: String)
@@ -145,11 +146,17 @@ class WorkerApi(
         return CoreTasks.toWorker(tasks.act(token, id, "complete", body, operationId))
     }
 
-    /** Промежуточный отчёт: запись к задаче, статус не меняется. */
-    fun reportProgress(token: String, id: Long, operationId: String, report: String): WorkerApplication {
-        val ref = tasks.ref(token, id)
-        http.json("POST", "/tasks/${ref.id}/notes", token, JSONObject().put("text", report), operationId)
-        return CoreTasks.toWorker(tasks.get(token, id))
+    /**
+     * Промежуточный отчёт: запись к задаче, статус не меняется. [taskId] — UUID, запомненный с карточкой: заявку могли передать,
+     * и по номеру прежний исполнитель её уже не найдёт, а дописать вправе. Ответ — свежая карточка; null — запись принята, но
+     * карточку прочитать не вышло: это не повод считать запись неотправленной.
+     */
+    fun reportProgress(token: String, id: Long, operationId: String, report: String, taskId: String = ""): WorkerApplication? {
+        val task = taskId.ifBlank { tasks.ref(token, id).id }
+        http.json("POST", "/tasks/$task/notes", token, JSONObject().put("text", report), operationId)
+        return try {
+            CoreTasks.toWorker(tasks.get(token, id))
+        } catch (_: WorkerApiException) { null } catch (_: IOException) { null }
     }
 }
 

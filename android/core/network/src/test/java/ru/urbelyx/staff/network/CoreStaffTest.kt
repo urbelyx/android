@@ -372,6 +372,40 @@ class CoreStaffTest {
         assertEquals(2, JSONObject(core.calls.last().text()).getInt("expectedVersion"))
     }
 
+    /** Работник сдал отчёт заново, пока начальник писал причину возврата: новый отчёт не трогаем, но опасность из слов доходит до ядра. */
+    @Test
+    fun wordsOfARefusedReturnStillReachTheCore() {
+        val reports = "GET /tasks/$TASK/notes" to (200 to """{"items":[{"id":"66666666-6666-4666-8666-666666666669","kind":"complete","text":"Второй","createdAt":"2030-01-01T03:00:00Z"}]}""")
+        fun refused(answer: Pair<Int, String>): Pair<CoreStub, WorkerApiException> {
+            val core = stub(mapOf(reports, "POST /tasks/$TASK/return" to answer))
+            val api = StaffMobileApi(ROOT) { core.open(it) }
+            api.queue("c-7", CoreIds.number(SERVICE))
+            return core to runCatching { api.reviewCompletion("c-7", 41, CoreIds.number(NOTE), "return", " Пахнет газом ", "key-return", seenVersion = 3) }.exceptionOrNull() as WorkerApiException
+        }
+        val (core, heard) = refused(409 to """{"code":"stale_version","message":"Заявку уже изменили","requestId":"r","dangerHeard":true}""")
+        val sent = JSONObject(core.calls.last().text())
+        assertEquals("Пахнет газом", sent.getString("reason"))
+        assertEquals("заведомо прежняя версия: новый отчёт не вернуть", 1, sent.getInt("expectedVersion"))
+        assertEquals("key-return-words", core.calls.last().getRequestProperty("Idempotency-Key"))
+        assertEquals(listOf<Any>(409, "stale_report", true), listOf(heard.status, heard.code, heard.dangerHeard))
+        assertTrue(heard.message.startsWith("Работник прислал новый отчёт") && heard.message.endsWith(WorkerApiException.HEARD))
+
+        val (_, plain) = refused(409 to """{"code":"stale_version","message":"Заявку уже изменили","requestId":"r"}""")
+        assertEquals(listOf<Any>("stale_report", false), listOf(plain.code, plain.dangerHeard))
+        assertTrue(!plain.message.contains(WorkerApiException.HEARD))
+
+        // Ядро не ответило по существу: отказом это не считаем, иначе решение ушло бы из очереди вместе со словами.
+        listOf(401, 429, 503).forEach { assertEquals(it, refused(it to """{"code":"x","message":"x"}""").second.status) }
+    }
+
+    @Test
+    fun lostConnectionKeepsTheWordsInTheQueue() {
+        val core = stub(mapOf("GET /tasks/$TASK/notes" to (200 to """{"items":[]}""")))
+        val api = StaffMobileApi(ROOT) { url -> if (url.path.endsWith("/return")) throw java.io.IOException("нет связи") else core.open(url) }
+        api.queue("c-8", CoreIds.number(SERVICE))
+        assertTrue(runCatching { api.reviewCompletion("c-8", 41, CoreIds.number(NOTE), "return", "Пахнет газом", "key-return") }.exceptionOrNull() is java.io.IOException)
+    }
+
     @Test
     fun offlineAssignmentCarriesTheVersionThePersonSaw() {
         val core = stub(mapOf(

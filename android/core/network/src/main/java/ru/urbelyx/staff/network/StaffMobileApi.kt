@@ -330,7 +330,11 @@ class StaffMobileApi(
     fun reviewCompletion(token: String, applicationId: Long, reportId: Long, decision: String, note: String, operationId: String, seenVersion: Int? = null): ForemanApplication {
         // Работник должен знать, что исправить: придуманную за проверяющего причину не отправляем.
         if (decision != "accept" && note.isBlank()) throw WorkerApiException(400, "Укажите, что нужно исправить.", "reason_required")
-        ensureReportStillPending(token, applicationId, reportId)
+        try {
+            ensureReportStillPending(token, applicationId, reportId)
+        } catch (stale: WorkerApiException) {
+            throw if (decision != "accept" && stale.code == STALE_REPORT) sayRefused(token, applicationId, note.trim(), operationId, stale) else stale
+        }
         val task = if (decision == "accept") tasks.act(token, applicationId, "confirm", JSONObject(), operationId, seenVersion)
             else tasks.act(token, applicationId, "return", JSONObject().put("reason", note.trim()), operationId, seenVersion)
         return CoreTasks.toForeman(task)
@@ -346,8 +350,21 @@ class StaffMobileApi(
         val notes = http.json("GET", "/tasks/${ref.id}/notes", token).optJSONArray("items").objects()
         val last = notes.filter { it.optString("kind") == "complete" }.maxByOrNull { it.optString("createdAt") }
         if (last == null || CoreIds.number(last.getString("id")) != reportId) {
-            throw WorkerApiException(409, "Работник прислал новый отчёт, пока не было сети. Откройте заявку и проверьте заново.", "stale_report")
+            throw WorkerApiException(409, "Работник прислал новый отчёт, пока не было сети. Откройте заявку и проверьте заново.", STALE_REPORT)
         }
+    }
+
+    /**
+     * Возврат отклонён ещё на телефоне, но в причине могла быть опасность, а слова хранит и людей зовёт только ядро. Отправляем
+     * их с заведомо прежней версией: у сданной заявки она всегда больше первой, поэтому новый отчёт ядро не вернёт, а слова
+     * разберёт. Нет связи или ядро недоступно — исключение уходит наружу как есть, и решение остаётся в очереди вместе со словами.
+     */
+    private fun sayRefused(token: String, applicationId: Long, reason: String, operationId: String, stale: WorkerApiException): WorkerApiException = try {
+        tasks.act(token, applicationId, "return", JSONObject().put("reason", reason), "$operationId-words", FIRST_VERSION)
+        stale
+    } catch (refusal: WorkerApiException) {
+        if (refusal.status in NOT_ANSWERED || refusal.status >= 500) throw refusal
+        if (refusal.dangerHeard) WorkerApiException(stale.status, "${stale.message} ${WorkerApiException.HEARD}", stale.code, dangerHeard = true) else stale
     }
 
     fun assignees(token: String, departmentId: Long): List<StaffAssignee> = people.assignees(token, departmentId)
@@ -448,6 +465,11 @@ class StaffMobileApi(
     }
 }
 
+/** Работник прислал новый отчёт: решение относилось к прежнему. */
+private const val STALE_REPORT = "stale_report"
+private const val FIRST_VERSION = 1
+/** Не ответ по существу: вход закончился, приложение пора обновить, ядро просит подождать. Запрос надо повторить. */
+private val NOT_ANSWERED = setOf(401, 408, 426, 429)
 private val QUEUE_FILTERS = listOf("active", "new", "urgent", "awaiting_review")
 private val LOGIN_REQUEST_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
 

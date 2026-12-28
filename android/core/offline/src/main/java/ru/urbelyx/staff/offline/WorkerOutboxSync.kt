@@ -25,7 +25,8 @@ interface WorkerSyncGateway {
     fun me(): String
     fun application(id: Long): ApplicationDetails
     fun start(id: Long, operationId: String): WorkerApplication
-    fun progress(id: Long, operationId: String, text: String): WorkerApplication
+    /** [taskId] — UUID заявки, если телефон его помнит. null — запись принята, но карточка уже не видна. */
+    fun progress(id: Long, operationId: String, text: String, taskId: String): WorkerApplication?
     fun uploadPhoto(id: Long, operationId: String, mimeType: String, bytes: ByteArray): WorkerPhotoUploadResult
     fun complete(id: Long, operationId: String, text: String): WorkerApplication
     fun sendReport(id: Long, operationId: String, report: NewTaskReport)
@@ -36,7 +37,7 @@ private class WorkerApiSyncGateway(private val api: WorkerApi, private val repor
     override fun me(): String = api.me(token).login
     override fun application(id: Long) = api.application(token, id)
     override fun start(id: Long, operationId: String) = api.start(token, id, operationId)
-    override fun progress(id: Long, operationId: String, text: String) = api.reportProgress(token, id, operationId, text)
+    override fun progress(id: Long, operationId: String, text: String, taskId: String) = api.reportProgress(token, id, operationId, text, taskId)
     override fun uploadPhoto(id: Long, operationId: String, mimeType: String, bytes: ByteArray) = api.uploadPhoto(token, id, operationId, mimeType, bytes)
     // The queued payload is plain text or, for an electrician job, text with the field result (CompletionPayload).
     override fun complete(id: Long, operationId: String, text: String) = CompletionPayload.decode(text).let { (report, fieldResult) -> api.complete(token, id, operationId, report, fieldResult) }
@@ -110,7 +111,7 @@ class WorkerOutboxProcessor(
                 }
             }
 
-            // The server receipts for START/PROGRESS/COMPLETE are durable and
+            // The server receipts for START/COMPLETE are durable and
             // keyed by this UUID. UNKNOWN replays bypass the precondition only
             // to ask for that same receipt; the endpoint rechecks current ACL.
             if (!replayingUnknown && !isAllowedNow(operation, details.application)) {
@@ -128,10 +129,6 @@ class WorkerOutboxProcessor(
                 when (operation.kind) {
                     WorkerOfflineRepository.KIND_START -> {
                         val updated = gateway.start(operation.applicationId, operation.operationId)
-                        repository.acknowledge(claimed, updated)
-                    }
-                    WorkerOfflineRepository.KIND_PROGRESS -> {
-                        val updated = gateway.progress(operation.applicationId, operation.operationId, operation.payload)
                         repository.acknowledge(claimed, updated)
                     }
                     WorkerOfflineRepository.KIND_PHOTO -> {
@@ -186,24 +183,31 @@ class WorkerOutboxProcessor(
         return if (repository.syncableCount(profileKey) == 0) PassResult.COMPLETE else PassResult.RETRY
     }
 
-    /** Отчёт со своим номером и его фото: что делать при любых изменениях заявки, решает ядро. */
-    private fun isReport(op: WorkerOutboxEntity) =
+    /** Отчёт со своим номером, его фото и запись о ходе работ: что делать при любых изменениях заявки, решает ядро. */
+    private fun isReport(op: WorkerOutboxEntity) = op.kind == WorkerOfflineRepository.KIND_PROGRESS ||
         op.kind == WorkerOfflineRepository.KIND_PHOTO && op.payload.isNotEmpty() || op.kind == WorkerOfflineRepository.KIND_COMPLETE && QueuedReport.decode(op.payload) != null
 
     /**
-     * Отправить отчёт или фото отчёта без проверки карточки: бывшему исполнителю она уже не видна, а отчёт он сдать может.
-     * Повтор безопасен всегда — номера отчёта и фото создаёт телефон. false — связи нет, попробуем позже.
+     * Отправить отчёт, фото отчёта или запись без проверки карточки: бывшему исполнителю она уже не видна, а отчёт он сдать может.
+     * Отказать на телефоне нельзя: слова об опасности так и остались бы в нём.
+     * Повтор безопасен всегда — номера отчёта и фото и ключ записи создаёт телефон. false — связи нет, попробуем позже.
      */
     private suspend fun sendReport(operation: WorkerOutboxEntity): Boolean {
         if (!repository.claim(operation.operationId)) return true
         val claimed = operation.copy(state = WorkerOfflineRepository.STATE_SENDING, attempts = operation.attempts + 1)
         val photo = operation.kind == WorkerOfflineRepository.KIND_PHOTO
+        val note = operation.kind == WorkerOfflineRepository.KIND_PROGRESS
         suspend fun stop(state: String, reason: String?) {
             repository.updateState(claimed, state, reason)
             if (photo) repository.updatePhotoState(claimed, "FAILED", reason)
         }
         try {
-            if (photo) {
+            if (note) {
+                val updated = gateway.progress(operation.applicationId, operation.operationId, operation.payload, repository.taskId(profileKey, operation.applicationId))
+                // Заявка уже не его: карточку в списке не воскрешаем.
+                val mine = repository.cachedApplicationEntry(profileKey, operation.applicationId)?.assignmentState == "ACTIVE"
+                if (updated != null && mine) { repository.acknowledge(claimed, updated); return true }
+            } else if (photo) {
                 val (attachment, bytes) = photoOf(operation)
                 gateway.sendReportPhoto(operation.payload, attachment.attachmentId, attachment.mimeType, bytes)
             } else gateway.sendReport(operation.applicationId, operation.operationId, QueuedReport.decode(operation.payload)!!)
@@ -239,7 +243,6 @@ class WorkerOutboxProcessor(
         if (app.status != op.expectedStatus) return false
         return when (op.kind) {
             WorkerOfflineRepository.KIND_START -> app.status in setOf("new", "needs_clarification")
-            WorkerOfflineRepository.KIND_PROGRESS -> app.status == "in_progress"
             WorkerOfflineRepository.KIND_PHOTO -> app.status in setOf("new", "in_progress", "needs_clarification")
             WorkerOfflineRepository.KIND_COMPLETE -> app.status == "in_progress"
             else -> false

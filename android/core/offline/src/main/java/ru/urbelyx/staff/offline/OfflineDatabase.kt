@@ -211,8 +211,8 @@ abstract class OfflineDao {
     @Query("UPDATE worker_application_cache SET assignmentState = 'REVOKED' WHERE profileKey = :profileKey AND applicationId = :applicationId")
     abstract suspend fun markApplicationRevoked(profileKey: String, applicationId: Long)
 
-    /** Отчёт и его фото не останавливаем: бывший исполнитель сдаёт их по прежнему назначению, решает ядро. */
-    @Query("UPDATE worker_outbox SET state = 'RECONCILE_REQUIRED', error = 'Доступ к заявке отозван; локальный результат сохранён' WHERE profileKey = :profileKey AND applicationId = :applicationId AND state IN ('PENDING', 'UNKNOWN', 'SENDING') AND NOT (kind IN ('COMPLETE', 'PHOTO') AND payload != '')")
+    /** Отчёт, его фото и запись о ходе работ не останавливаем: бывший исполнитель отправляет их по прежнему назначению, решает ядро. */
+    @Query("UPDATE worker_outbox SET state = 'RECONCILE_REQUIRED', error = 'Доступ к заявке отозван; локальный результат сохранён' WHERE profileKey = :profileKey AND applicationId = :applicationId AND state IN ('PENDING', 'UNKNOWN', 'SENDING') AND NOT (kind IN ('COMPLETE', 'PHOTO', 'PROGRESS') AND payload != '')")
     abstract suspend fun reconcileApplicationOperations(profileKey: String, applicationId: Long)
 
     @Transaction
@@ -395,7 +395,7 @@ abstract class OfflineDao {
     @Query("SELECT * FROM worker_outbox WHERE profileKey = :profileKey ORDER BY createdAt")
     abstract fun outbox(profileKey: String): Flow<List<WorkerOutboxEntity>>
 
-    /** Отчёт ждёт свою очередь, но не застревает за действием, которое сервер уже отклонил (например, «начать работу»). */
+    /** Отчёт и запись о ходе работ ждут свою очередь, но не застревают за действием, которое сервер уже отклонил (например, «начать работу»). */
     @Query("""
         SELECT op.* FROM worker_outbox op
         WHERE op.profileKey = :profileKey AND op.state IN ('PENDING', 'UNKNOWN')
@@ -408,7 +408,7 @@ abstract class OfflineDao {
             SELECT 1 FROM worker_outbox prior
             WHERE prior.profileKey = op.profileKey AND prior.applicationId = op.applicationId
               AND prior.createdAt < op.createdAt AND prior.state NOT IN ('ACKED', 'CANCELLED')
-              AND NOT (op.kind IN ('COMPLETE', 'PHOTO') AND op.payload != '' AND prior.state IN ('CONFLICT', 'RECONCILE_REQUIRED', 'BLOCKED'))
+              AND NOT (op.kind IN ('COMPLETE', 'PHOTO', 'PROGRESS') AND op.payload != '' AND prior.state IN ('CONFLICT', 'RECONCILE_REQUIRED', 'BLOCKED'))
           )
         ORDER BY op.createdAt, op.operationId LIMIT 1
     """)

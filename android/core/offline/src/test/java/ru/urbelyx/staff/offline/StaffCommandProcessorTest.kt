@@ -126,6 +126,16 @@ class StaffCommandProcessorTest {
         assertTrue(store.assignments.single().error!!.contains("Сидоров"))
     }
 
+    @Test fun refusalTellsThatDangerWordsWereHeard() = runBlocking {
+        val store = FakeStore().apply { reviews += review("r1", decision = "return"); reviews += review("r2", app = 3, decision = "return") }
+        val gateway = FakeGateway(refuse = mapOf(
+            "r1" to WorkerApiException(409, "Работник прислал новый отчёт. ${WorkerApiException.HEARD}", "stale_report", dangerHeard = true),
+            "r2" to WorkerApiException(404, "Не найдена", "not_found", dangerHeard = true),
+        ))
+        assertEquals(PassResult.COMPLETE, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        assertTrue(store.reviews.all { it.error!!.endsWith(WorkerApiException.HEARD) })
+    }
+
     @Test fun refusedCommandsAreNotResentAutomatically() = runBlocking {
         val store = FakeStore().apply { assignments += assignment("a1", error = "уже назначено") }
         val gateway = FakeGateway()

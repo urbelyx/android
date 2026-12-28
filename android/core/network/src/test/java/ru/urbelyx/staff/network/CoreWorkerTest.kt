@@ -147,4 +147,12 @@ class CoreWorkerTest {
     fun rejectsNonHttpsServerAddress() {
         assertThrows(IllegalArgumentException::class.java) { WorkerApi("http://core.example.test") }
     }
+
+    /** Заявку передали: прежний исполнитель карточку уже не видит, но запись принята и повторять её не нужно. */
+    @Test
+    fun noteOfAFormerPerformerGoesByRememberedTask() {
+        val stub = CoreStub(mapOf("POST /tasks/$TASK/notes" to (201 to "{}")))
+        assertEquals(null, WorkerApi(ROOT) { stub.open(it) }.reportProgress("w-9", 987654, "progress-key", "Пахнет газом", TASK))
+        assertEquals(listOf("POST /tasks/$TASK/notes"), stub.paths().take(1))
+    }
 }

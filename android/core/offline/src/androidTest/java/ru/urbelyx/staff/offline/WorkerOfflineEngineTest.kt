@@ -149,7 +149,8 @@ class WorkerOfflineEngineTest {
         assertEquals("STALE", repository.cachedApplicationEntry(profileKey, app.id)?.assignmentState)
         repository.markApplicationRevoked(profileKey, app.id)
         assertEquals("REVOKED", repository.cachedApplicationEntry(profileKey, app.id)?.assignmentState)
-        assertEquals(WorkerOfflineRepository.STATE_RECONCILE, repository.operation(operation.operationId)?.state)
+        // Запись ждёт отправки: что с ней делать, решит ядро.
+        assertEquals(WorkerOfflineRepository.STATE_PENDING, repository.operation(operation.operationId)?.state)
         assertEquals("Completion survives", repository.draft(profileKey, app.id)?.completionText)
         assertTrue(java.io.File(photo.encryptedPath).exists())
     }
@@ -205,7 +206,7 @@ class WorkerOfflineEngineTest {
     }
 
     @Test fun changedServerStatusBlocksQueuedMutationWithoutDroppingDraft() = kotlinx.coroutines.runBlocking {
-        val operation = repository.enqueueProgress(profileKey, app, "Сохранить до сверки")
+        val operation = repository.enqueueStart(profileKey, app.copy(status = "new"))
         repository.saveDraftText(profileKey, app.id, "Сохранить до сверки", "Результат остается локально")
         val changed = app.copy(status = "awaiting_review")
         val gateway = CommitThenLoseResponseGateway(changed)
@@ -224,7 +225,7 @@ class WorkerOfflineEngineTest {
         override fun me() = "worker"
         override fun application(id: Long) = ApplicationDetails(current, emptyList())
         override fun start(id: Long, operationId: String) = current
-        override fun progress(id: Long, operationId: String, text: String): WorkerApplication {
+        override fun progress(id: Long, operationId: String, text: String, taskId: String): WorkerApplication {
             receivedOperationIds += operationId
             if (receipts.add(operationId)) committedCount++
             if (receivedOperationIds.size == 1) throw IOException("response lost after commit")
@@ -248,7 +249,7 @@ class WorkerOfflineEngineTest {
         override fun me(): String { maybeFail("me"); return "worker" }
         override fun application(id: Long): ApplicationDetails { maybeFail("application"); return ApplicationDetails(if (id == startApp.id) startApp else current, emptyList()) }
         override fun start(id: Long, operationId: String): WorkerApplication { receivedIds += operationId; maybeFail("operation"); return startApp.copy(status = "in_progress") }
-        override fun progress(id: Long, operationId: String, text: String): WorkerApplication { receivedIds += operationId; maybeFail("operation"); return current }
+        override fun progress(id: Long, operationId: String, text: String, taskId: String): WorkerApplication { receivedIds += operationId; maybeFail("operation"); return current }
         override fun uploadPhoto(id: Long, operationId: String, mimeType: String, bytes: ByteArray): WorkerPhotoUploadResult { receivedIds += operationId; maybeFail("operation"); return WorkerPhotoUploadResult(9002L, true) }
         override fun complete(id: Long, operationId: String, text: String): WorkerApplication { receivedIds += operationId; maybeFail("operation"); return current.copy(status = "awaiting_review") }
         override fun sendReport(id: Long, operationId: String, report: NewTaskReport) { receivedIds += operationId; maybeFail("operation") }

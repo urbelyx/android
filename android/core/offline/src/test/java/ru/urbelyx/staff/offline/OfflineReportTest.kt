@@ -73,6 +73,43 @@ class OfflineReportTest {
         assertEquals(listOf("START" to "CANCELLED", "COMPLETE" to "ACKED", "PHOTO" to "ACKED"), states())
     }
 
+    /** Набрал без сети «Пахнет газом», а заявку тем временем передали, сдали или вернули: решает ядро, слова в телефоне не остаются. */
+    @Test fun noteReachesTheCoreWhateverHappenedToTheTask() = runBlocking {
+        repository.enqueueProgress(profile, app, "Пахнет газом")
+        val core = FakeCore(app).apply { taskGone = true }
+        run(core); run(core)
+        assertEquals(listOf("note:Пахнет газом"), core.log)
+        assertEquals(listOf("11111111-1111-4111-8111-111111111111"), core.notes)
+        assertEquals("ACKED", states().single { it.first == "PROGRESS" }.second)
+        assertEquals("REVOKED", repository.cachedApplicationEntry(profile, app.id)?.assignmentState)
+    }
+
+    @Test fun refusedStartDoesNotHoldTheNote() = runBlocking {
+        repository.enqueueProgress(profile, app, "Пахнет газом")
+        val core = FakeCore(app).apply { refuseStart = true }
+        run(core)
+        assertEquals(listOf("note:Пахнет газом"), core.log)
+        assertEquals(listOf("START" to "CONFLICT", "PROGRESS" to "ACKED"), states())
+    }
+
+    @Test fun noteIsSentForAnyStatusAndRefusalKeepsTheReason() = runBlocking {
+        val working = app.copy(status = "in_progress")
+        repository.enqueueProgress(profile, working, "Жду прокладку")
+        run(FakeCore(app.copy(status = "awaiting_review")).apply { refuse = "Отчёт можно добавить только к задаче в работе" })
+        val op = database.dao().allOperations().single()
+        assertEquals(listOf("CONFLICT", "Отчёт можно добавить только к задаче в работе"), listOf(op.state, op.error))
+    }
+
+    @Test fun lostAnswerRepeatsSameNote() = runBlocking {
+        repository.enqueueProgress(profile, app.copy(status = "in_progress"), "Пахнет газом")
+        val core = FakeCore(app).apply { loseAnswers = 1 }
+        assertEquals(PassResult.RETRY, run(core))
+        assertEquals(PassResult.COMPLETE, run(core))
+        assertEquals(2, core.operations.size)
+        assertEquals(1, core.operations.distinct().size)
+        assertEquals("ACKED", states().single().second)
+    }
+
     @Test fun lostAnswerRepeatsSameReport() = runBlocking {
         photo(1)
         repository.enqueueCompletion(profile, app, "Заменил кран")
@@ -255,12 +292,22 @@ class OfflineReportTest {
         val log = mutableListOf<String>()
         val reports = mutableListOf<NewTaskReport>()
         val operations = mutableListOf<String>()
+        val notes = mutableListOf<String>()
+        var refuseStart = false
 
         private fun answer() { if (loseAnswers > 0) { loseAnswers--; throw IOException("ответ потерян") } }
         override fun me() = "worker"
         override fun application(id: Long) = if (taskGone) throw WorkerApiException(404, "Передана", "task_transferred") else ApplicationDetails(app, emptyList())
-        override fun start(id: Long, operationId: String) = app.copy(status = "in_progress")
-        override fun progress(id: Long, operationId: String, text: String) = app
+        override fun start(id: Long, operationId: String): WorkerApplication {
+            if (refuseStart) throw WorkerApiException(409, "Заявку уже изменили", "stale_version")
+            return app.copy(status = "in_progress")
+        }
+        override fun progress(id: Long, operationId: String, text: String, taskId: String): WorkerApplication? {
+            refuse?.let { throw WorkerApiException(409, it, "wrong_status") }
+            log += "note:$text"; notes += taskId; operations += operationId
+            answer()
+            return if (taskGone) null else app
+        }
         override fun uploadPhoto(id: Long, operationId: String, mimeType: String, bytes: ByteArray): WorkerPhotoUploadResult = error("фото отчёта идёт в отчёт")
         override fun complete(id: Long, operationId: String, text: String): WorkerApplication = error("прежний способ не используется")
         override fun sendReport(id: Long, operationId: String, report: NewTaskReport) {
