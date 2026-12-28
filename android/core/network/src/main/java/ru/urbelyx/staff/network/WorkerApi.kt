@@ -153,12 +153,14 @@ class WorkerApi(
     }
 }
 
-/** Ошибка ядра: [status] HTTP, [code] — код договора (`stale_version`, `forbidden`…), пусто у старых ответов. */
-class WorkerApiException(val status: Int, override val message: String, val code: String = "") : Exception(message) {
+/** Ошибка ядра: [status] HTTP, [code] — код договора (`stale_version`, `forbidden`…), пусто у старых ответов.
+ * [dangerHeard]: отказано, но слова об опасности ядро сохранило и людей позвало — сказать об этом обязательно. */
+class WorkerApiException(val status: Int, override val message: String, val code: String = "", val dangerHeard: Boolean = false) : Exception(message) {
     /** Заявку передали другому исполнителю или в другую службу; [message] говорит, кому и кто решил. */
     val isApplicationTransferred: Boolean get() = status == 404 && code in setOf(APPLICATION_TRANSFERRED, TASK_TRANSFERRED)
 
     companion object {
+        const val HEARD = "Слова об опасности сохранены в заявке, сигнал об аварии отправлен."
         const val APPLICATION_TRANSFERRED = "application_transferred"
         /** Тот же случай в договоре нового ядра. */
         const val TASK_TRANSFERRED = "task_transferred"

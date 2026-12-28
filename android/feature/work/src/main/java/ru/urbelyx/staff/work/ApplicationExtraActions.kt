@@ -55,7 +55,10 @@ internal fun extraActionsFor(application: ForemanApplication, capabilities: Set<
 
 /** Отказ на действие в карточке. Кнопки «Обновить» в ней нет: если карточка уже перечитана, так и говорим. */
 internal fun cardRefusal(failure: WorkerApiException, reread: Boolean): String? =
-    if (failure.code == "stale_version" && reread) "Заявку изменили, пока вы её смотрели. Сейчас на экране свежая: проверьте её и повторите." else failure.message
+    if (failure.code == "stale_version" && reread) "Заявку изменили, пока вы её смотрели. Сейчас на экране свежая: проверьте её и повторите." + heard(failure) else failure.message
+
+/** Свой текст вместо текста ядра не должен скрыть, что об опасности уже знают. */
+internal fun heard(failure: WorkerApiException): String = if (failure.dangerHeard) " " + WorkerApiException.HEARD else ""
 
 internal fun canCancel(application: ForemanApplication, capabilities: Set<String>): Boolean =
     CANCEL_CAPABILITY in capabilities && application.status in CANCELLABLE

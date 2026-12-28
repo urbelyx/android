@@ -33,6 +33,15 @@ class TaskWaitTest {
         assertEquals("key-r", stub.calls.last().getRequestProperty("Idempotency-Key"))
     }
 
+    /** Отказали, но об опасности из пояснения уже знают: это должно дойти до экрана. */
+    @Test
+    fun refusalKeepsDangerHeard() {
+        val refused = 409 to """{"code":"stale_version","message":"Заявку уже изменили","requestId":"r","dangerHeard":true}"""
+        val stub = CoreStub(mapOf(list, "POST /tasks/$TASK/wait" to refused))
+        val failure = runCatching { StaffMobileApi(ROOT) { stub.open(it) }.waitTask("n-w9", 41, WaitReason.MATERIAL, "2030-12-30", "Пахнет газом", "k", 4) }.exceptionOrNull()
+        assertTrue((failure as WorkerApiException).dangerHeard)
+    }
+
     @Test
     fun workerPostponesOwnTaskWithoutNote() {
         val stub = CoreStub(mapOf(list, "POST /tasks/$TASK/wait" to (200 to CoreStub.task("in_progress", waiting)), "DELETE /tasks/$TASK/wait" to (200 to CoreStub.task("in_progress"))))

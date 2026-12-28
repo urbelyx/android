@@ -469,8 +469,8 @@ fun WorkApp(
                     pendingReview = null
                     pendingReviewOperations = pendingReviewOperations.filterNot { it.operationId == operation.operationId }
                     openStaffApplication(operation.applicationId)
-                    if (foremanSelected?.status != "awaiting_review") notice = appContext.getString(R.string.staff_application_changed)
-                    else error = appContext.getString(R.string.staff_report_changed)
+                    if (foremanSelected?.status != "awaiting_review") notice = appContext.getString(R.string.staff_application_changed) + heard(failure)
+                    else error = appContext.getString(R.string.staff_report_changed) + heard(failure)
                 } catch (refreshFailure: Exception) { error = StaffLanguage.error(appContext, (refreshFailure as? WorkerApiException)?.status, refreshFailure) }
             } else {
                 withContext(Dispatchers.IO) { offlineRepository.failCompletionReview(operation, "review-failed") }

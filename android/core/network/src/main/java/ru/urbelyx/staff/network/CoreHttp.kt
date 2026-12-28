@@ -108,7 +108,7 @@ internal class CoreHttp(
         if (status == 426) onAppUpdate?.let { notify -> json?.toUpdate()?.let(notify) }
         val code = json?.optString("code").orEmpty()
         val message = json?.optString("message").orEmpty().ifBlank { defaultMessage(status) }
-        return WorkerApiException(status, message, code)
+        return WorkerApiException(status, message, code, json?.optBoolean("dangerHeard") == true)
     }
 
     /** Ответ 426 ядра: `update` в виде AppVersion (с `latestBuild` и `sizeBytes`). */
