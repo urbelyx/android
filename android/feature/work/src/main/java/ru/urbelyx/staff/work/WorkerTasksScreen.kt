@@ -84,7 +84,9 @@ fun WorkerTasksScreen(
         WorkerFilter.RETURNED -> returned
         WorkerFilter.REVIEW -> review
     }.sortedWith(workerUrgencyOrder)
-    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().testTag("worker_home")) { Column(Modifier.fillMaxSize()) {
+    val (free, offered) = offers.sortedBy { !it.emergency }.partition { it.free }
+    val places = listOf(error, notice, reports != null, offered.map { it.key }, shown.rows(), free.map { it.key }, staleTasks.rows())
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().settledTaps(filter, places).testTag("worker_home")) { Column(Modifier.fillMaxSize()) {
     FilterTabs(listOf("Все" to tasks.size, "Срочно" to urgent.size, "Вернули" to returned.size, "Проверка" to review.size), filter,
         tags = listOf("worker_filter_all", "worker_filter_urgent", "worker_filter_returned", "worker_filter_review")) { filter = it }
     LazyColumn(
@@ -97,7 +99,6 @@ fun WorkerTasksScreen(
         if (error != null) item { Column(Modifier.padding(horizontal = 16.dp)) { ErrorMessage(error) } }
         if (notice != null) item(key = "notice") { Column(Modifier.padding(horizontal = 16.dp)) { SuccessMessage(notice) } }
         // Предложения — над заявками при любом фильтре: на них ждут ответа.
-        val (free, offered) = offers.sortedBy { !it.emergency }.partition { it.free }
         if (offered.isNotEmpty()) item(key = "offers-title") { OffersHeader(Modifier.padding(horizontal = 16.dp)) }
         items(offered, key = { "offer-${it.key}" }) { offer ->
             OfferCard(offer, enabled = offerBusy == null, onAccept = { onAcceptOffer(offer) }, onDecline = { onDeclineOffer(offer) },

@@ -80,7 +80,8 @@ fun ForemanDashboard(
     val unassigned = applications.count { it.assigneeUserId == null }
     val awaiting = applications.count { it.status == "awaiting_review" }
     val padded = Modifier.padding(horizontal = 16.dp)
-    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp)) {
+    val attention = applications.filter { it.assigneeUserId == null || it.status == "needs_clarification" || it.status == "awaiting_review" || StaffPriority.isEmergency(it.priority) }.sortedWith(foremanUrgencyOrder).take(5)
+    LazyColumn(Modifier.fillMaxSize().settledTaps(null, attention.rows() + listOf(error, loading)), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp)) {
         item {
             Column(Modifier.testTag("foreman_summary"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.staff_department_work) + " · " + departmentName.ifBlank { stringResource(R.string.staff_department) }, padded, color = staffPalette.muted, fontSize = 13.sp)
@@ -100,7 +101,6 @@ fun ForemanDashboard(
         if (error != null) item { Column(padded) { ErrorMessage(error) } }
         item { ru.urbelyx.staff.design.ui.PrimaryButton(stringResource(R.string.staff_open_queue), onClick = onOpenQueue, modifier = padded.testTag("foreman_open_queue")) }
         item { ru.urbelyx.staff.design.ui.SectionTitle(stringResource(R.string.staff_needs_attention), padded) }
-        val attention = applications.filter { it.assigneeUserId == null || it.status == "needs_clarification" || it.status == "awaiting_review" || StaffPriority.isEmergency(it.priority) }.sortedWith(foremanUrgencyOrder).take(5)
         if (loading && applications.isEmpty()) item { ru.urbelyx.staff.design.ui.EmptyState(stringResource(R.string.staff_queue_updated), stringResource(R.string.staff_loading_queue), padded) }
         else if (attention.isEmpty()) item { ru.urbelyx.staff.design.ui.EmptyState(stringResource(R.string.staff_needs_attention), stringResource(R.string.staff_no_attention_items), padded) }
         items(attention, key = { it.id }) { item -> ForemanApplicationCard(item, onClick = { onSelect(item) }) }
@@ -170,7 +170,7 @@ fun ForemanQueueScreen(
     // Иначе она съезжала, и второе касание попадало на «Подтвердить аварию» в сигнале выше.
     // Новая вкладка открывается с начала, там это место не нужно: короткий список пролистывался бы до пустого экрана.
     var serviceChosen by remember(filter) { mutableStateOf(false) }
-    LazyColumn(Modifier.fillMaxSize().testTag("foreman_queue"), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize().settledTaps(listOf(filter, localTab, selectedDepartmentId), shown.rows()).testTag("foreman_queue"), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.testTag("foreman_summary")) {
                 if (showDispatchFilters) FilterTabs(queueFilters.map { (key, label) -> context.getString(label) to countFor(key) },

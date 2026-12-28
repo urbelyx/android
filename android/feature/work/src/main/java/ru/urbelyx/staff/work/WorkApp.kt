@@ -1525,9 +1525,9 @@ fun WorkApp(
             // Плавная смена экранов: новый экран проявляется за 160 мс (одна копия экрана, без двойной отрисовки).
             val screenKey = listOf(staffSession != null, area, selected?.application?.id, foremanSelected?.id, workersOnScreen, workerCard?.worker?.id, showReadiness,
                 sectionState.sectionId, sectionState.card != null, reports.open?.id, signals.tab != null, newTask.shownTo(staffSession?.id?.toString()))
-            // Всё, что меняется на открытом экране само и двигает кнопки: сигналы, предложения, списки заявок, передачи, отчёты, сообщения.
+            // Порядок строк списки сторожат сами. Здесь остальное, что меняется на открытом экране само и двигает кнопки: сигналы, предложения, списки заявок, передачи, отчёты, сообщения.
             val places = listOf(signals.mine.look(), signals.ofTask.look(), signals.list?.look(), signals.stale, signals.error, signals.notice,
-                offers.items.map { it.key }, applications.map { it.id to it.status }, foremanApplications.map { it.id to it.status }, handoverInbox.map { it.id },
+                offers.items.map { it.key }, applications.rows(), foremanApplications.rows(), handoverInbox.map { it.id to it.state }, workersList.map { it.id },
                 reports.waiting.map { it.id }, reports.ofTask.map { it.id }, selected?.application?.status, foremanSelected?.let { it.status to it.priority },
                 error, notice, handoverNotice, offlineMode)
             Box(Modifier.fillMaxSize().padding(insets).settledTaps(screenKey, places)) {

@@ -76,10 +76,13 @@ class SettledTapsTest {
         assertTrue(hits.isEmpty())
     }
 
-    @Test fun anotherScreenIsNotAShiftAndAWindowThatAppearedIs() {
+    @Test fun secondTapOfADoubleTapDoesNotReachTheOpenedScreen() {
         show(); now += 5_000
-        screen.value = "список"; rows.value = listOf("открыть"); compose.waitForIdle(); tap()
-        assertEquals(listOf("открыть"), hits)
+        screen.value = "карточка"; rows.value = listOf("начать"); compose.waitForIdle()
+        now += 150; tap()
+        assertTrue(hits.isEmpty())
+        now += OPENED_MS; tap()
+        assertEquals(listOf("начать"), hits)
     }
 
     @Test fun aWindowThatOpenedByItselfWaitsForTheFirstPress() {
