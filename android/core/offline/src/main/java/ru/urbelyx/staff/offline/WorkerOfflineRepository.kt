@@ -433,6 +433,12 @@ class WorkerOfflineRepository(
         }
     }
 
+    /** Человек прочитал отказ и убрал строку. То, что ещё может уйти, и отчёты не трогаем. */
+    suspend fun removeRefused(operationId: String) = database.withTransaction {
+        val operation = dao.operation(operationId) ?: return@withTransaction
+        if (PendingSummary.isRemovable(operation)) dao.updateOperation(operationId, STATE_CANCELLED, operation.attempts, null)
+    }
+
     suspend fun updateState(operation: WorkerOutboxEntity, state: String, error: String?) =
         dao.updateOperation(operation.operationId, state, operation.attempts, error)
 
@@ -469,6 +475,7 @@ class WorkerOfflineRepository(
         private const val TASK_WAIT = "task_wait:"
         /** Ключ в offline_metadata: телефон жителя, пока заявка у работника. */
         private const val RESIDENT_PHONE = "resident_phone:"
+        const val STATE_CANCELLED = "CANCELLED"
         const val KIND_START = "START"
         const val KIND_PROGRESS = "PROGRESS"
         const val KIND_PHOTO = "PHOTO"

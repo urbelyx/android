@@ -1,16 +1,20 @@
 package ru.urbelyx.staff.work
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.unit.Density
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -67,6 +71,29 @@ class FreshAfterOutageTest {
         compose.runOnIdle { offline = false; updates.loaded() }
         compose.onNodeWithText("данные старые").assertDoesNotExist()
         compose.onNodeWithText("Всё отправлено").assertIsDisplayed()
+    }
+
+    /** Найдено на эмуляторе 28.12: при крупном шрифте кнопки уходили за край, а отклонённую запись нельзя было прочитать и убрать. */
+    @Test fun refusedNoteIsReadableAndButtonsStayInSight() {
+        val item = ru.urbelyx.staff.offline.PendingItem("op", 38, ru.urbelyx.staff.offline.PendingItem.Kind.WORKER_PROGRESS, 1, "Заявка передана другому", "Жду прокладку", removable = true)
+        var removed = 0
+        val row = syncRow(item, "№38") { removed++ }
+        val rest = List(12) { syncRow(item.copy(operationId = "w$it", problem = null, text = "", removable = false), "№${it + 40}") }
+        assertNull(rest.first().onRemove)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
+                StaffUiTheme { SyncSheet(offline = false, rows = listOf(row) + rest, onDismiss = {}, onSend = {}) }
+            }
+        }
+        compose.onNodeWithTag("sync_close").assertIsDisplayed()
+        compose.onNodeWithTag("sync_send").assertIsDisplayed()
+        compose.onNodeWithText("«Жду прокладку»").assertIsDisplayed()
+        compose.onNodeWithTag("sync_remove_0").performClick()
+        assertEquals("одно касание слов не стирает", 0, removed)
+        compose.onNodeWithTag("sync_remove_0").performClick()
+        assertEquals(1, removed)
+        compose.onNodeWithText("Сообщение по №51").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("sync_send").assertIsDisplayed()
     }
 
     @Test fun refusalIsNotAnOutage() {

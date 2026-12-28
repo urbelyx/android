@@ -86,7 +86,7 @@ class WorkerOutboxProcessor(
                     }
                     404 -> {
                         repository.markApplicationRevoked(profileKey, operation.applicationId)
-                        repository.updateState(operation, terminalUnknownState(operation), revokedOperationReason(failure))
+                        repository.updateState(operation, terminalUnknownState(operation), revokedOperationReason(failure, operation.kind))
                         continue
                     }
                     in 500..599 -> return PassResult.RETRY
@@ -314,6 +314,7 @@ class WorkerOutboxSyncWorker(context: Context, params: WorkerParameters) : Corou
  * Причина для неотправленного действия, когда заявка больше недоступна. Если Core сказал, кому передана заявка
  * и кто решил, — показываем это (решение владельца 27.11.2026), а не технический текст.
  */
-internal fun revokedOperationReason(failure: WorkerApiException): String =
-    if (failure.isApplicationTransferred && failure.message.isNotBlank()) "${failure.message.trim()} Ваш отчёт не отправлен и сохранён на телефоне."
+internal fun revokedOperationReason(failure: WorkerApiException, kind: String = WorkerOfflineRepository.KIND_COMPLETE): String =
+    if (failure.isApplicationTransferred && failure.message.isNotBlank()) failure.message.trim() +
+        if (kind == WorkerOfflineRepository.KIND_START) " Начало работы не отмечено." else " Ваш отчёт не отправлен и сохранён на телефоне."
     else "Заявка недоступна текущему профилю; проверьте назначение"

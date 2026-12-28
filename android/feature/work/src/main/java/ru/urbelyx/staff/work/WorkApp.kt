@@ -1976,7 +1976,7 @@ fun WorkApp(
             val numbers = (applications.map { it.id to it.publicNumber } + foremanApplications.map { it.id to it.publicNumber }).toMap()
             ru.urbelyx.staff.design.ui.SyncSheet(
                 offline = offlineMode, stale = listStale,
-                rows = summary.items.map { item -> syncRow(item, numbers[item.applicationId]) },
+                rows = summary.items.map { item -> syncRow(item, numbers[item.applicationId]) { scope.launch(Dispatchers.IO) { offlineRepository.removeRefused(item.operationId) } } },
                 onDismiss = { syncSheetOpen = false },
                 onSend = {
                     // Сразу, а не после паузы, которую очередь выжидает после неудачных попыток (ManualSync.kt).
@@ -2134,7 +2134,7 @@ private fun ReadinessRow(title: String, ready: Boolean, description: String, act
 
 
 /** Строка шторки синхронизации по элементу общей очереди; номер заявки — из загруженных списков. */
-internal fun syncRow(item: ru.urbelyx.staff.offline.PendingItem, publicNumber: String?): ru.urbelyx.staff.design.ui.SyncRow {
+internal fun syncRow(item: ru.urbelyx.staff.offline.PendingItem, publicNumber: String?, onRemove: () -> Unit = {}): ru.urbelyx.staff.design.ui.SyncRow {
     val number = publicNumber?.let { "№${it.removePrefix("№")}" } ?: "заявке ${item.applicationId}"
     val (icon, title) = when (item.kind) {
         ru.urbelyx.staff.offline.PendingItem.Kind.WORKER_START -> Icons.Default.PlayArrow to "Начало работы по $number"
@@ -2146,7 +2146,7 @@ internal fun syncRow(item: ru.urbelyx.staff.offline.PendingItem, publicNumber: S
         ru.urbelyx.staff.offline.PendingItem.Kind.REVIEW_ACCEPT -> Icons.Default.Done to "Отчёт по $number принят"
         ru.urbelyx.staff.offline.PendingItem.Kind.REVIEW_RETURN -> Icons.Default.Refresh to "Возврат $number на доработку"
     }
-    return ru.urbelyx.staff.design.ui.SyncRow(icon, title, item.problem)
+    return ru.urbelyx.staff.design.ui.SyncRow(icon, title, item.problem, item.text, onRemove = onRemove.takeIf { item.removable })
 }
 
 /** Не дошли до ядра у вошедшего сотрудника. Ответ ядра с отказом и неудачный вход — не потеря связи. */

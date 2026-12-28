@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import java.io.IOException
 import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -115,6 +116,23 @@ class OfflineReportTest {
         repository.enqueueCompletion(profile, working, "Пахнет газом, ушёл")
         run(refused(true))
         assertEquals("CONFLICT", states().single { it.first == "COMPLETE" }.second)
+    }
+
+    /** Карточки уже нет: набранный текст виден в строке, строку можно убрать. Ждущее отправки и отчёт с фото так не убрать. */
+    @Test fun refusedNoteCanBeReadAndRemoved() = runBlocking {
+        val working = app.copy(status = "in_progress")
+        suspend fun items() = repository.observePendingSummary(profile).first().items
+        val note = repository.enqueueProgress(profile, working, "Жду прокладку")
+        repository.removeRefused(note.operationId)
+        assertEquals("ещё уйдёт сама", listOf(false), items().map { it.removable })
+        run(FakeCore(app).apply { refusal = WorkerApiException(404, "Заявка передана", "task_transferred") })
+        assertEquals(listOf<Any?>("Жду прокладку", true, "Заявка передана"), items().single().let { listOf(it.text, it.removable, it.problem) })
+        repository.removeRefused(note.operationId)
+        assertTrue(items().isEmpty())
+        val report = repository.enqueueCompletion(profile, working, "Заменил кран")
+        run(FakeCore(app).apply { refuse = "Отчёт уже отправлен" })
+        repository.removeRefused(report.operationId)
+        assertEquals(listOf<Any?>("Заменил кран", false), items().single().let { listOf(it.text, it.removable) })
     }
 
     @Test fun lostAnswerRepeatsSameNote() = runBlocking {

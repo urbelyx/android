@@ -55,6 +55,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -791,8 +792,8 @@ private fun DrawerRow(item: NavItem, on: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Строка шторки синхронизации: что ждёт отправки и в каком оно состоянии. */
-data class SyncRow(val icon: ImageVector, val title: String, val problem: String?)
+/** Строка шторки синхронизации: что ждёт отправки и в каком оно состоянии. [text] — отклонённые слова, [onRemove] — строку можно убрать. */
+data class SyncRow(val icon: ImageVector, val title: String, val problem: String?, val text: String = "", val onRemove: (() -> Unit)? = null)
 
 /**
  * Шторка по нажатию на метку сети: нет сети / отправка / не отправлено / всё отправлено, список ожидающего
@@ -802,6 +803,7 @@ data class SyncRow(val icon: ImageVector, val title: String, val problem: String
 fun SyncSheet(offline: Boolean, rows: List<SyncRow>, stale: Boolean = false, onDismiss: () -> Unit, onSend: () -> Unit) {
     val problems = rows.count { it.problem != null }
     val (title, text) = when {
+        rows.any { it.onRemove != null } -> "Не отправлено" to "Сервер не принял часть действий. Проверьте заявку, а лишнее уберите."
         problems > 0 -> "Не отправлено" to "Сервер не принял часть действий. Откройте заявку и проверьте."
         offline -> "Нет сети" to "Всё сохранено на телефоне и уйдёт само, когда появится связь."
         stale -> "Данные старые" to "Сервер не отвечает, новых заявок может быть не видно. Обновим сами, когда он ответит." + if (rows.isNotEmpty()) " Действия сохранены на телефоне и уйдут сами." else ""
@@ -810,7 +812,7 @@ fun SyncSheet(offline: Boolean, rows: List<SyncRow>, stale: Boolean = false, onD
     }
     Box(Modifier.fillMaxSize().background(p.scrim).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onDismiss).testTag("sync_sheet_scrim")) {
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(p.surface)
+            Modifier.align(Alignment.BottomCenter).padding(top = 48.dp).fillMaxWidth().clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(p.surface)
                 .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { }
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp).testTag("sync_sheet"),
         ) {
@@ -819,20 +821,29 @@ fun SyncSheet(offline: Boolean, rows: List<SyncRow>, stale: Boolean = false, onD
             Text(text, Modifier.padding(top = 4.dp), color = p.muted, fontSize = 14.sp, lineHeight = 20.sp)
             if (rows.isNotEmpty()) {
                 Text("Ждут отправки · ${rows.size}".uppercase(), Modifier.padding(top = 16.dp, bottom = 4.dp), color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .5.sp, lineHeight = 16.sp)
-                rows.forEachIndexed { index, row ->
+                // Строки прокручиваются, кнопки всегда на виду: при крупном шрифте всё сразу не помещается.
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).testTag("sync_rows")) { rows.forEachIndexed { index, row ->
                     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) { Icon(row.icon, null, Modifier.size(18.dp), tint = p.muted) }
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                             Text(row.title, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp)
+                            if (row.text.isNotBlank()) Text("«${row.text}»", color = p.ink, fontSize = 14.sp, lineHeight = 20.sp)
                             if (row.problem != null) Text(row.problem, color = p.danger, fontSize = 12.sp, lineHeight = 16.sp)
+                            row.onRemove?.let { remove ->
+                                // Второе нажатие вместо окна поверх шторки: набранные слова не должны пропасть от случайного касания.
+                                var sure by remember(row.title, row.text) { mutableStateOf(false) }
+                                TextButton(onClick = { if (sure) remove() else sure = true }, Modifier.heightIn(min = 48.dp).testTag("sync_remove_$index"), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                                    Text(if (sure) "Точно убрать?" else "Убрать", color = if (sure) p.danger else p.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
                         Spacer(Modifier.width(8.dp))
                         Text(when { row.problem != null -> "не отправлено"; offline -> "ждёт сеть"; else -> "отправляется" },
                             color = if (row.problem != null) p.danger else p.warning, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
                     }
                     if (index < rows.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
-                }
+                } }
             }
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onDismiss, Modifier.weight(1f).heightIn(min = 48.dp).testTag("sync_close"), shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, p.line)) {

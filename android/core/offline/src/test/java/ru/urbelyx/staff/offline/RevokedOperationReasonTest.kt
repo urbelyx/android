@@ -17,6 +17,11 @@ class RevokedOperationReasonTest {
         )
     }
 
+    @Test fun refusedStartDoesNotSpeakAboutAReport() = assertEquals(
+        "Заявка передана: исполнитель petrov. Начало работы не отмечено.",
+        revokedOperationReason(WorkerApiException(404, "Заявка передана: исполнитель petrov.", "task_transferred"), WorkerOfflineRepository.KIND_START),
+    )
+
     @Test fun plainNotFoundKeepsOldText() {
         val failure = WorkerApiException(404, "Заявка недоступна этому аккаунту.", "not_found")
         assertFalse(failure.isApplicationTransferred)
