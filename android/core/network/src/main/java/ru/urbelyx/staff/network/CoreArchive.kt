@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
  * Ядро листает метками продолжения, экран — смещением: метки запоминаем по смещению.
  */
 internal class CoreArchive(private val http: CoreHttp, private val tasks: CoreTasks) {
+    private val talk = CoreResidentTalk(http, tasks)
 
     fun page(token: String, query: String, offset: Int): SectionPage {
         val q = query.trim().take(100)
@@ -50,7 +51,8 @@ internal class CoreArchive(private val http: CoreHttp, private val tasks: CoreTa
                 task.coreText("assigneeName")?.let { SectionField("Исполнитель", it) },
                 task.optJSONObject("referral")?.coreText("partnerTitle")?.let { SectionField("Организация", it) },
                 task.optJSONObject("referral")?.coreText("acceptedBy")?.let { SectionField("Кто принял", it) },
-                task.coreText("resultNote")?.let { SectionField("Отчёт", it) },
+                task.coreText("resultNote")?.let { SectionField(if (CoreTasks.answer(task).isBlank()) "Отчёт" else "Что ответили жителю", it) },
+                repliesInChat(token, task, number).ifBlank { null }?.let { SectionField("Ответы жителю в чате", it) },
                 task.coreText("cancelReason")?.let { SectionField("Причина отмены", it) },
                 (task.coreText("receivedAt") ?: task.coreText("createdAt"))?.let { SectionField("Создана", sibay(it)) },
                 task.coreText("closedAt")?.let { SectionField(if (task.optString("status") == "cancelled") "Отменена" else "Закрыта", sibay(it)) },
@@ -58,9 +60,16 @@ internal class CoreArchive(private val http: CoreHttp, private val tasks: CoreTa
         )
     }
 
+    /** Ответы сотрудников в чат жителя. Чат — дополнение: нет права или связи с ним, архив показывает остальное. */
+    private fun repliesInChat(token: String, task: JSONObject, number: Long): String {
+        if (task.optJSONObject("source")?.optString("kind") != "messenger") return ""
+        val messages = runCatching { talk.load(token, number) }.getOrNull()?.messages.orEmpty()
+        return messages.filter { !it.fromResident && it.text.isNotBlank() }.joinToString("\n") { "${sibay(it.createdAt)}: ${it.text}" }
+    }
+
     private fun item(task: JSONObject) = SectionItem(
         id = task.optLong("number").toString(),
-        title = "№${task.optLong("number")} · ${CoreTasks.topic(task)}",
+        title = "№${task.optLong("number")} · ${taskGist(CoreTasks.topic(task), CoreTasks.description(task))}",
         subtitle = CoreTasks.address(task).ifBlank { null },
         lines = listOfNotNull(
             listOfNotNull(task.coreText("serviceName"), task.coreText("assigneeName")).joinToString(" · ").ifBlank { null },

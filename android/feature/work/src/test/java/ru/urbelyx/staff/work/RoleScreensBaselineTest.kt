@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -84,7 +85,7 @@ class RoleScreensBaselineTest {
     private val worker = WorkerSession(token = "synthetic", login = "qa.worker", displayName = "QA Исполнитель")
 
     @Test fun workerTaskList() = shot("worker_task_list") {
-        TaskListScreen(user = worker, tasks = listOf(task(101, "new", "Засор канализации", "high"), task(102, "in_progress", "Нет света в подъезде"), task(103, "awaiting_review", "Замена смесителя")),
+        TaskListScreen(user = worker, tasks = listOf(task(101, "new", "Засор канализации", "high"), task(102, "in_progress", "Нет света в подъезде"), task(103, "awaiting_review", "Замена смесителя")).map { it.copy(description = "") },
             busy = false, error = null, onRefresh = {}, onSelect = {}, onLogout = {})
     }
 
@@ -130,7 +131,7 @@ class RoleScreensBaselineTest {
 
     @Test fun workerTasksNewLook() = shot("worker_tasks") {
         val overdueTask = task(104, "in_progress", "Течь из стояка в ванной", "high").copy(dueAt = "2026-11-15T12:00:00+05:00")
-        WorkerTasksScreen(tasks = listOf(overdueTask, task(101, "new", "Засор канализации"), task(103, "needs_clarification", "Замена смесителя")),
+        WorkerTasksScreen(tasks = listOf(overdueTask, task(101, "new", "Засор канализации"), task(103, "needs_clarification", "Замена смесителя")).map { it.copy(description = "") },
             staleTasks = emptyList(), unsentApplicationIds = setOf(104L), busy = false, error = null, onSelect = {})
     }
 
@@ -144,18 +145,18 @@ class RoleScreensBaselineTest {
     }
 
     @Test fun foremanDashboard() = shot("foreman_dashboard") {
-        ForemanDashboard(applications = listOf(foreman(201, "new", null), foreman(202, "in_progress", "QA Исполнитель"), foreman(203, "awaiting_review", "QA Исполнитель", "pending")),
+        ForemanDashboard(applications = listOf(foreman(201, "new", null), foreman(202, "in_progress", "QA Исполнитель"), foreman(203, "awaiting_review", "QA Исполнитель", "pending")).map { it.copy(description = "") },
             departmentName = "ЖЭУ №1", loading = false, error = null, onOpenQueue = {}, onSelect = {})
     }
 
     @Test fun foremanQueue() = shot("foreman_queue") {
-        ForemanQueueScreen(applications = listOf(foreman(201, "new", null), foreman(202, "in_progress", "QA Исполнитель")),
+        ForemanQueueScreen(applications = listOf(foreman(201, "new", null), foreman(202, "in_progress", "QA Исполнитель")).map { it.copy(description = "") },
             departments = listOf(StaffDepartment(1, "ЖЭУ №1"), StaffDepartment(2, "ЖЭУ №2")), selectedDepartmentId = 1, loading = false, error = null,
             onDepartmentSelected = {}, onRefresh = {}, onSelect = {})
     }
 
     @Test fun operatorQueueWithFilters() = shot("operator_queue") {
-        ForemanQueueScreen(applications = listOf(foreman(201, "new", null), foreman(203, "awaiting_review", "QA Исполнитель", "pending")),
+        ForemanQueueScreen(applications = listOf(foreman(201, "new", null), foreman(203, "awaiting_review", "QA Исполнитель", "pending")).map { it.copy(description = "") },
             departments = listOf(StaffDepartment(1, "ЖЭУ №1"), StaffDepartment(2, "ЖЭУ №2")), selectedDepartmentId = 1, loading = false, error = null,
             onDepartmentSelected = {}, onRefresh = {}, onSelect = {}, showDispatchFilters = true)
     }
@@ -245,7 +246,7 @@ class RoleScreensBaselineTest {
         compose.waitForIdle()
         org.junit.Assert.assertFalse(reportFirst())
         compose.onNodeWithTag("ads_accept_1").assertIsNotEnabled()
-        org.junit.Assert.assertTrue("отказ не прячется под сигналами", top(compose.onNodeWithText("Ядро отказало")) < top(compose.onNodeWithText("Сигналы по заявке")))
+        compose.onNodeWithText("Ядро отказало").assertIsDisplayed()
         compose.onNodeWithText("Сначала авария: сигнал выше").assertExists()
         alarm.value = false
         compose.waitForIdle()

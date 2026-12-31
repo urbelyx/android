@@ -85,6 +85,26 @@ class SettledTapsTest {
         assertEquals(listOf("начать"), hits)
     }
 
+    /** Проверка 28.12: шесть касаний подряд по строке списка нажимали «Начать» в открывшейся карточке. */
+    @Test fun aSeriesOfTapsWaitsForAPause() {
+        show(); now += 5_000
+        screen.value = "карточка"; rows.value = listOf("начать"); compose.waitForIdle()
+        repeat(6) { now += 200; tap() }
+        assertTrue(hits.isEmpty())
+        // Карточка догрузилась посреди серии.
+        now += 100; rows.value = listOf("начать", "отчёт"); compose.waitForIdle()
+        repeat(6) { now += 200; tap() }
+        assertTrue(hits.isEmpty())
+        now += SERIES_MS; tap()
+        assertEquals(listOf("начать"), hits)
+    }
+
+    @Test fun aSeriesDoesNotProlongAnOrdinaryShift() {
+        val shift = ScreenShift()
+        shift.shown("a", 1, 0); shift.shown("a", 2, 5_000)
+        assertTrue(shift.meantForOther(5_700)); assertFalse(shift.meantForOther(5_800))
+    }
+
     @Test fun aWindowThatOpenedByItselfWaitsForTheFirstPress() {
         show(appeared = true); tap()
         assertTrue(hits.isEmpty())

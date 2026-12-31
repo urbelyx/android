@@ -295,6 +295,19 @@ class OfflineReportTest {
         assertEquals("", core.reports.single().seen)
     }
 
+    /** Снятая заявка остаётся в списке, только пока на телефоне есть неотправленное. */
+    @Test fun unsentWorkIsTextPhotoOrQueuedAction() = runBlocking {
+        assertEquals(emptySet<Long>(), repository.unsentWork(profile))
+        repository.enqueueCompletion(profile, app, "Заменил кран", performedAt = 1_000L)
+        assertEquals(setOf(app.id), repository.unsentWork(profile))
+        assertEquals(PassResult.COMPLETE, run(FakeCore(app)))
+        assertEquals("текст отправленного отчёта в черновике не в счёт", emptySet<Long>(), repository.unsentWork(profile))
+        photo(1)
+        assertEquals(setOf(app.id), repository.unsentWork(profile))
+        repository.saveDraftText(profile, 42, "", "Начал писать")
+        assertEquals(setOf(app.id, 42L), repository.unsentWork(profile))
+    }
+
     @Test fun taskThatCameBackIsShownInFullAgain() = runBlocking {
         repository.saveApplication(profile, secret)
         repository.markApplicationRevoked(profile, app.id)
