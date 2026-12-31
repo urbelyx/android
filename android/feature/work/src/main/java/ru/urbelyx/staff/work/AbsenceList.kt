@@ -33,10 +33,13 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import org.json.JSONObject
 import ru.urbelyx.staff.design.StaffLanguage
 import ru.urbelyx.staff.design.ui.Panel
 import ru.urbelyx.staff.design.ui.staffPalette
 import ru.urbelyx.staff.network.WorkerAbsence
+import ru.urbelyx.staff.network.coreDayStart
+import ru.urbelyx.staff.offline.PendingStaffCommandEntity
 
 private val SHORT_DAY = DateTimeFormatter.ofPattern("dd.MM")
 
@@ -70,6 +73,19 @@ internal fun absenceMove(absence: WorkerAbsence, text: String, zone: ZoneId = Zo
         else -> AbsenceMove("Закончить раньше, ${to.format(SHORT_DAY)}", to.toString())
     }
 }
+
+/**
+ * Отметки с учётом того, что ещё не ушло с телефона: без связи второе изменение отталкивается от первого, а не от старого срока,
+ * иначе ядро отказало бы в нём словами «срок уже изменили». Отказанное не считается.
+ */
+internal fun withUnsent(absences: List<WorkerAbsence>?, commands: List<PendingStaffCommandEntity>): List<WorkerAbsence>? =
+    commands.filter { it.error == null }.fold(absences) { shown, command ->
+        val action = command.path.substringAfterLast('/')
+        if (action != "absenceend" && action != "absenceremove") return@fold shown
+        val body = JSONObject(command.body); val id = body.getString("absenceId")
+        if (action == "absenceremove") shown?.filterNot { it.id == id }
+        else shown?.map { if (it.id == id) it.copy(endsAt = coreDayStart(body.getString("to"), plusDays = 1)) else it }
+    }
 
 /** Идущие и будущие отсутствия человека: продлить, закончить раньше или убрать отметку. null — не загрузились. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -124,7 +140,7 @@ internal fun AbsenceEndForm(absence: WorkerAbsence, to: String, problem: String?
     val p = staffPalette
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("${JournalTexts.ABSENCE[absence.kind] ?: "Отсутствие"} с ${absenceDays(absence).first.format(RU_DATE)}", color = p.muted, fontSize = 14.sp)
-        OutlinedTextField(to, { onTo(it.take(10)) }, label = { Text("Отсутствует по, включительно") }, placeholder = { Text("ДД.ММ.ГГГГ") }, singleLine = true,
+        OutlinedTextField(to, { onTo(it.take(10)) }, label = { Text("Последний день") }, placeholder = { Text("ДД.ММ.ГГГГ") }, singleLine = true,
             shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().testTag("absence_move_to"))
         problem?.let { Text(it, color = p.danger, fontSize = 13.sp) }
     }
