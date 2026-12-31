@@ -36,6 +36,8 @@ data class StaffModule(
     val title: String? = null, val icon: String = "list", val order: Int = 500, val screen: String = "native",
 ) {
     val isServerView: Boolean get() = screen == "view" && !title.isNullOrBlank()
+    /** Раздел панели со своим экраном в приложении («Жители», «Отключения», «Журнал»). */
+    val isPanel: Boolean get() = screen == "panel" && !title.isNullOrBlank()
 }
 
 /** Универсальный экран раздела (`GET /<id>/view`): список с поиском, отборами и страницами. Формат — Core docs/android-staff-mobile-api.md. */
@@ -143,6 +145,8 @@ class StaffMobileApi(
     private val talk = CoreResidentTalk(http, tasks)
     private val handovers = CoreHandovers(http, tasks)
     private val newTask = CoreNewTask(http)
+    private val accounts = CoreAccounts(http)
+    private val houseInfo = CoreHouseInfo(http)
 
     fun login(login: String, password: String, totp: String, deviceLabel: String = "Urbelyx Staff Android"): StaffMobileSession {
         val api = StaffAppLoginApi(baseUrl, appVersionName, onAppUpdate, openConnection)
@@ -320,6 +324,17 @@ class StaffMobileApi(
         val photos = http.json("GET", "/tasks/$id/photos", token).optJSONArray("items").objects()
         return CoreReports.reports(task, notes, photos)
     }
+
+    // --- Раздел «Жители»: лицевые счета, дома и привязки из бота. ---
+
+    fun findAccounts(token: String, query: String, offset: Int = 0): AccountList = accounts.find(token, query, offset)
+    fun account(token: String, id: String): AccountCard = accounts.card(token, id)
+    fun houseCard(token: String, id: String): HouseCard = accounts.house(token, id)
+    fun findHouseCards(token: String, query: String): List<HouseChoice> = accounts.houses(token, query)
+    fun accountLinks(token: String, status: LinkStatus): AccountLinks = accounts.links(token, status)
+    fun houseRecords(token: String, id: String): List<HouseRecordLine> = houseInfo.records(token, id)
+    fun houseChats(token: String, id: String): List<HouseChatInfo> = houseInfo.chats(token, id)
+    fun decideAccountLink(token: String, linkId: String, decision: LinkDecision) = accounts.decide(token, linkId, decision)
 
     fun attachment(token: String, applicationId: Long, attachmentId: Long, thumbnail: Boolean = true): ByteArray {
         val photo = CoreIds.uuid(attachmentId) ?: throw WorkerApiException(404, "Фото не найдено. Обновите карточку.", "not_found")

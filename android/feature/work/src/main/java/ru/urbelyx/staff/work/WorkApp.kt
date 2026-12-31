@@ -189,6 +189,8 @@ fun WorkApp(
     var foremanSelected by remember { mutableStateOf<ForemanApplication?>(null) }
     // «Новая заявка»: форма и черновик переживают «Назад», поворот и обрыв связи (NewTaskState.kt).
     val newTask = androidx.compose.runtime.saveable.rememberSaveable(saver = NewTaskState.Saver) { NewTaskState() }
+    // Разделы панели «Жители» и следующие (PanelState.kt): место помнит, личные данные на телефон не пишет.
+    val panel = androidx.compose.runtime.saveable.rememberSaveable(saver = PanelState.Saver) { PanelState() }
     // Передачи между службами, которые ждут решения этого человека (HandoverCards.kt).
     var handoverInbox by remember { mutableStateOf<List<ru.urbelyx.staff.network.StaffHandover>>(emptyList()) }
     var handoverNotice by remember { mutableStateOf<String?>(null) }
@@ -392,7 +394,7 @@ fun WorkApp(
     fun applyUnauthorized(failure: Exception) {
         if (failure is WorkerApiException && failure.status == 401) {
             vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null;
-            foremanSelected = null; selected = null; area = StaffArea.HOME; sectionState.close()
+            foremanSelected = null; selected = null; area = StaffArea.HOME; sectionState.close(); panel.clear()
             error = appContext.getString(R.string.staff_error_session)
         } else {
             error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure)
@@ -704,12 +706,12 @@ fun WorkApp(
         }
     }
     fun showSignals(tab: SignalTab) {
-        workersOpen = false; workerCard = null; foremanSelected = null; newTask.close(); sectionState.close(); area = StaffArea.WORK; error = null; notice = null
+        workersOpen = false; workerCard = null; foremanSelected = null; newTask.close(); sectionState.close(); panel.close(); area = StaffArea.WORK; error = null; notice = null
         scope.launch { token?.let { signals.show(it, tab) } }
     }
     /** Просьба другой службы или спор: решают в списке передач на главном экране. Заявку до согласия ядро не покажет. */
     fun showHandovers() {
-        workersOpen = false; workerCard = null; foremanSelected = null; newTask.close(); sectionState.close(); signals.close(); area = StaffArea.HOME; error = null; notice = null
+        workersOpen = false; workerCard = null; foremanSelected = null; newTask.close(); sectionState.close(); panel.close(); signals.close(); area = StaffArea.HOME; error = null; notice = null
         scope.launch {
             loading = true
             try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
@@ -1021,7 +1023,7 @@ fun WorkApp(
             staffSession = fresh
             if (homeChanged) { workersOpen = false; workerCard = null; foremanSelected = null; runCatching { refreshForemanList() } }
             if (workersOpen && !fresh.hasModule("workers")) { workersOpen = false; workerCard = null }
-            sectionState.keepOnly(fresh.modules)
+            sectionState.keepOnly(fresh.modules); panel.keepOnly(fresh.modules)
             if (queueFilter == "awaiting_review" && !fresh.capabilities.contains("application.completion_review")) {
                 queueFilter = "active"
                 runCatching { refreshForemanList() }
@@ -1342,7 +1344,7 @@ fun WorkApp(
         staffApplicationOpen = foremanSelected != null, workersOpen = workersOnScreen && !(workersAreHome(staffSession) && workerCard == null), workerCardOpen = workerCard != null,
         workerTaskOpen = selected != null,
         sectionOpen = staffSession != null && sectionState.isOpen, sectionCardOpen = sectionState.card != null, reportOpen = reports.open != null,
-        signalsOpen = staffSession != null && signals.tab != null, newTaskOpen = newTask.shownTo(staffSession?.id?.toString()),
+        signalsOpen = staffSession != null && signals.tab != null, newTaskOpen = newTask.shownTo(staffSession?.id?.toString()), panelOpen = panel.shownTo(staffSession?.id?.toString()),
     )
     androidx.activity.compose.BackHandler(enabled = backStep != null) {
         when (backStep) {
@@ -1358,6 +1360,7 @@ fun WorkApp(
             BackStep.CLOSE_SIGNALS -> signals.close()
             BackStep.CLOSE_SECTION_CARD -> sectionState.closeCard()
             BackStep.CLOSE_SECTION -> { sectionState.close(); area = StaffArea.WORK; error = null; notice = null }
+            BackStep.CLOSE_PANEL -> { if (!panel.back()) { panel.close(); area = StaffArea.WORK }; error = null; notice = null }
             BackStep.CLOSE_WORKER_CARD -> { workerCard = null; error = null; notice = null }
             BackStep.CLOSE_WORKERS -> { workersOpen = false; area = StaffArea.WORK; error = null; notice = null }
             BackStep.CLOSE_WORKER_TASK -> { selected = null; error = null; notice = null }
@@ -1390,14 +1393,16 @@ fun WorkApp(
                 val reload: () -> Unit = { scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } }
                 ru.urbelyx.staff.design.ui.RoleDrawerSheet(
                     roleSession,
-                    sections = listOf(ru.urbelyx.staff.design.ui.DrawerSection(SIGNALS_SECTION, "Сигналы", "signal")) + staff.modules.filter { it.isServerView }.sortedBy { it.order }
+                    sections = listOf(ru.urbelyx.staff.design.ui.DrawerSection(SIGNALS_SECTION, "Сигналы", "signal")) + staff.modules.filter { it.isServerView || it.isPanel }.sortedBy { it.order }
                         .map { ru.urbelyx.staff.design.ui.DrawerSection(it.id, it.title.orEmpty(), it.icon) },
-                    selectedSection = if (signals.tab != null) SIGNALS_SECTION else sectionState.sectionId,
+                    selectedSection = if (signals.tab != null) SIGNALS_SECTION else panel.section ?: sectionState.sectionId,
                     onSection = section@{ id ->
                         closeMenu()
                         if (id == SIGNALS_SECTION) { showSignals(SignalTab.MINE); return@section }
                         signals.close()
                         workersOpen = false; workerCard = null; foremanSelected = null; area = StaffArea.WORK; error = null; notice = null
+                        if (staff.modules.any { it.id == id && it.isPanel }) { sectionState.close(); panel.open(staff.id.toString(), id); return@section }
+                        panel.close()
                         sectionState.open(id)
                         runSection { activeApi, activeToken -> sectionState.reload(activeApi, activeToken, sectionFailure) }
                     },
@@ -1412,6 +1417,7 @@ fun WorkApp(
                     onSelect = { destination ->
                         closeMenu()
                         sectionState.close()
+                        panel.close()
                         signals.close()
                         workersOpen = destination == ru.urbelyx.staff.model.Destination.WORKERS
                         if (workersOpen) { workerCard = null; area = StaffArea.WORK; scope.launch { loading = true; try { refreshWorkers() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } }
@@ -1465,6 +1471,9 @@ fun WorkApp(
                         ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode || signals.stale && signals.unreachable, stale = listStale || signals.stale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
                         IconButton(onClick = { scope.launch { token?.let { signals.refresh(it) } } }, modifier = Modifier.testTag("refresh_signals")) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.staff_refresh)) }
                     }
+                } else if (session != null && panel.shownTo(staffSession?.id?.toString())) {
+                    PanelTopBar(panel, staffSession!!.modules, session!!.displayName, HeaderNetwork(offlineMode, listStale, staffPendingSummary.waiting, staffPendingSummary.problems),
+                        onNetwork = { syncSheetOpen = true }, onMenu = openMenu)
                 } else if (session != null && staffSession != null && sectionState.isOpen) {
                     val sectionTitle = staffSession!!.modules.firstOrNull { it.id == sectionState.sectionId }?.title ?: sectionState.page?.title.orEmpty()
                     if (sectionState.card != null) ru.urbelyx.staff.design.ui.TopBar(sectionTitle, null, onBack = { sectionState.closeCard() }, backTag = "section_card_back") {
@@ -1528,7 +1537,7 @@ fun WorkApp(
                                 busy = true
                                 try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, token!!, if (staffSession != null) "staff" else "worker", appVersionName); if (staffSession != null) staffApi?.logout(token!!) else api?.logout(token!!) } } catch (_: Exception) { }
                                 staffProfileKey?.let { key -> runCatching { withContext(Dispatchers.IO) { offlineRepository.staffLists.clear(key) } } }
-                                vault.clear(); token = null; session = null; staffSession = null; newTask.clear(); applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null; selected = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
+                                vault.clear(); token = null; session = null; staffSession = null; newTask.clear(); panel.clear(); applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null; selected = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
                             }
                         }, enabled = !busy, modifier = Modifier.testTag("logout")) { Text(stringResource(R.string.staff_sign_out), color = ru.urbelyx.staff.design.ui.staffPalette.onBar, fontWeight = FontWeight.SemiBold) }
                     }
@@ -1537,12 +1546,12 @@ fun WorkApp(
         ) { insets ->
             // Плавная смена экранов: новый экран проявляется за 160 мс (одна копия экрана, без двойной отрисовки).
             val screenKey = listOf(staffSession != null, area, selected?.application?.id, foremanSelected?.id, workersOnScreen, workerCard?.worker?.id, showReadiness,
-                sectionState.sectionId, sectionState.card != null, reports.open?.id, signals.tab != null, newTask.shownTo(staffSession?.id?.toString()))
+                sectionState.sectionId, sectionState.card != null, reports.open?.id, signals.tab != null, newTask.shownTo(staffSession?.id?.toString()), panel.section, panel.card)
             // Порядок строк списки сторожат сами. Здесь остальное, что меняется на открытом экране само и двигает кнопки: сигналы, предложения, списки заявок, передачи, отчёты, сообщения.
             val places = listOf(signals.mine.look(), signals.ofTask.look(), signals.list?.look(), signals.stale, signals.error, signals.notice,
                 offers.items.map { it.key }, applications.rows(), foremanApplications.rows(), handoverInbox.map { it.id to it.state }, workersList.map { it.id },
                 reports.waiting.map { it.id }, reports.ofTask.map { it.id }, selected?.application?.status, foremanSelected?.let { it.status to it.priority },
-                error, notice, handoverNotice, offlineMode)
+                error, notice, handoverNotice, offlineMode, panel.look())
             Box(Modifier.fillMaxSize().padding(insets).settledTaps(screenKey, places)) {
                 androidx.compose.runtime.key(screenKey) { ru.urbelyx.staff.design.ui.FadeIn {
                 if (pendingAppUpdate != null) {
@@ -1751,6 +1760,9 @@ fun WorkApp(
                         onLoadAssignees = { reloadAssignees() },
                         onBack = { foremanSelected = null; error = null; notice = null },
                     )
+                    session != null && panel.shownTo(staffSession?.id?.toString()) -> PanelScreen(
+                        panel, staffSession!!.modules, residents = remember(staffApi, token) { CoreResidents(staffApi!!, token!!) }, error = error, onTask = ::openSignalTask, onSignedOut = ::applyUnauthorized,
+                    )
                     staffSession != null && session != null && sectionState.isOpen -> {
                         val card = sectionState.card
                         if (card != null) ServerSectionCardScreen(card, sectionState.error)
@@ -1859,7 +1871,7 @@ fun WorkApp(
                                 busy = true
                                 try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, token!!, "staff", appVersionName); staffApi?.logout(token!!) } } catch (_: Exception) { }
                                 staffProfileKey?.let { key -> runCatching { withContext(Dispatchers.IO) { offlineRepository.staffLists.clear(key) } } }
-                                vault.clear(); token = null; session = null; staffSession = null; newTask.clear(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
+                                vault.clear(); token = null; session = null; staffSession = null; newTask.clear(); panel.clear(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
                             }
                         })
                     }

@@ -94,6 +94,9 @@ internal object CoreSessions {
             if (grants["tasks.view"].orEmpty().any { it == "service" || it == "org" }) add(StaffModule(CoreArchive.ID, 1, setOf("application.archive.read"), title = "Архив", icon = "archive", order = 60, screen = "view"))
             // «Должники» (GET /debts/premises): право debts.view; рисуется универсальным экраном раздела (CoreDebts).
             if (grants.containsKey("debts.view")) add(StaffModule(CoreDebts.ID, 1, setOf("debts.read"), title = "Должники", icon = "money", order = 50, screen = "view"))
+            // «Жители» (GET /accounts): право accounts.view; привязки из бота решает тот, у кого accounts.confirm.
+            if (grants.containsKey("accounts.view")) add(StaffModule(CoreAccounts.ID, 1, buildSet { add("accounts.read"); if (grants.containsKey("accounts.confirm")) add("accounts.confirm") },
+                title = "Жители", icon = "people", order = 40, screen = "panel"))
             // Подсказки ИИ (GET /ai/suggestions, решение — tasks.assign): галочка организации aiSuggestions.
             if (grants.containsKey("tasks.assign") && feature(me, "aiSuggestions")) add(StaffModule("ai", 1, setOf("ai.read")))
         }

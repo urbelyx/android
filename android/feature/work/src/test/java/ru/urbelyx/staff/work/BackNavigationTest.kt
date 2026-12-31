@@ -10,8 +10,8 @@ class BackNavigationTest {
     private fun step(
         signedIn: Boolean = true, syncSheetOpen: Boolean = false, menuOpen: Boolean = false, showReadiness: Boolean = false,
         area: StaffArea = StaffArea.WORK, staffApplicationOpen: Boolean = false, workersOpen: Boolean = false,
-        workerCardOpen: Boolean = false, workerTaskOpen: Boolean = false, sectionOpen: Boolean = false, sectionCardOpen: Boolean = false, reportOpen: Boolean = false, signalsOpen: Boolean = false, newTaskOpen: Boolean = false,
-    ) = backStep(signedIn, syncSheetOpen, menuOpen, showReadiness, area, staffApplicationOpen, workersOpen, workerCardOpen, workerTaskOpen, sectionOpen, sectionCardOpen, reportOpen, signalsOpen, newTaskOpen)
+        workerCardOpen: Boolean = false, workerTaskOpen: Boolean = false, sectionOpen: Boolean = false, sectionCardOpen: Boolean = false, reportOpen: Boolean = false, signalsOpen: Boolean = false, newTaskOpen: Boolean = false, panelOpen: Boolean = false,
+    ) = backStep(signedIn, syncSheetOpen, menuOpen, showReadiness, area, staffApplicationOpen, workersOpen, workerCardOpen, workerTaskOpen, sectionOpen, sectionCardOpen, reportOpen, signalsOpen, newTaskOpen, panelOpen)
 
     @Test fun mainListAndLoginLeaveTheApp() {
         assertNull(step())
@@ -54,5 +54,10 @@ class BackNavigationTest {
         assertEquals(BackStep.CLOSE_SECTION_CARD, step(sectionOpen = true, sectionCardOpen = true))
         assertEquals(BackStep.CLOSE_SECTION, step(sectionOpen = true))
         assertEquals(BackStep.CLOSE_MENU, step(sectionOpen = true, menuOpen = true))
+    }
+
+    @Test fun taskOpenedFromTheResidentReturnsToTheResident() {
+        assertEquals(BackStep.CLOSE_STAFF_APPLICATION, step(panelOpen = true, staffApplicationOpen = true))
+        assertEquals(BackStep.CLOSE_PANEL, step(panelOpen = true))
     }
 }

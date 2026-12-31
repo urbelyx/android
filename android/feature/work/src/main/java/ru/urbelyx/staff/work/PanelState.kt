@@ -1,0 +1,134 @@
+package ru.urbelyx.staff.work
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import ru.urbelyx.staff.network.StaffModule
+import ru.urbelyx.staff.network.WorkerApiException
+import java.io.IOException
+
+/** Что сказать, когда раздел не загрузился. Отказ ядра уже написан по-русски, остальное — про связь. */
+internal fun panelError(failure: Exception): String = when {
+    failure is WorkerApiException && failure.status == 403 -> "Раздел больше недоступен вашей роли. Обновите меню."
+    failure is WorkerApiException && failure.status == 404 -> "Не найдено. Возможно, это другой участок или запись уже убрали."
+    failure is WorkerApiException -> failure.message ?: "Сервер ответил непонятно. Попробуйте ещё раз."
+    failure is IOException -> "Нет связи. Этот раздел открывается только с интернетом."
+    else -> "Не получилось загрузить. Попробуйте ещё раз."
+}
+
+/** Одна загрузка: пока идёт новая или связь пропала, на экране остаётся прежнее. Ответ на старый запрос новый не затирает. */
+@Stable
+internal class Loaded<T> {
+    var value by mutableStateOf<T?>(null); private set
+    var loading by mutableStateOf(false); private set
+    var error by mutableStateOf<String?>(null); private set
+    private var turn = 0
+    private var stamp: Any? = null
+
+    /** Уже загружено ровно то, что просят сейчас. */
+    fun has(wanted: Any?): Boolean = value != null && stamp == wanted
+
+    /** [wanted] — что именно просили (слова поиска, номер обновления): по нему видно, нужна ли новая загрузка. */
+    suspend fun load(onSignedOut: (Exception) -> Unit, wanted: Any? = stamp, call: () -> T) {
+        val mine = ++turn
+        loading = true; error = null
+        try {
+            val fresh = withContext(Dispatchers.IO) { call() }
+            if (mine == turn) { value = fresh; stamp = wanted }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            if (mine != turn) return
+            if (failure is WorkerApiException && failure.status == 401) onSignedOut(failure) else error = panelError(failure)
+        } finally {
+            if (mine == turn) loading = false
+        }
+    }
+
+    fun clear() { turn++; stamp = null; value = null; loading = false; error = null }
+}
+
+/** Открытая поверх списка карточка. */
+internal enum class PanelPage { ACCOUNT, HOUSE }
+internal data class PanelCard(val page: PanelPage, val id: String)
+
+/**
+ * Разделы панели в приложении («Жители» и следующие). Переживает «Назад», поворот и открытую поверх карточку заявки.
+ * Сохраняется только место: раздел, строка поиска и номера карточек. Имена, телефоны и долги живут в памяти, пока карточка открыта.
+ * Чужое место не видно: оно привязано к вошедшему ([owner]).
+ */
+@Stable
+class PanelState internal constructor(owner: String = "", section: String? = null, cards: List<PanelCard> = emptyList()) {
+    var owner by mutableStateOf(owner); private set
+    var section by mutableStateOf(section); private set
+    internal var cards by mutableStateOf(cards); private set
+    internal val residents = ResidentsState()
+    /** Растёт от «Обновить» и «Повторить». */
+    internal var refresh by mutableStateOf(0); private set
+    private val loads = mutableMapOf<String, Loaded<*>>()
+
+    internal val card: PanelCard? get() = cards.lastOrNull()
+
+    fun shownTo(person: String?): Boolean = section != null && person != null && owner == person
+
+    fun open(person: String, id: String) {
+        if (owner != person) { clear(); owner = person }
+        if (section != id) { closeCards(); section = id }
+    }
+
+    internal fun reload() { refresh++ }
+
+    internal fun show(next: PanelCard) { if (card != next) cards = cards + next }
+
+    /** Шаг назад: из карточки — к прежней карточке или списку. false — открыт сам список. */
+    fun back(): Boolean {
+        val closed = card ?: return false
+        cards = cards.dropLast(1)
+        if (closed !in cards) loads.keys.removeAll { it.endsWith(closed.id) }
+        return true
+    }
+
+    /** Раздел закрыт. Строка поиска остаётся, личные данные уходят из памяти. */
+    fun close() { closeCards(); section = null; residents.forget() }
+
+    /** Вышли из приложения или вошёл другой человек. */
+    fun clear() { close(); owner = ""; residents.clear() }
+
+    /** Права перечитаны: раздел, которого у человека больше нет, закрывается. */
+    fun keepOnly(modules: List<StaffModule>) { if (section != null && modules.none { it.id == section && it.isPanel }) close() }
+
+    /** Загрузка для открытой карточки: живёт столько же, сколько карточка. */
+    @Suppress("UNCHECKED_CAST")
+    internal fun <T> slot(kind: String, id: String): Loaded<T> = loads.getOrPut("$kind:$id") { Loaded<T>() } as Loaded<T>
+
+    /** От чего зависит, что где стоит на экране: см. settledTaps. */
+    internal fun look(): Any = residents.look()
+
+    private fun closeCards() { cards = emptyList(); loads.clear() }
+
+    companion object {
+        val Saver: Saver<PanelState, String> = Saver(
+            save = { state ->
+                JSONObject().put("owner", state.owner).put("section", state.section ?: "").put("tab", state.residents.tab.name).put("query", state.residents.query)
+                    .put("cards", JSONArray(state.cards.map { "${it.page.name}:${it.id}" })).toString()
+            },
+            restore = { text ->
+                runCatching {
+                    val json = JSONObject(text)
+                    val saved = json.getJSONArray("cards")
+                    val cards = (0 until saved.length()).map { saved.getString(it) }.map { PanelCard(PanelPage.valueOf(it.substringBefore(':')), it.substringAfter(':')) }
+                    PanelState(json.getString("owner"), json.getString("section").ifEmpty { null }, cards).apply {
+                        residents.tab = ResidentsTab.valueOf(json.getString("tab")); residents.query = json.getString("query")
+                    }
+                }.getOrElse { PanelState() }
+            },
+        )
+    }
+}
