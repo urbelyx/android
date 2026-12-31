@@ -822,13 +822,14 @@ data class SyncRow(val icon: ImageVector, val title: String, val problem: String
  * и кнопка «Отправить». Затемнение — на весь экран, шторка — снизу. [dataTime] — «14:05», на какое время заявки на экране.
  */
 @Composable
-fun SyncSheet(offline: Boolean, rows: List<SyncRow>, stale: Boolean = false, dataTime: String? = null, onDismiss: () -> Unit, onSend: () -> Unit) {
+fun SyncSheet(offline: Boolean, rows: List<SyncRow>, stale: Boolean = false, dataTime: String? = null, /** Сервер ответил отказом во входе, и вот почему. */ refusal: String? = null, onDismiss: () -> Unit, onSend: () -> Unit) {
     val problems = rows.count { it.problem != null }
     val (title, text) = when {
         problems > 0 && rows.all { it.problem == null || it.held } -> "Нужно проверить" to "Заявка долго ждала связи. Если она ещё нужна, отправьте её."
         rows.any { it.onRemove != null } -> "Не отправлено" to "Сервер не принял часть действий. Проверьте заявку, а лишнее уберите."
         problems > 0 -> "Не отправлено" to "Сервер не принял часть действий. Откройте заявку и проверьте."
         offline -> "Нет сети" to "Всё сохранено на телефоне и уйдёт само, когда появится связь."
+        refusal != null -> "Вход не подтверждён" to refusal.trimEnd('.') + "." + if (rows.isNotEmpty()) " Действия сохранены на телефоне и уйдут сами после подтверждения." else ""
         stale -> "Данные старые" to "Сервер не отвечает, новых заявок может быть не видно. Обновим сами, когда он ответит." + if (rows.isNotEmpty()) " Действия сохранены на телефоне и уйдут сами." else ""
         rows.isNotEmpty() -> "Отправка" to "Отправляем сохранённое на телефоне."
         else -> "Всё отправлено" to "Связь есть, все действия дошли до сервера."

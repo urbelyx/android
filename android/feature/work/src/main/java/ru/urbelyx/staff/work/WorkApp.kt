@@ -285,7 +285,10 @@ fun WorkApp(
     var listStale by remember { mutableStateOf(false) }
     /** Когда загружены заявки на экране; null — их ещё нет. */
     var dataAt by remember { mutableStateOf<Long?>(null) }
-    val missedUpdates = remember { MissedUpdates { listStale = it } }
+    /** Ядро ответило, но работать не даёт: вход не подтверждён. Это его слова, а не «сервер не отвечает». */
+    var signInProblem by remember { mutableStateOf<String?>(null) }
+    val missedUpdates = remember { MissedUpdates { listStale = it; if (!it) signInProblem = null } }
+    fun noteRefusal(failure: Exception) { signInProblem = (failure as? WorkerApiException)?.takeIf { it.signInClosed }?.message?.takeIf { it.isNotBlank() } }
     val quietRefresh = remember { QuietRefresh() }
     // Everything not yet confirmed by Core for this worker profile: the network chip and per-card «не отправлено».
     val pendingSummary by remember(profileKey) {
@@ -800,8 +803,8 @@ fun WorkApp(
             if (staffSession != null) refreshOpenCard()
             if (wasOffline && staffSession != null && foremanAssignees.isEmpty()) loadAssignees()
         } catch (cancelled: CancellationException) { throw cancelled
-        } catch (failure: WorkerApiException) { if (failure.status == 401) applyUnauthorized(failure)
-        } catch (_: Exception) { }
+        } catch (failure: WorkerApiException) { noteRefusal(failure); if (failure.status == 401) applyUnauthorized(failure)
+        } catch (failure: Exception) { noteRefusal(failure) }
     }
     /**
      * Новую заявку работник видит, ничего не нажимая: назначенная авария не ждёт «Обновить». Открытую заявку с начатым отчётом
@@ -831,7 +834,7 @@ fun WorkApp(
         } catch (failure: Exception) {
             if (token != activeToken) return
             if (failure is WorkerApiException && failure.status == 401) { applyUnauthorized(failure); return }
-            missedUpdates.missed()
+            missedUpdates.missed(); noteRefusal(failure)
             if (failure is IOException) offlineMode = true
         }
     }
@@ -871,7 +874,7 @@ fun WorkApp(
         } catch (failure: Exception) {
             if (token != activeToken) return
             if (failure is WorkerApiException && failure.status == 401) { applyUnauthorized(failure); return }
-            missedUpdates.missed()
+            missedUpdates.missed(); noteRefusal(failure)
             if (failure is IOException) offlineMode = true
         }
     }
@@ -2341,7 +2344,7 @@ fun WorkApp(
             val summary = if (staffSession != null) staffPendingSummary else pendingSummary
             val numbers = (applications.map { it.id to it.publicNumber } + foremanApplications.map { it.id to it.publicNumber }).toMap()
             ru.urbelyx.staff.design.ui.SyncSheet(
-                offline = offlineMode, stale = listStale, dataTime = dataAt?.let { dataTime(it) },
+                offline = offlineMode, stale = listStale, dataTime = dataAt?.let { dataTime(it) }, refusal = signInProblem,
                 rows = summary.items.map { item -> syncRow(item, numbers[item.applicationId], onAct = { actOnPending(item) }) { scope.launch { removePending(item.operationId) } } },
                 onDismiss = { syncSheetOpen = false },
                 onSend = {

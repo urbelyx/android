@@ -151,6 +151,13 @@ class WithoutConnectionTest {
         compose.onNodeWithText("Отложить №41 до 5 января. Ждёт отправки.").assertExists()
     }
 
+    /** Телефон не подтверждён: сервер ответил, поэтому «не отвечает» было бы неправдой. */
+    @Test fun queueSaysWhySignInIsClosed() {
+        show { SyncSheet(offline = false, rows = emptyList(), stale = true, refusal = "Подтвердите этот телефон.", onDismiss = {}) {} }
+        compose.onNodeWithText("Вход не подтверждён").assertExists()
+        compose.onNodeWithText("Подтвердите этот телефон.").assertExists()
+    }
+
     /** Давно набранную заявку человек отправляет сам, отклонённую возвращает в форму. */
     @Test fun heldAndRefusedNewTasksHaveTheirOwnButtons() {
         var acted = 0
