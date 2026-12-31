@@ -2,6 +2,9 @@ package ru.urbelyx.staff.work
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -112,5 +115,16 @@ class WithoutConnectionTest {
     @Test fun refusedOwnReportSaysWhy() {
         show { OwnWorkActions(app(), enabled = true, onStart = {}, onComplete = { _, _, _ -> }, local = OwnWorkLocal(queued = listOf(queued("COMPLETE", "BLOCKED", "Не выполнено. Нет права")))) }
         compose.onNodeWithText("Не выполнено. Нет права").assertExists()
+    }
+
+    /** Связь пропала, пока человек выбирал причину: форма не исчезает, а говорит, почему сейчас нельзя. */
+    @Test fun waitFormStaysWhenConnectionIsLost() {
+        var offline by mutableStateOf(false)
+        show { WaitActions(41, null, enabled = !offline, onWait = { _, _, _ -> }, onResume = {}, offline = offline) }
+        compose.onNodeWithTag("wait_open").performClick()
+        compose.onNodeWithTag("wait_note").assertExists()
+        compose.runOnIdle { offline = true }
+        compose.onNodeWithTag("wait_note").assertExists()
+        compose.onNodeWithText(WAIT_NEEDS_NETWORK).assertExists()
     }
 }

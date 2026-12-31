@@ -72,16 +72,20 @@ internal fun canWait(application: ForemanApplication, session: StaffMobileSessio
 internal fun waitDays(application: ForemanApplication, session: StaffMobileSession?): Long =
     if ("application.handover" in session?.capabilitiesIn(application.departmentId).orEmpty()) WAIT_DAYS_CHIEF else WAIT_DAYS
 
+/** Сегодня по часам приложения: от него зависит, писать ли год. */
+private fun today(): LocalDate = StaffLanguage.clock().atZone(ZoneId.systemDefault()).toLocalDate()
+internal val TaskWait.shown: String get() = text(today())
+
 /** Итог для человека. [wait] = null — в пояснении назвали опасность: такую заявку ядро не откладывает, а зовёт людей. */
 internal fun waitNotice(wait: TaskWait?): String =
-    wait?.let { "${it.text}. Заявка отложена." } ?: "Не отложено: в пояснении названа опасность, ответственных уже вызывают."
+    wait?.let { "${it.shown}. Заявка отложена." } ?: "Не отложено: в пояснении названа опасность, ответственных уже вызывают."
 
 /** «Ждёт материал до 30.12» в карточке заявки. Спокойным цветом: срок и просрочка показаны рядом и важнее. */
 @Composable
 internal fun WaitMark(wait: TaskWait) {
     val p = staffPalette
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.muted.copy(alpha = .12f)).padding(14.dp).testTag("wait_mark")) {
-        Text(wait.text, color = p.ink, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+        Text(wait.shown, color = p.ink, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
         if (wait.note.isNotBlank()) Text(wait.note, Modifier.padding(top = 4.dp), color = p.ink, fontSize = 15.sp, lineHeight = 21.sp)
         if (wait.byName.isNotBlank()) Text(wait.byName, Modifier.padding(top = 4.dp), color = p.muted, fontSize = 13.sp)
     }
@@ -96,6 +100,8 @@ internal fun WaitMark(wait: TaskWait) {
 internal fun WaitActions(
     applicationId: Long, wait: TaskWait?, enabled: Boolean, onWait: (WaitReason, until: String, note: String) -> Unit, onResume: () -> Unit,
     days: Long = WAIT_DAYS,
+    /** Связи нет: набранное остаётся на месте, а отложить можно, когда она вернётся. */
+    offline: Boolean = false,
 ) {
     val p = staffPalette
     // Ключ — само ожидание: сохранилось новое, форма закрылась; отказали — ожидание прежнее, форма открыта.
@@ -108,11 +114,12 @@ internal fun WaitActions(
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (wait != null) SecondaryButton("Продолжить", onClick = onResume, enabled = enabled, modifier = Modifier.testTag("wait_resume"), height = 52.dp)
             SecondaryButton(if (wait != null) "Изменить день" else "Отложить", onClick = { editing = true }, enabled = enabled, modifier = Modifier.testTag("wait_open"), height = 52.dp)
+            if (offline) Text(WAIT_NEEDS_NETWORK, color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
         }
         return
     }
     val chosen = WaitReason.entries.firstOrNull { it.code == reason }
-    val tomorrow = StaffLanguage.clock().atZone(ZoneId.systemDefault()).toLocalDate().plusDays(1)
+    val tomorrow = today().plusDays(1)
     val day = runCatching { LocalDate.parse(until) }.getOrNull()
     val changed = wait == null || reason != wait.reason || until != wait.until || note.trim() != wait.note
     val problem = when {
@@ -136,7 +143,7 @@ internal fun WaitActions(
             }
             WaitDayRow(day, tomorrow, days, enabled) { until = it.toString() }
             StaffTextField(note, { note = it.take(WAIT_NOTE_MAX) }, "Пояснение (необязательно)", singleLine = false, minLines = 2, modifier = Modifier.testTag("wait_note"))
-            Text(problem ?: WAIT_HINT, Modifier.testTag("wait_hint"), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
+            Text(if (offline) WAIT_NEEDS_NETWORK else problem ?: WAIT_HINT, Modifier.testTag("wait_hint"), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
             PrimaryButton(if (wait != null) "Сохранить" else "Отложить", onClick = { chosen?.let { onWait(it, until, note.trim()) } },
                 enabled = enabled && problem == null && changed, modifier = Modifier.testTag("wait_send"))
             TextButton(onClick = { editing = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Отмена", color = p.muted) }
@@ -144,7 +151,10 @@ internal fun WaitActions(
     }
 }
 
+internal const val WAIT_NEEDS_NETWORK = "Отложить можно, когда появится связь."
 private val DAY_TEXT = DateTimeFormatter.ofPattern("d MMMM, EEEE", Locale("ru"))
+private val DAY_YEAR_TEXT = DateTimeFormatter.ofPattern("d MMMM yyyy, EEEE", Locale("ru"))
+internal fun waitDayText(day: LocalDate, today: LocalDate): String = day.format(if (day.year == today.year) DAY_TEXT else DAY_YEAR_TEXT)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -155,7 +165,7 @@ private fun WaitDayRow(day: LocalDate?, tomorrow: LocalDate, days: Long, enabled
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Вернуться к заявке", color = p.muted, fontSize = 13.sp)
-            Text(day?.format(DAY_TEXT) ?: "День не выбран", color = p.ink, fontSize = 16.sp, lineHeight = 22.sp)
+            Text(day?.let { waitDayText(it, today()) } ?: "День не выбран", color = p.ink, fontSize = 16.sp, lineHeight = 22.sp)
         }
         Text(if (day == null) "Выбрать" else "Изменить", color = if (enabled) p.accent else p.muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }

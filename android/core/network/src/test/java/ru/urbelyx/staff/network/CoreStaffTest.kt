@@ -463,7 +463,7 @@ class CoreStaffTest {
         val api = StaffMobileApi(ROOT) { core.open(it) }
         val first = api.sectionView(session.token, "archive", "41")
         assertTrue(core.paths().any { it == "GET /tasks?status=closed&status=cancelled&limit=50&q=41" })
-        assertEquals("№41 · Течь", first.items.single().title)
+        assertEquals("№41 · Течь: стояк", first.items.single().title)
         assertEquals(listOf("ЖЭУ-1 · Пётр", "Закрыта 02.01.2030 10:00"), first.items.single().lines)
         assertEquals(1, first.nextOffset)
         api.sectionView(session.token, "archive", "41", offset = 1)

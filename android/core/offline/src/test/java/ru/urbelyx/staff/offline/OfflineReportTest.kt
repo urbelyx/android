@@ -104,6 +104,14 @@ class OfflineReportTest {
         assertEquals("REVOKED", repository.cachedApplicationEntry(profile, app.id)?.assignmentState)
     }
 
+    /** Запись в очереди, поле пустое: второй раз её случайно не отправить. Начатый отчёт остаётся. */
+    @Test fun queuedNoteLeavesTheField() = runBlocking {
+        repository.saveDraftText(profile, app.id, "Жду прокладку", "Заменил")
+        val note = repository.enqueueProgress(profile, app.copy(status = "in_progress"), "Жду прокладку")
+        assertEquals("Жду прокладку", note.payload)
+        assertEquals("" to "Заменил", repository.draft(profile, app.id)!!.let { it.progressText to it.completionText })
+    }
+
     @Test fun refusedStartDoesNotHoldTheNote() = runBlocking {
         repository.enqueueProgress(profile, app, "Пахнет газом")
         val core = FakeCore(app).apply { refuseStart = true }
@@ -293,6 +301,19 @@ class OfflineReportTest {
         run(core)
         assertEquals("11111111-1111-4111-8111-111111111111", core.reports.single().taskId)
         assertEquals("", core.reports.single().seen)
+    }
+
+    /** Снятая заявка остаётся в списке, только пока на телефоне есть неотправленное. */
+    @Test fun unsentWorkIsTextPhotoOrQueuedAction() = runBlocking {
+        assertEquals(emptySet<Long>(), repository.unsentWork(profile))
+        repository.enqueueCompletion(profile, app, "Заменил кран", performedAt = 1_000L)
+        assertEquals(setOf(app.id), repository.unsentWork(profile))
+        assertEquals(PassResult.COMPLETE, run(FakeCore(app)))
+        assertEquals("текст отправленного отчёта в черновике не в счёт", emptySet<Long>(), repository.unsentWork(profile))
+        photo(1)
+        assertEquals(setOf(app.id), repository.unsentWork(profile))
+        repository.saveDraftText(profile, 42, "", "Начал писать")
+        assertEquals(setOf(app.id, 42L), repository.unsentWork(profile))
     }
 
     @Test fun taskThatCameBackIsShownInFullAgain() = runBlocking {

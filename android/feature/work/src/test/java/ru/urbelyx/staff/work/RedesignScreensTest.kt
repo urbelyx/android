@@ -75,7 +75,7 @@ class RedesignScreensTest {
 
     private fun task(id: Long, topic: String, address: String, due: String, status: String = "new", report: String = "") = WorkerApplication(
         id = id, publicNumber = "$id", topic = topic, priority = "normal", status = status, address = address,
-        description = "Синтетическая заявка для снимка экрана", dueAt = due, departmentName = "ЖЭУ №1", departmentPhone = "+70000000000",
+        description = "", dueAt = due, departmentName = "ЖЭУ №1", departmentPhone = "+70000000000",
         completionReportState = report, completionResult = "", createdAt = "2026-11-19T09:00:00+05:00", updatedAt = "2026-11-19T10:00:00+05:00",
     )
 
@@ -88,7 +88,7 @@ class RedesignScreensTest {
     )
 
     private fun foreman(id: Long, topic: String, address: String, due: String, status: String, assignee: String?, department: String = "ЖЭУ №1") = ForemanApplication(
-        id = id, publicNumber = "$id", status = status, priority = "normal", topic = topic, address = address, description = "Синтетическая заявка",
+        id = id, publicNumber = "$id", status = status, priority = "normal", topic = topic, address = address, description = "",
         createdAt = "2026-11-19T09:00:00+05:00", updatedAt = "2026-11-19T10:00:00+05:00", dueAt = due, departmentId = 1, departmentName = department,
         assigneeUserId = assignee?.let { 7 }, assigneeName = assignee.orEmpty(), completionReportState = if (status == "awaiting_review") "pending" else "",
     )

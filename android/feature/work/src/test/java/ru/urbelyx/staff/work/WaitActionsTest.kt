@@ -132,8 +132,14 @@ class WaitActionsTest {
 
     @Test fun markSaysWhatAndUntilWhen() {
         compose.setContent { StaffUiTheme { WaitMark(TaskWait("material", "2030-12-30", "насос", "Пётр")) } }
-        listOf("Ждёт материал до 30.12", "насос", "Пётр").forEach { compose.onNodeWithText(it).assertExists() }
-        assertEquals("Ждёт материал до 30.12. Заявка отложена.", waitNotice(TaskWait("material", "2030-12-30")))
+        listOf("Ждёт материал до 30.12.2030", "насос", "Пётр").forEach { compose.onNodeWithText(it).assertExists() }
+        assertEquals("Ждёт материал до 30.12.2030. Заявка отложена.", waitNotice(TaskWait("material", "2030-12-30")))
         assertTrue(waitNotice(null).startsWith("Не отложено"))
+    }
+
+    @Test fun yearIsSaidOnlyWhenItIsNotThisOne() {
+        val today = LocalDate.of(2026, 12, 31)
+        assertEquals("31 декабря, четверг", waitDayText(today, today))
+        assertEquals("3 декабря 2027, пятница", waitDayText(LocalDate.of(2027, 12, 3), today))
     }
 }

@@ -229,11 +229,10 @@ fun DetailScreen(
             }
             }
         }
-        if (error != null) item { ErrorMessage(error) }
-        if (notice != null) item { SuccessMessage(notice) }
     }
     // Над главной кнопкой, а не в конце карточки: человек только что нажал «Отправить» и должен увидеть, что тревога не ушла.
     if (wordsStuck) DangerByPhone(stuck = true, departmentPhone = task.departmentPhone, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    PinnedMessages(error, notice)
     // The main action stays at the thumb on the first screen; the rest of the card scrolls above it.
     when {
         canStart -> ActionBar(

@@ -115,6 +115,8 @@ import ru.urbelyx.staff.offline.toApplication
 
 /** Как часто открытое приложение перечитывает сигналы. */
 private const val SIGNALS_REFRESH_MS = 20_000L
+/** Очередь службы перечитывается не чаще: у начальника это сотни заявок. */
+private const val QUEUE_REFRESH_MS = 55_000L
 /** Без связи и при ошибках ядро спрашиваем реже, но не реже раза в минуту: иначе возвращение связи заметили бы слишком поздно. */
 private const val SIGNALS_REFRESH_LONGEST_MS = 60_000L
 private const val SIGNALS_SECTION = "signals"
@@ -186,6 +188,8 @@ fun WorkApp(
     var token by remember { mutableStateOf<String?>(null) }
     var applications by remember { mutableStateOf<List<WorkerApplication>>(emptyList()) }
     var staleApplications by remember { mutableStateOf<List<WorkerApplication>>(emptyList()) }
+    // Сняты или закрыты, но с неотправленным на телефоне. Остальные снятые работнику не показываем: делать с ними нечего.
+    var goneApplications by remember { mutableStateOf<List<WorkerApplication>>(emptyList()) }
     val offers = remember { WorkerOffersState() }
     var selected by remember { mutableStateOf<ApplicationDetails?>(null) }
     var foremanSelected by remember { mutableStateOf<ForemanApplication?>(null) }
@@ -294,10 +298,12 @@ fun WorkApp(
         val cached = withContext(Dispatchers.IO) { offlineRepository.cachedApplications(key) }
         val freshCutoff = System.currentTimeMillis() - WorkerOfflineRepository.CACHE_ACTIVE_TTL_MILLIS
         val active = cached.filter { it.assignmentState == "ACTIVE" && it.cachedAt >= freshCutoff }
-        val stale = cached - active.toSet()
+        val (stale, gone) = (cached - active.toSet()).partition { it.assignmentState == "ACTIVE" }
+        val unsent = if (gone.isEmpty()) emptySet() else withContext(Dispatchers.IO) { offlineRepository.unsentWork(key) }
         applications = active.map { offlineRepository.withWait(it) }
         dataAt = active.minOfOrNull { it.cachedAt }
         staleApplications = stale.map { it.toApplication() }
+        goneApplications = gone.filter { it.applicationId in unsent }.map { it.toApplication() }
     }
     suspend fun refreshList() {
         val activeApi = api ?: throw IllegalArgumentException(appContext.getString(R.string.staff_no_server_profile))
@@ -772,6 +778,46 @@ fun WorkApp(
             if (failure is IOException) offlineMode = true
         }
     }
+    var queueReadAt by remember(staffSession?.id) { mutableStateOf(0L) }
+    /**
+     * То же для начальника, мастера и диспетчера: новая заявка и чужое решение видны без «Обновить». Реже, чем у работника:
+     * очередь всех служб большая. Кладём ответ только в тот список, который был на экране при запросе.
+     */
+    suspend fun refreshQueueQuietly() {
+        val activeApi = staffApi ?: return
+        val activeToken = token ?: return
+        val departmentId = foremanDepartmentId ?: return
+        val filter = queueFilter
+        val before = foremanApplications
+        if (android.os.SystemClock.elapsedRealtime() - queueReadAt < QUEUE_REFRESH_MS) return
+        try {
+            quietRefresh.run(
+                allowed = {
+                    staffSession != null && !workersAreHome(staffSession) && token == activeToken && area in setOf(StaffArea.HOME, StaffArea.WORK) &&
+                        foremanSelected == null && !workersOpen && signals.tab == null && !sectionState.isOpen && reports.open == null &&
+                        !newTask.shownTo(staffSession?.id?.toString()) && !busy && !loading && !offlineMode && !missedUpdates.pending &&
+                        foremanDepartmentId == departmentId && queueFilter == filter && foremanListScope == "$departmentId:$filter" && foremanApplications === before
+                },
+                load = {
+                    withContext(Dispatchers.IO) {
+                        val counts = if (staffSession?.capabilities?.contains("queue.read") == true) runCatching { activeApi.queueCountsAtOnce(activeToken, departmentId) }.getOrNull() else null
+                        activeApi.wholeQueue(activeToken, departmentId, filter) to counts
+                    }
+                },
+            ) { (queue, counts) ->
+                queueReadAt = android.os.SystemClock.elapsedRealtime()
+                foremanApplications = queue.items; foremanCutFrom = queue.cutFrom
+                counts?.let { foremanCounts = it }
+                staffProfileKey?.let { key -> runCatching { withContext(Dispatchers.IO) { offlineRepository.staffLists.saveQueue(key, departmentId, filter, queue) } } }
+            }
+        } catch (cancelled: CancellationException) { throw cancelled
+        } catch (failure: Exception) {
+            if (token != activeToken) return
+            if (failure is WorkerApiException && failure.status == 401) { applyUnauthorized(failure); return }
+            missedUpdates.missed()
+            if (failure is IOException) offlineMode = true
+        }
+    }
     // Заявку или отчёт закрыли: пока они были открыты, список не обновлялся.
     val workerListShown = selected == null && reports.open == null
     LaunchedEffect(workerListShown) { quietRefresh.outdated(); if (workerListShown) refreshListQuietly() }
@@ -802,7 +848,7 @@ fun WorkApp(
                 }
                 // Ядро снова отвечает: список и отметку обновляем сами.
                 else if (offlineMode || missedUpdates.pending) catchUp()
-                else refreshListQuietly()
+                else { refreshListQuietly(); refreshQueueQuietly() }
             }
             delay(pace.next(succeeded = !signals.stale && !offlineMode && !missedUpdates.pending))
         }
@@ -1369,6 +1415,7 @@ fun WorkApp(
                                         profileKey?.let {
                                             withContext(Dispatchers.IO) { offlineRepository.saveApplication(it, detail.application) }
                                             staleApplications = staleApplications.filterNot { stale -> stale.id == task.id }
+                                            goneApplications = goneApplications.filterNot { gone -> gone.id == task.id }
                                         }
                                     } catch (failure: IOException) { openSaved(failure)
                                     } catch (failure: WorkerApiException) {
@@ -1380,7 +1427,6 @@ fun WorkApp(
                                                 offlineRepository.cachedApplication(key, task.id)?.let {
                                                     selected = ApplicationDetails(it, emptyList())
                                                     selectedAssignmentState = "REVOKED"
-                                                    offlineMode = true
                                                     error = if (failure.isApplicationTransferred) {
                                                         appContext.getString(R.string.staff_application_transferred, failure.message)
                                                     } else appContext.getString(R.string.staff_revoke_draft_preserved)
@@ -2078,6 +2124,7 @@ fun WorkApp(
                                 try {
                                     val key = profileKey ?: error("Профиль не подтверждён")
                                     val op = withContext(Dispatchers.IO) { offlineRepository.enqueueProgress(key, selected!!.application, report) }
+                                    cachedDraft = withContext(draftWriter) { offlineRepository.draft(key, id) }
                                     WorkerOutboxSyncWorker.enqueue(appContext, key, session!!.login)
                                     noticeOperationId = op.operationId
                                     notice = appContext.getString(R.string.staff_saved_on_phone)
@@ -2112,8 +2159,8 @@ fun WorkApp(
                             ResidentTalkCard(talk, enabled = true, loadPhoto = { photoId, small -> api!!.residentPhoto(token!!, selected!!.application.id, photoId, small) }, onRead = null)
                         } },
                         reports = reportsSlot("Отчёты по заявке", reports.ofTask),
-                        waiting = selected!!.application.takeIf { selectedAssignmentState == "ACTIVE" && !offlineMode && canWait(it.status, it.priority) }?.let { task -> @Composable {
-                            WaitActions(task.id, task.wait, enabled = !busy && !loading,
+                        waiting = selected!!.application.takeIf { selectedAssignmentState == "ACTIVE" && canWait(it.status, it.priority) }?.let { task -> @Composable {
+                            WaitActions(task.id, task.wait, enabled = !busy && !loading && !offlineMode, offline = offlineMode,
                                 onWait = { reason, until, note -> runWait("wait:${reason.code}:$until:$note") { activeApi, activeToken, id, key -> activeApi.waitTask(activeToken, id, reason, until, note, key) } },
                                 onResume = { runWait("resume") { activeApi, activeToken, id, key -> activeApi.resumeTask(activeToken, id, key) } })
                         } },
@@ -2124,6 +2171,7 @@ fun WorkApp(
                         StaffArea.HOME, StaffArea.WORK -> WorkerTasksScreen(
                             tasks = applications,
                             staleTasks = staleApplications,
+                            goneTasks = goneApplications,
                             unsentApplicationIds = pendingSummary.items.mapTo(mutableSetOf()) { it.applicationId },
                             busy = loading,
                             error = error,

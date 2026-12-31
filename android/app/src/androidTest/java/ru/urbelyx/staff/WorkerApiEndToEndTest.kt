@@ -8,6 +8,7 @@ import android.graphics.RectF
 import android.content.ContentValues
 import android.view.inputmethod.InputMethodManager
 import android.provider.MediaStore
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
@@ -215,7 +216,8 @@ class WorkerApiEndToEndTest {
         compose.waitUntil(15_000) { compose.onAllNodesWithTag("worker_result_field").fetchSemanticsNodes().isNotEmpty() }
         compose.waitUntil(15_000) {
             try {
-                compose.onNodeWithTag("worker_progress_field").assertTextContains(progress)
+                // Запись уже в очереди: в поле её нет, второй раз случайно не отправить.
+                compose.onAllNodes(androidx.compose.ui.test.hasTestTag("worker_progress_field") and androidx.compose.ui.test.hasText(progress)).assertCountEquals(0)
                 compose.onNodeWithTag("worker_result_field").assertTextContains(report)
                 true
             } catch (_: AssertionError) { false }
