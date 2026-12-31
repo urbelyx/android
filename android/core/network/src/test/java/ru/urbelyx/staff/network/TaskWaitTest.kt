@@ -53,6 +53,16 @@ class TaskWaitTest {
         assertNull(TaskWait.fromJson(JSONObject("""{"wait":null}""").optJSONObject("wait")))
     }
 
+    /** Работу отдали подрядчику: заявка открыта, видно, кто работает. Без поля (прежнее ядро) — пусто. */
+    @Test
+    fun partnerWorkIsShown() {
+        val given = JSONObject(CoreStub.task("assigned", ""","partnerWork":{"partnerTitle":"Лифтовая"}"""))
+        assertEquals("Лифтовая", CoreTasks.toWorker(given).partner)
+        assertEquals("Лифтовая", CoreTasks.toForeman(given).partner)
+        assertEquals("", CoreTasks.toWorker(JSONObject(CoreStub.task("assigned", ""","partnerWork":null"""))).partner)
+        assertEquals("", CoreTasks.toForeman(JSONObject(CoreStub.task("assigned"))).partner)
+    }
+
     @Test
     fun wordsAndSavedCopy() {
         assertEquals("Отложена до 02.01.2031", TaskWait("no_time", "2031-01-02").text())

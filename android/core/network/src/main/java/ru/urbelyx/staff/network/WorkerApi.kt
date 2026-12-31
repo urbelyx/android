@@ -35,6 +35,8 @@ data class WorkerApplication(
     val residentPhone: String = "",
     /** Отложена с причиной и днём возврата; null — не ждёт. */
     val wait: TaskWait? = null,
+    /** Работу делает другая организация, заявка при этом открыта: результат проверяем мы. Пусто — делаем сами. */
+    val partner: String = "",
 )
 
 data class WorkerAttachment(val id: Long, val url: String, val clientOperationId: String? = null)
