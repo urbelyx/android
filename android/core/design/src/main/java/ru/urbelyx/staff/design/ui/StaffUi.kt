@@ -2,6 +2,7 @@
 
 package ru.urbelyx.staff.design.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
@@ -99,12 +100,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ru.urbelyx.staff.brand.Brand
 import ru.urbelyx.staff.model.Destination
 
 /*
@@ -680,12 +684,18 @@ fun ru.urbelyx.staff.model.CardAction.label(): String = when (this) {
 
 // ---------- brand and side menu (redesign approved 19.11.2026) ----------
 
-/** Знак Urbelyx в плитке и надпись «urbelyx / ПРО»: вход и шапка бокового меню. */
+/** Логотип приложения: вход и шапка бокового меню. Свой у каждого набора (core:brand); у Urbelyx — знак в плитке и надпись «urbelyx / ПРО». */
 @Composable
-fun BrandHeader(modifier: Modifier = Modifier) {
+fun BrandHeader(modifier: Modifier = Modifier, logoHeight: androidx.compose.ui.unit.Dp = 46.dp) {
+    val logo = Brand.logo(dark = p == DarkPalette)
+    if (logo != null) {
+        // FillHeight: ширину даёт рисунок, иначе он остался бы в своём размере внутри более высокой рамки.
+        Image(painterResource(logo), contentDescription = Brand.NAME, modifier = modifier.height(logoHeight), contentScale = ContentScale.FillHeight)
+        return
+    }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(p.accent), contentAlignment = Alignment.Center) {
-            Icon(androidx.compose.ui.res.painterResource(ru.urbelyx.staff.design.R.drawable.urbelyx_mark), contentDescription = "Urbelyx",
+            Icon(painterResource(ru.urbelyx.staff.design.R.drawable.urbelyx_mark), contentDescription = "Urbelyx",
                 tint = p.onAccent, modifier = Modifier.size(width = 27.dp, height = 31.dp))
         }
         Spacer(Modifier.width(12.dp))

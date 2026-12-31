@@ -56,7 +56,7 @@ class LoginCodeScreenTest {
         val sent = mutableListOf<String>()
         open(scanned = "https://example.test/12345678") { sent += it }
         compose.onNodeWithTag("login_code_scan").performClick()
-        compose.onNodeWithText("Это не QR-код входа Urbelyx", substring = true).assertExists()
+        compose.onNodeWithText("Это не QR-код входа в ${ru.urbelyx.staff.brand.Brand.IN_TEXT}.", substring = true).assertExists()
         assertEquals(emptyList<String>(), sent)
     }
 

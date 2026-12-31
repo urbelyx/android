@@ -1,0 +1,6 @@
+<resources>
+    <!-- Подпись под значком; то же, что Brand.NAME. -->
+    <string name="staff_brand_name">Ядро</string>
+    <!-- Кружок значка в уведомлении. -->
+    <color name="staff_brand_notification">#19AEBE</color>
+</resources>

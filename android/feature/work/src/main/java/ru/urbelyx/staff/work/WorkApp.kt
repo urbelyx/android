@@ -75,6 +75,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import java.io.IOException
+import ru.urbelyx.staff.brand.Brand
 import ru.urbelyx.staff.design.StaffArea
 import ru.urbelyx.staff.design.StaffBottomNavigation
 import ru.urbelyx.staff.design.StaffColors
@@ -1368,7 +1369,7 @@ fun WorkApp(
                     onSelect = { closeMenu(); area = if (it == ru.urbelyx.staff.model.Destination.MORE) StaffArea.MORE else StaffArea.WORK },
                     pending = pendingSummary.waiting,
                     onPending = { closeMenu(); syncSheetOpen = true },
-                    version = "Urbelyx Про $appVersionName",
+                    version = "${Brand.NAME} $appVersionName",
                 )
             } else if (session != null && staffSession != null) {
                 val staff = staffSession!!
@@ -1410,7 +1411,7 @@ fun WorkApp(
                     },
                     pending = staffPendingSummary.waiting,
                     onPending = { closeMenu(); syncSheetOpen = true },
-                    version = "Urbelyx Про $appVersionName",
+                    version = "${Brand.NAME} $appVersionName",
                 )
             }
             // До входа — пустое меню той же ширины: размер меню не меняется после входа.
@@ -1539,7 +1540,7 @@ fun WorkApp(
                         title = { Text(if (update.mandatory) "Требуется обновление" else "Доступно обновление") },
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Urbelyx Staff ${update.version}")
+                                Text("${Brand.NAME} ${update.version}")
                                 LazyColumn(Modifier.heightIn(max = 240.dp)) {
                                     items(update.changelog.size) { index -> Text("• ${update.changelog[index]}") }
                                 }

@@ -189,7 +189,7 @@ class MainActivity : FragmentActivity() {
             waitingForInstallPermission = false
             installAfterPermission?.also { installAfterPermission = null; installUpdate(it) }
         } else if (waitingForInstallPermission) {
-            Toast.makeText(this, "Разрешите установку приложений для Urbelyx Про и вернитесь сюда — установка продолжится.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Разрешите установку приложений для ${ru.urbelyx.staff.brand.Brand.IN_TEXT} и вернитесь сюда — установка продолжится.", Toast.LENGTH_LONG).show()
         }
     }
 

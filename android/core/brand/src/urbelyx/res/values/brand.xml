@@ -1,0 +1,7 @@
+<resources>
+    <!-- Подпись под значком; то же, что Brand.NAME. -->
+    <string name="staff_brand_name">Urbelyx Про</string>
+    <!-- Кружок значка в уведомлении. -->
+    <color name="staff_brand_notification">#167D78</color>
+    <color name="staff_icon_background">#167D78</color>
+</resources>

@@ -5,6 +5,7 @@
 # 3) сверяет коммит, зашитый в APK, с develop и что на эмуляторе стоит именно этот файл — иначе останавливается;
 # 4) открывает приложение и снимает экран входа.
 # Запуск: scripts/emulator-install.sh [папка для снимка]   (по умолчанию ~/Downloads/urbelyx-app-shots)
+# STAFF_BRAND=yadro — с названием и рисунками «Ядро» (core/brand); без него обычные.
 set -euo pipefail
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -42,7 +43,7 @@ done
 left="$(adb shell pm list packages | tr -d '\r' | grep -i urbelyx || true)"
 [ -z "$left" ] || { echo "Не удалились: $left"; exit 1; }
 
-(cd "$work/src/android" && ./gradlew -q --no-daemon :app:assembleDebug)
+(cd "$work/src/android" && ./gradlew -q --no-daemon :app:assembleDebug ${STAFF_BRAND:+-PstaffBrand="$STAFF_BRAND"})
 apk="$(ls "$work"/src/android/app/build/outputs/apk/debug/*.apk | head -1)"
 
 built="$(unzip -p "$apk" assets/build-commit.txt)"

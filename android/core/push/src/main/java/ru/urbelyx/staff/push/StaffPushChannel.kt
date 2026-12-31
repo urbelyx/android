@@ -3,6 +3,7 @@ package ru.urbelyx.staff.push
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import ru.urbelyx.staff.brand.Brand
 
 /**
  * Каналы Android: по одному на вид уведомления, чтобы человек мог выключить неважное и оставить срочное.
@@ -20,7 +21,7 @@ enum class StaffPushChannel(val id: String, val title: String, val description: 
     ESCALATED("escalated", "Просрочки и назначения", "Заявка просрочена, никто не взял или нужно решение ответственного", true),
     POWER_JOB("power_job", "Задачи электромонтёру", "Отключить или подключить свет по реестру должников", true),
     TRANSFER("transfer", "Передача заявок", "Заявку передают другому исполнителю или службе", false),
-    APP_UPDATE("app_update", "Обновления приложения", "Вышла новая версия Urbelyx Про", false),
+    APP_UPDATE("app_update", "Обновления приложения", "Вышла новая версия ${Brand.IN_TEXT}", false),
     OTHER("other", "Прочие уведомления", "Другие рабочие события", false);
 
     companion object {
