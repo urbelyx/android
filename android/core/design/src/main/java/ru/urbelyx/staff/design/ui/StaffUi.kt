@@ -453,6 +453,8 @@ data class Req(
     val wholeTopic: Boolean = false,
     /** «Ждёт материал до 30.12» — отложена. null — не ждёт. */
     val waiting: String? = null,
+    /** Слова диспетчера у заявки, которую ещё не приняли. */
+    val note: String = "",
 )
 
 private val ICON_SLOT = 22.dp
@@ -485,6 +487,10 @@ fun RequestCard(r: Req, modifier: Modifier = Modifier, assigneeTag: String? = nu
                     // Высота — как у первой строки названия: растёт со шрифтом, поэтому метка не обрезается.
                     Box(Modifier.height(with(LocalDensity.current) { 22.sp.toDp() }), contentAlignment = Alignment.Center) { CardStatus(r.status, r.tone, r.overdue) }
                 }
+            }
+            if (r.note.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(r.note, Modifier.testTag("request_note"), color = p.ink, fontSize = 14.sp, lineHeight = 20.sp)
             }
             if (r.urgent != null || r.unsent || r.waiting != null) {
                 Spacer(Modifier.height(6.dp))

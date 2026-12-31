@@ -35,7 +35,7 @@ class CoreHistoryTest {
     fun everyActionHasItsWords() {
         val actions = """created assign take start complete confirm return resolve referral transfer cancel classify escalate outage_check outage_off
             outage_link outage_repair note edit handover_request handover_decline handover_dispute handover_withdraw handover_keep handover_close offered
-            offer_declined offers_closed dispatch_waiting dispatch_alerted complexity report_received report_held report_confirmed report_other_work
+            offer_declined offers_closed dispatch_waiting dispatch_alerted complexity offer_note report_received report_held report_confirmed report_other_work
             report_taken report_opinion report_accepted report_rejected report_recheck triage triage_release signal_accepted signal_released
             signal_handover emergency_confirmed emergency_dismissed emergency_resolved danger_resolved danger_dismissed dangers_merged danger_split
             partner_work partner_work_ended split wait wait_ended emergency photo_added photo_removed resident_reply resident_message resident_rated report_moved report_replaced"""
