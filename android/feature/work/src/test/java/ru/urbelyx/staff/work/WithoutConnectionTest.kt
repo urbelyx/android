@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import java.time.Instant
@@ -165,7 +166,7 @@ class WithoutConnectionTest {
         assertEquals(listOf("Отправить", "Исправить", null), listOf(row(true, "Ждала").action?.first, row(false, "Отказ").action?.first, row(false, null).action?.first))
         show { SyncSheet(offline = false, rows = listOf(row(true, "Ждала")), onDismiss = {}) {} }
         compose.onNodeWithText("Нужно проверить").assertExists()
-        compose.onNodeWithTag("sync_action_0").performClick()
+        compose.onNodeWithTag("sync_action_0").performScrollTo().performClick()
         assertEquals(1, acted)
     }
 
