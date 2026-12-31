@@ -62,9 +62,11 @@ import ru.urbelyx.staff.design.ui.StaffFieldShape
 import ru.urbelyx.staff.design.ui.staffFieldColors
 import ru.urbelyx.staff.design.ui.staffPalette
 import ru.urbelyx.staff.network.AccountCard
+import ru.urbelyx.staff.network.AccountDebt
 import ru.urbelyx.staff.network.AccountLink
 import ru.urbelyx.staff.network.AccountMeter
 import ru.urbelyx.staff.network.AccountPhone
+import ru.urbelyx.staff.network.AccountReceipt
 import ru.urbelyx.staff.network.HouseCard
 import ru.urbelyx.staff.network.HouseChatInfo
 import ru.urbelyx.staff.network.HouseRecordLine
@@ -255,6 +257,21 @@ internal fun AccountScreen(panel: PanelState, id: String, source: ResidentsSourc
     LoadedCard(load, panel::reload) { card -> AccountBody(card, onTask) { house -> panel.show(PanelCard(PanelPage.HOUSE, house)) } }
 }
 
+/** Долг словами; null — долга нет. Кому сумма не положена, ядро отдаёт только число месяцев. */
+internal fun residentDebt(debt: AccountDebt?): String? {
+    val amount = debt?.amount
+    return when {
+        debt == null -> null
+        amount == null -> if (debt.months > 0) "Есть, не оплачено месяцев: ${debt.months}" else null
+        amount > 0 -> "${rubles(amount)}, не оплачено месяцев: ${debt.months}"
+        else -> null
+    }
+}
+
+internal fun receiptLine(receipt: AccountReceipt): String? =
+    listOfNotNull(receipt.toPay?.let { "к оплате ${rubles(it)}" }, receipt.charged?.let { "начислено ${rubles(it)}" })
+        .takeIf { it.isNotEmpty() }?.joinToString(", ")?.replaceFirstChar(Char::uppercase)
+
 @Composable
 private fun AccountBody(card: AccountCard, onTask: (Long) -> Unit, onHouse: (String) -> Unit) {
     val p = staffPalette
@@ -274,10 +291,10 @@ private fun AccountBody(card: AccountCard, onTask: (Long) -> Unit, onHouse: (Str
         InfoField("Бот", BOT[card.botLink] ?: "Не привязан")
     }
     Panel {
-        val debt = card.debt?.takeIf { it.amount > 0 }
-        InfoField("Долг", debt?.let { "${rubles(it.amount)}, не оплачено месяцев: ${it.months}" } ?: "Нет", valueColor = if (debt != null) p.danger else null)
+        val debt = residentDebt(card.debt)
+        InfoField("Долг", debt ?: "Нет", valueColor = if (debt != null) p.danger else null)
         card.debt?.powerOffSince?.let { InfoField("Свет отключён с", panelDay(it), valueColor = p.danger) }
-        card.receipt?.let { InfoField("Квитанция за ${panelMonth(it.period)}", "К оплате ${rubles(it.toPay)}" + it.charged?.let { sum -> ", начислено ${rubles(sum)}" }.orEmpty()) }
+        card.receipt?.let { r -> receiptLine(r)?.let { InfoField("Квитанция за ${panelMonth(r.period)}", it) } }
     }
     LinesBlock("Счётчики", card.meters) { MeterLine(it) }
     TasksBlock("Заявки по адресу", card.tasks, onTask)
@@ -358,7 +375,7 @@ private fun HouseBody(house: HouseCard) {
         listOfNotNull(house.floors?.let { "этажей $it" }, house.entrances?.let { "подъездов $it" }, house.builtYear?.let { "год постройки $it" })
             .takeIf { it.isNotEmpty() }?.let { InfoField("Дом", it.joinToString(", ").replaceFirstChar { first -> first.uppercase() }) }
         InfoField("Лицевых счетов", house.accounts.toString())
-        InfoField("Должники", if (house.debtorAccounts > 0) "${house.debtorAccounts} сч., всего ${rubles(house.debtorAmount)}" else "Нет")
+        InfoField("Должники", if (house.debtorAccounts > 0) "${house.debtorAccounts} сч." + house.debtorAmount?.let { ", всего ${rubles(it)}" }.orEmpty() else "Нет")
         InfoField("Счётчиков с просроченной поверкой", house.metersOverdue.toString(), valueColor = if (house.metersOverdue > 0) p.danger else null)
         InfoField("Открытых заявок", house.openTasks.toString())
     }
