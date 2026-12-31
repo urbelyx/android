@@ -48,11 +48,14 @@ import ru.urbelyx.staff.network.StaffModule
 import ru.urbelyx.staff.network.StandInFields
 import ru.urbelyx.staff.network.StandInPower
 import ru.urbelyx.staff.network.StandInRow
+import ru.urbelyx.staff.network.WorkerApiException
 
 /** Выдуманные службы и назначения. */
 internal class FakeStandIns(var power: StandInPower = StandInPower.FULL) : StandInsSource {
     val asked = CopyOnWriteArrayList<String>()
     var fail: Exception? = null
+    /** Эти полномочия ядро уже записало. */
+    var given = emptySet<String>()
     private fun ask(what: String) { asked += what; if (what.substringBefore(' ') in setOf("create", "end", "order", "give", "endPower")) fail?.let { throw it } }
     private fun row(id: String, kind: String, state: String = "active", end: String? = "2030-01-14T19:00:00Z") =
         StandInRow(id, "s1", "p2", "Пётр Образцов", kind, state, "2029-12-31T19:00:00Z", end, "Приказ 7", null, null, false)
@@ -71,7 +74,10 @@ internal class FakeStandIns(var power: StandInPower = StandInPower.FULL) : Stand
     override fun powers(): List<StandInRow> { ask("powers"); return listOf(row("d1", "outage_register", end = null)) }
     override fun people() = listOf(StaffMember("p1", "Я Сам", mapOf("s1" to "master"), true), StaffMember("p2", "Пётр Образцов", mapOf("s1" to "worker"), false),
         StaffMember("p3", "Анна Примерова", mapOf("s1" to "master"), false), StaffMember("p9", "Иван Начальник", mapOf("s1" to "chief"), false))
-    override fun givePower(fields: StandInFields, serviceId: String?, toDeputy: Boolean) = ask("give ${fields.kind} $serviceId $toDeputy")
+    override fun givePower(fields: StandInFields, serviceId: String?, toDeputy: Boolean) {
+        ask("give ${fields.kind} $serviceId $toDeputy")
+        if (fields.kind in given) throw WorkerApiException(409, "Такое назначение на этот срок уже есть", "already_assigned")
+    }
     override fun endPower(id: String, reason: String) = ask("endPower $id $reason")
 }
 
@@ -206,6 +212,15 @@ class StandInsScreensTest {
         openPower(); panel.standIns.edit(StandInDraft.POWER) { copy(person = "p2", where = StandInTexts.ORG, kinds = setOf("outage_close", "outage_register"), reason = "Приказ") }
         show(); ready("power_send"); press("power_send"); until { panel.card == null }
         assertEquals(listOf("give outage_register null false", "give outage_close null false"), source.asked.filter { it.startsWith("give") })
+    }
+
+    /** Ответ на первое полномочие потерялся, а запись прошла: повтор обязан дать остальные и сказать, что уже было. */
+    @Test fun repeatGivesTheRestWhenOneIsAlreadyThere() {
+        source.given = setOf("outage_register")
+        openPower(); panel.standIns.edit(StandInDraft.POWER) { copy(person = "p2", where = StandInTexts.ORG, kinds = setOf("outage_close", "outage_register"), reason = "Приказ") }
+        show(); ready("power_send"); press("power_send"); until { panel.card == null }
+        assertEquals(listOf("give outage_register null false", "give outage_close null false"), source.asked.filter { it.startsWith("give") })
+        assertEquals("Уже было: регистрировать. Проверьте срок в списке.", panel.standIns.notice)
     }
 
     @Test fun draftSurvivesRecreation() {

@@ -53,6 +53,7 @@ import ru.urbelyx.staff.network.ServiceDuty
 import ru.urbelyx.staff.network.ServiceStandIns
 import ru.urbelyx.staff.network.StandInPower
 import ru.urbelyx.staff.network.StandInRow
+import ru.urbelyx.staff.network.WorkerApiException
 
 private val CardShape = RoundedCornerShape(16.dp)
 
@@ -185,7 +186,7 @@ private fun StandInCard(row: StandInRow, where: String?, canEnd: Boolean, state:
     Panel {
         Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).testTag("standin_row_${row.id}"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(row.personName, color = p.ink, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
-            Text(StandInTexts.kind(row.kind) + where?.let { ": $it" }.orEmpty() + if (row.toDeputy) ", и заместителю" else "", color = p.ink, fontSize = 16.sp, lineHeight = 22.sp)
+            Text(StandInTexts.kind(row.kind).replaceFirstChar { it.uppercase() } + where?.let { ": $it" }.orEmpty() + if (row.toDeputy) ", и заместителю" else "", color = p.ink, fontSize = 16.sp, lineHeight = 22.sp)
             Text("${StandInTexts.state(row)}, ${StandInTexts.term(row)}", color = p.muted, fontSize = 14.sp, lineHeight = 20.sp)
             Text("Основание: ${row.reason}", color = p.muted, fontSize = 14.sp, lineHeight = 20.sp)
             row.endReason?.let { Text("Почему прекращено: $it", color = p.muted, fontSize = 14.sp, lineHeight = 20.sp) }
@@ -334,11 +335,17 @@ internal fun PowerFormScreen(panel: PanelState, source: StandInsSource, onSigned
     FormPage(state.error, if (state.busy) "Отправляем…" else "Дать полномочие", "power_send", enabled && draft.person.isNotEmpty() && draft.where.isNotEmpty() && draft.kinds.isNotEmpty() && draft.reason.isNotBlank() && !draft.wrongDates, onSend = {
         scope.launch {
             // Уже выданное снимаем с выбора: повтор после отказа не споткнётся о него.
-            for (kind in StandInTexts.POWERS.map { it.first }.filter { it in draft.kinds }) {
-                if (!state.send(onSignedOut) { source.givePower(draft.fields(kind), draft.where.takeIf { inService }, draft.toDeputy) }) return@launch
+            // Ядро ответило «уже есть» (например, прошлый ответ потерялся): остальные выбранные всё равно даём, а об этом говорим.
+            val before = mutableListOf<String>()
+            for ((kind, title) in StandInTexts.POWERS.filter { it.first in draft.kinds }) {
+                if (!state.send(onSignedOut) {
+                        try { source.givePower(draft.fields(kind), draft.where.takeIf { inService }, draft.toDeputy) }
+                        catch (refused: WorkerApiException) { if (refused.code != "already_assigned") throw refused; before += title }
+                    }) return@launch
                 edit { copy(kinds = kinds - kind) }
             }
-            state.dropDraft(key); panel.back(); state.say("Полномочия даны.")
+            state.dropDraft(key); panel.back()
+            state.say(if (before.isEmpty()) "Полномочия даны." else "Уже было: ${before.joinToString(", ") { it.lowercase() }}. Проверьте срок в списке.")
         }
     }) {
         PersonRow(people.filter { !it.me }.map { it.id to it.name }, draft.person, enabled) { edit { copy(person = it) } }

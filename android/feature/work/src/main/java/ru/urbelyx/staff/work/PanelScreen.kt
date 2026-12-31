@@ -71,7 +71,7 @@ internal fun PanelTopBar(panel: PanelState, modules: List<StaffModule>, name: St
             OutageActKind.CANCEL -> "Отменить запись"
             null -> "Отключение"
         }
-        PanelPage.STAND_IN -> "Замещения службы"
+        PanelPage.STAND_IN -> "Замещения"
         PanelPage.STAND_IN_FORM -> "Назначить"
         PanelPage.STAND_IN_ORDER -> "Порядок замещения"
         PanelPage.POWER_FORM -> "Дать полномочие"
