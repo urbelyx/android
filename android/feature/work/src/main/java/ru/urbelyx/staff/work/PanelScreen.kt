@@ -41,6 +41,9 @@ import java.time.format.DateTimeFormatter
 /** Раздел «Жители» в `GET /me` → modules (CoreSessions). */
 internal const val RESIDENTS_SECTION = "accounts"
 
+/** Раздел «Отключения» там же. */
+internal const val OUTAGES_SECTION = "outages"
+
 /** Шапка раздела: у списка — меню, у карточки — «Назад». */
 @Composable
 internal fun PanelTopBar(panel: PanelState, modules: List<StaffModule>, name: String, network: HeaderNetwork, onNetwork: () -> Unit, onMenu: () -> Unit) {
@@ -48,17 +51,27 @@ internal fun PanelTopBar(panel: PanelState, modules: List<StaffModule>, name: St
     val title = when (card?.page) {
         PanelPage.ACCOUNT -> "Карточка жителя"
         PanelPage.HOUSE -> "Карточка дома"
+        PanelPage.OUTAGE -> "Отключение"
+        PanelPage.OUTAGE_FORM -> if (panel.outages.drafts[card.id]?.editId != null) "Исправить отключение" else "Новое отключение"
+        PanelPage.OUTAGE_ACT -> when (panel.outages.act?.kind) {
+            OutageActKind.RESTORE -> "Восстановлено"
+            OutageActKind.TERMS -> "Сроки и причина"
+            OutageActKind.ADD -> "Дополнить местами"
+            OutageActKind.CANCEL -> "Отменить запись"
+            null -> "Отключение"
+        }
         null -> modules.firstOrNull { it.id == panel.section }?.title.orEmpty()
     }
     StateTopBar(title, name.takeIf { card == null }, network, onNetwork = onNetwork, onBack = if (card != null) ({ panel.back() }) else null, backTag = "panel_back",
         onMenu = onMenu.takeIf { card == null }) {
-        IconButton(onClick = panel::reload, modifier = Modifier.testTag("panel_refresh")) { Icon(Icons.Default.Refresh, contentDescription = "Обновить") }
+        // В форме обновлять нечего: там только набранное.
+        if (card?.page != PanelPage.OUTAGE_FORM && card?.page != PanelPage.OUTAGE_ACT) IconButton(onClick = panel::reload, modifier = Modifier.testTag("panel_refresh")) { Icon(Icons.Default.Refresh, contentDescription = "Обновить") }
     }
 }
 
 /** Содержимое раздела. [error] — почему не открылась заявка, на которую нажали здесь. */
 @Composable
-internal fun PanelScreen(panel: PanelState, modules: List<StaffModule>, residents: ResidentsSource, error: String?, onTask: (Long) -> Unit, onSignedOut: (Exception) -> Unit) {
+internal fun PanelScreen(panel: PanelState, modules: List<StaffModule>, residents: ResidentsSource, outages: OutagesSource, error: String?, onTask: (Long) -> Unit, onSignedOut: (Exception) -> Unit) {
     val rights = modules.firstOrNull { it.id == panel.section }?.capabilities.orEmpty()
     Column(Modifier.fillMaxSize()) {
         error?.let { Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("panel_error")) { ErrorMessage(it) } }
@@ -66,6 +79,10 @@ internal fun PanelScreen(panel: PanelState, modules: List<StaffModule>, resident
         when {
             card?.page == PanelPage.ACCOUNT -> AccountScreen(panel, card.id, residents, onTask, onSignedOut)
             card?.page == PanelPage.HOUSE -> HouseScreen(panel, card.id, residents, onTask, onSignedOut)
+            card?.page == PanelPage.OUTAGE -> OutageScreen(panel, card.id, outages, rights, onTask, onSignedOut)
+            card?.page == PanelPage.OUTAGE_FORM -> OutageFormScreen(panel, card.id, outages, onSignedOut)
+            card?.page == PanelPage.OUTAGE_ACT -> OutageActScreen(panel, card.id, outages, onSignedOut)
+            panel.section == OUTAGES_SECTION -> OutagesScreen(panel, outages, rights, onSignedOut)
             panel.section == RESIDENTS_SECTION -> ResidentsScreen(panel, residents, canDecide = "accounts.confirm" in rights, onSignedOut)
         }
     }

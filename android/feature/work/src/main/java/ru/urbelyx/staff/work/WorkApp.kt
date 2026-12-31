@@ -1761,7 +1761,8 @@ fun WorkApp(
                         onBack = { foremanSelected = null; error = null; notice = null },
                     )
                     session != null && panel.shownTo(staffSession?.id?.toString()) -> PanelScreen(
-                        panel, staffSession!!.modules, residents = remember(staffApi, token) { CoreResidents(staffApi!!, token!!) }, error = error, onTask = ::openSignalTask, onSignedOut = ::applyUnauthorized,
+                        panel, staffSession!!.modules, residents = remember(staffApi, token) { CoreResidents(staffApi!!, token!!) },
+                        outages = remember(staffApi, token) { CoreOutagesSource(staffApi!!, token!!) }, error = error, onTask = ::openSignalTask, onSignedOut = ::applyUnauthorized,
                     )
                     staffSession != null && session != null && sectionState.isOpen -> {
                         val card = sectionState.card

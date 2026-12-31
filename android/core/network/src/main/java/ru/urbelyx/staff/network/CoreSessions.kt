@@ -97,6 +97,15 @@ internal object CoreSessions {
             // «Жители» (GET /accounts): право accounts.view; привязки из бота решает тот, у кого accounts.confirm.
             if (grants.containsKey("accounts.view")) add(StaffModule(CoreAccounts.ID, 1, buildSet { add("accounts.read"); if (grants.containsKey("accounts.confirm")) add("accounts.confirm") },
                 title = "Жители", icon = "people", order = 40, screen = "panel"))
+            // «Отключения» (GET /outages): право outages.view. Завести может тот, кому это назначено; что можно с готовой записью, говорит сама запись (can).
+            if (grants.containsKey("outages.view")) add(StaffModule(CoreOutages.ID, 1, buildSet {
+                add("outages.read")
+                if (grants.containsKey("outages.register")) add("outages.register")
+                if (grants.containsKey("tasks.view")) add("outages.notices")
+                // Связывает обращение с отключением и отдаёт его на ремонт диспетчер: те же права, что в панели.
+                if (grants.containsKey("tasks.resolve")) add("outages.link")
+                if (grants.containsKey("tasks.assign")) add("outages.repair")
+            }, title = "Отключения", icon = "megaphone", order = 42, screen = "panel"))
             // Подсказки ИИ (GET /ai/suggestions, решение — tasks.assign): галочка организации aiSuggestions.
             if (grants.containsKey("tasks.assign") && feature(me, "aiSuggestions")) add(StaffModule("ai", 1, setOf("ai.read")))
         }

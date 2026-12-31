@@ -146,6 +146,7 @@ class StaffMobileApi(
     private val handovers = CoreHandovers(http, tasks)
     private val newTask = CoreNewTask(http)
     private val accounts = CoreAccounts(http)
+    private val outages = CoreOutages(http)
     private val houseInfo = CoreHouseInfo(http)
 
     fun login(login: String, password: String, totp: String, deviceLabel: String = "Urbelyx Staff Android"): StaffMobileSession {
@@ -335,6 +336,25 @@ class StaffMobileApi(
     fun houseRecords(token: String, id: String): List<HouseRecordLine> = houseInfo.records(token, id)
     fun houseChats(token: String, id: String): List<HouseChatInfo> = houseInfo.chats(token, id)
     fun decideAccountLink(token: String, linkId: String, decision: LinkDecision) = accounts.decide(token, linkId, decision)
+
+    // --- Раздел «Отключения». ---
+
+    fun outages(token: String, view: OutageView, cursor: String? = null): OutagePage = outages.list(token, view, cursor)
+    fun outage(token: String, id: String): Outage = outages.get(token, id)
+    fun outageHistory(token: String, id: String): List<OutageEvent> = outages.history(token, id)
+    fun createOutage(token: String, fields: OutageFields): Outage = outages.create(token, fields)
+    fun updateOutage(token: String, id: String, version: Int, fields: OutageFields): Outage = outages.update(token, id, version, fields)
+    fun addOutagePlaces(token: String, seen: Outage, places: List<PlaceInput>): Outage = outages.addPlaces(token, seen, places)
+    fun confirmOutage(token: String, seen: Outage): Outage = outages.confirm(token, seen)
+    fun changeOutageTerms(token: String, seen: Outage, reason: String?, startAt: String?, endAt: String?, note: String): Outage = outages.terms(token, seen, reason, startAt, endAt, note)
+    fun restoreOutage(token: String, seen: Outage, places: List<PlaceInput>?, at: String?, note: String): Outage = outages.restore(token, seen, places, at, note)
+    fun cancelOutage(token: String, seen: Outage, reason: String): Outage = outages.cancel(token, seen, reason)
+    fun outageReports(token: String, id: String): List<OutageReport> = outages.reports(token, id)
+    fun linkOutageReports(token: String, id: String, reports: List<OutageReport>, note: String? = null): List<LinkRefusal> = outages.link(token, id, reports, note)
+    fun repairOutageReport(token: String, report: OutageReport, operationId: String) = outages.repair(token, report, operationId)
+    fun outageNotices(token: String): List<OutageNotice> = outages.notices(token)
+    /** Службы для выбора ответственной. */
+    fun outageServices(token: String): List<HandoverService> = http.json("GET", "/services", token).optJSONArray("items").objects().map { HandoverService(it.getString("id"), it.optString("title")) }
 
     fun attachment(token: String, applicationId: Long, attachmentId: Long, thumbnail: Boolean = true): ByteArray {
         val photo = CoreIds.uuid(attachmentId) ?: throw WorkerApiException(404, "Фото не найдено. Обновите карточку.", "not_found")

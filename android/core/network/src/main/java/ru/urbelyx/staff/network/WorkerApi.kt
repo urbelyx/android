@@ -162,7 +162,7 @@ class WorkerApi(
 
 /** Ошибка ядра: [status] HTTP, [code] — код договора (`stale_version`, `forbidden`…), пусто у старых ответов.
  * [dangerHeard]: отказано, но слова об опасности ядро сохранило и людей позвало — сказать об этом обязательно. */
-class WorkerApiException(val status: Int, override val message: String, val code: String = "", val dangerHeard: Boolean = false) : Exception(message) {
+class WorkerApiException(val status: Int, override val message: String, val code: String = "", val dangerHeard: Boolean = false, /** Ответ целиком, если в отказе есть подробности. */ internal val body: org.json.JSONObject? = null) : Exception(message) {
     /** Заявку передали другому исполнителю или в другую службу; [message] говорит, кому и кто решил. */
     val isApplicationTransferred: Boolean get() = status == 404 && code in setOf(APPLICATION_TRANSFERRED, TASK_TRANSFERRED)
 
