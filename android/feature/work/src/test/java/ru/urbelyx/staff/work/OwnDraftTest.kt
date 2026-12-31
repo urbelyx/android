@@ -35,7 +35,7 @@ class OwnDraftTest {
         val draft = WorkerDraftEntity("p", 1, "", "Заменил кран", 1, 0)
         compose.setContent { StaffUiTheme {
             DetailScreen(details = ApplicationDetails(opened, emptyList()), busy = false, error = null, notice = null, onBack = {}, onStart = {}, onProgress = { _, _ -> },
-                onComplete = { _, _, _, _, _ -> }, draft = draft, queued = emptyList(), attachmentCount = 0, offline = false, onDraftChanged = { _, _ -> },
+                onComplete = { _, _, _, _ -> }, draft = draft, queued = emptyList(), attachmentCount = 0, offline = false, onDraftChanged = { _, _ -> },
                 onPhotosSelected = { _, _ -> }, createCameraCaptureUri = { null }, cleanupCameraCapture = {})
         } }
         compose.onNodeWithTag("application_detail_list").performScrollToNode(hasTestTag("worker_result_field"))

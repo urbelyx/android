@@ -258,6 +258,10 @@ fun ForemanApplicationScreen(
     onAiDecide: (ru.urbelyx.staff.network.AiSuggestion, Boolean) -> Unit = { _, _ -> },
     /** «Без выезда» / «Ответить жителю»; null — у роли нет этих прав, пустого места в карточке нет. */
     extraActions: (@Composable () -> Unit)? = null,
+    /** Верх карточки без связи: время данных и куда звонить при опасности. */
+    offlineNotice: (@Composable () -> Unit)? = null,
+    /** Слова по заявке застряли на телефоне: «Тревога не ушла». */
+    alarmNotSent: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val p = staffPalette
@@ -265,6 +269,8 @@ fun ForemanApplicationScreen(
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp)) {
             item { ForemanApplicationHeader(application) }
+            if (offlineNotice != null) item(key = "offline_notice") { offlineNotice() }
+            if (alarmNotSent != null) item(key = "alarm_not_sent") { alarmNotSent() }
             aiSuggestions.forEach { suggestion -> item(key = "ai-${suggestion.id}") {
                 AiSuggestionCard(suggestion, pending = suggestion.id in pendingAiIds, enabled = !loading,
                     onAccept = { onAiDecide(suggestion, true) }, onReject = { onAiDecide(suggestion, false) })

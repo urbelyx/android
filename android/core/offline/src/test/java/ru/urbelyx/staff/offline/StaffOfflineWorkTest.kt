@@ -1,0 +1,129 @@
+package ru.urbelyx.staff.offline
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import ru.urbelyx.staff.network.ApplicationHandover
+import ru.urbelyx.staff.network.DangerEnd
+import ru.urbelyx.staff.network.ForemanApplication
+import ru.urbelyx.staff.network.StaffCompletionReport
+import ru.urbelyx.staff.network.StaffHistoryEvent
+import ru.urbelyx.staff.network.StaffQueue
+import ru.urbelyx.staff.network.StaffReportAttachment
+import ru.urbelyx.staff.network.toOwnWork
+
+/** Работа без связи у мастера, начальника и диспетчера: сохранённые карточки и своя работа. Данные выдуманные. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], manifest = Config.NONE)
+class StaffOfflineWorkTest {
+    private lateinit var database: OfflineDatabase
+    private lateinit var repository: WorkerOfflineRepository
+    private lateinit var cards: StaffListCache
+    private var now = 1_000_000_000_000L
+    private val key = "staff-1"
+    private val server = "https://core.example.test"
+    private val app = ForemanApplication(41, "№41", "in_progress", "high", "Течь", "ул. Учебная, 1", "Капает", "", "", "", 3, "ЖЭУ-1", 7, "Анна", "",
+        residentPhone = "+70000000001", version = 4, departmentPhone = "+70000000002", seenContent = """{"taskId":"t-41"}""",
+        handover = ApplicationHandover("h1", false, "Аварийная", ""), dangerEnds = listOf(DangerEnd(true, listOf("Запах газа"), "Пётр", "2030-01-01T01:00:00Z")))
+    private val reports = listOf(StaffCompletionReport(9, "Заменил кран", "awaiting_review", "2030-01-01T01:00:00Z", "Иван", null, null, null,
+        listOf(StaffReportAttachment(5, "2030-01-01T01:00:00Z", 10, 20, 30, true))))
+    private val history = listOf(StaffHistoryEvent("created", "Создана", "2030-01-01T01:00:00Z", null, "звонок"))
+
+    @Before fun open() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = Room.inMemoryDatabaseBuilder(context, OfflineDatabase::class.java).allowMainThreadQueries().build()
+        repository = WorkerOfflineRepository(context, database, EncryptedAttachmentStore(context) { SecretKeySpec(ByteArray(32) { 7 }, "AES") })
+        cards = StaffListCache(database.dao()) { now }
+    }
+
+    @After fun close() = database.close()
+
+    @Test fun openedCardIsReadBackWhole() = runBlocking {
+        cards.saveCard(key, app, reports, history, mine = true)
+        assertEquals(StaffCard(app, reports, history, whole = true, savedAt = now), cards.card(key, 41))
+        assertNull("чужой вход", cards.card("staff-2", 41))
+        cards.dropCard(key, 41)
+        assertNull(cards.card(key, 41))
+    }
+
+    @Test fun residentPhoneIsKeptOnlyInOwnTasks() = runBlocking {
+        cards.saveCard(key, app, reports, history, mine = false)
+        assertEquals("", cards.card(key, 41)!!.application.residentPhone)
+        assertFalse(database.dao().staffList(key, "card:41")!!.json.contains("+70000000001"))
+    }
+
+    @Test fun cardLivesAWeek() = runBlocking {
+        cards.saveCard(key, app, reports, history, mine = true)
+        now += StaffListCache.CARD_TTL_MS + 1
+        assertNull(cards.card(key, 41))
+        cards.saveCard(key, app.copy(id = 42), emptyList(), emptyList(), mine = true)
+        assertNull("старая стёрта из базы", database.dao().staffList(key, "card:41"))
+    }
+
+    /** Заявку изменили: старые отчёты и история к новой версии не приставляются. */
+    @Test fun ownTasksAreSavedFromTheListWithoutOpeningThem() = runBlocking {
+        cards.saveOwnCards(key, listOf(app))
+        assertFalse(cards.card(key, 41)!!.whole)
+        cards.saveCard(key, app, reports, history, mine = true)
+        cards.saveOwnCards(key, listOf(app))
+        assertEquals(reports, cards.card(key, 41)!!.reports)
+        cards.saveOwnCards(key, listOf(app.copy(version = 5)))
+        assertEquals(5, cards.card(key, 41)!!.application.version)
+        assertTrue(cards.card(key, 41)!!.reports.isEmpty() && !cards.card(key, 41)!!.whole)
+    }
+
+    @Test fun queueKeepsVersionAndTheTimeItWasLoaded() = runBlocking {
+        cards.saveQueue(key, 3, "active", StaffQueue(listOf(app)))
+        assertEquals(4, cards.queue(key, 3, "active")!!.items.single().version)
+        assertEquals(now, cards.queueSavedAt(key, 3, "active"))
+        assertNull(cards.queueSavedAt(key, 3, "awaiting_review"))
+    }
+
+    @Test fun signOutForgetsResidentsButNotTheUnsentReport() = runBlocking {
+        val own = repository.openOwnWork(server, "anna", "Анна")
+        repository.saveApplication(own, app.toOwnWork())
+        repository.enqueueCompletion(own, app.toOwnWork(), "Заменил кран")
+        repository.staffLists.saveCard(key, app, reports, history, mine = true)
+        repository.forgetStaff()
+        assertNull(repository.staffLists.card(key, 41))
+        assertEquals("REVOKED", repository.cachedApplicationEntry(own, 41)?.assignmentState)
+        assertEquals(1, repository.syncableCount(own))
+        assertEquals("тот же человек находит свою очередь", own, repository.openOwnWork(server, "anna", "Анна"))
+    }
+
+    @Test fun ownReportAndStaffCommandsAreInOneList() = runBlocking {
+        val own = repository.openOwnWork(server, "anna", "Анна")
+        repository.saveApplication(own, app.toOwnWork())
+        repository.enqueueCompletion(own, app.toOwnWork(), "Заменил кран")
+        repository.beginStaffAssignment(key, 42, 8)
+        val command = repository.queueStaffCommand(key, "POST", "/workers/12/absence", "{}", "Отпуск: Иванов")
+        val items = repository.observePendingSummary(key, own).first().items
+        assertEquals(setOf(PendingItem.Kind.WORKER_COMPLETION, PendingItem.Kind.ASSIGNMENT, PendingItem.Kind.STAFF_COMMAND), items.map { it.kind }.toSet())
+        assertEquals("Отпуск: Иванов", items.single { it.operationId == command.operationId }.label)
+        assertFalse("ещё уйдёт сама", repository.removeRefusedStaff(key, command.operationId))
+    }
+
+    @Test fun handedOverOwnTaskIsNoLongerActive() = runBlocking {
+        val own = repository.openOwnWork(server, "anna", "Анна")
+        repository.ownWorkGone(own, 41)
+        assertNull(repository.cachedApplicationEntry(own, 41))
+        repository.saveApplication(own, app.toOwnWork())
+        repository.ownWorkGone(own, 41)
+        assertNotNull(repository.cachedApplicationEntry(own, 41))
+        assertEquals("REVOKED", repository.cachedApplicationEntry(own, 41)?.assignmentState)
+    }
+}

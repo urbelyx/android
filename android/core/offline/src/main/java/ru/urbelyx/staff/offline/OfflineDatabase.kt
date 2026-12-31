@@ -181,6 +181,15 @@ abstract class OfflineDao {
     @Query("DELETE FROM staff_list_cache WHERE profileKey = :profileKey")
     abstract suspend fun clearStaffLists(profileKey: String)
 
+    @Query("DELETE FROM staff_list_cache")
+    abstract suspend fun clearAllStaffLists()
+
+    @Query("DELETE FROM staff_list_cache WHERE profileKey = :profileKey AND scope = :scope")
+    abstract suspend fun deleteStaffList(profileKey: String, scope: String)
+
+    @Query("DELETE FROM staff_list_cache WHERE profileKey = :profileKey AND scope LIKE 'card:%' AND savedAt < :before")
+    abstract suspend fun deleteOldStaffCards(profileKey: String, before: Long)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun saveProfile(profile: WorkerProfileEntity)
 

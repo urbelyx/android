@@ -69,6 +69,12 @@ fun AdsReviewScreen(
     extraActions: (@Composable () -> Unit)? = null,
     /** Авария пришла, пока карточка открыта: [application] о ней ещё не знает. */
     alarm: Boolean = false,
+    /** Верх карточки без связи: время данных и куда звонить при опасности. */
+    offlineNotice: (@Composable () -> Unit)? = null,
+    /** Слова по заявке застряли на телефоне: «Тревога не ушла». */
+    alarmNotSent: (@Composable () -> Unit)? = null,
+    /** Отчёты этой заявки телефон знает; иначе без связи «отчётов нет» было бы неправдой. */
+    reportsKnown: Boolean = true,
 ) {
     val context = LocalContext.current
     var selectedForDecision by remember { mutableStateOf<StaffCompletionReport?>(null) }
@@ -76,9 +82,10 @@ fun AdsReviewScreen(
     var showReturn by remember { mutableStateOf(false) }
     val p = staffPalette
     // Авария поднимается над отчётом сама: нажатие, которое метило в «Вернуть», не должно принять сигнал.
-    val places = listOf(alarm, application.status, application.priority, reports.map { it.id to it.state }, pending != null, error, notice, aiSuggestions.map { it.id })
+    val places = listOf(alarm, application.status, application.priority, reports.map { it.id to it.state }, pending != null, error, notice, aiSuggestions.map { it.id }, offlineNotice != null, alarmNotSent != null)
     LazyColumn(Modifier.fillMaxSize().settledTaps(application.id, places).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 14.dp)) {
         item { ForemanApplicationHeader(application) }
+        if (offlineNotice != null) item(key = "offline_notice") { offlineNotice() }
         aiSuggestions.forEach { suggestion -> item(key = "ai-${suggestion.id}") {
             AiSuggestionCard(suggestion, pending = suggestion.id in pendingAiIds, enabled = !loading,
                 onAccept = { onAiDecide(suggestion, true) }, onReject = { onAiDecide(suggestion, false) })
@@ -94,6 +101,7 @@ fun AdsReviewScreen(
         // Ответ на нажатие — выше сигналов: под ними его не видно.
         if (error != null) item { ErrorMessage(error) }
         if (notice != null) item { SuccessMessage(notice) }
+        if (alarmNotSent != null) item(key = "alarm_not_sent") { alarmNotSent() }
         // Работа сдана: главное — решить по отчёту, сигналы и остальное под ним. Пока идёт авария, она выше: сначала её.
         val reportFirst = application.status == "awaiting_review" && !alarm && !ru.urbelyx.staff.network.StaffPriority.isEmergency(application.priority)
         if (extraActions != null && !reportFirst) item(key = "extra") { extraActions() }
@@ -117,7 +125,8 @@ fun AdsReviewScreen(
         }
         item { ru.urbelyx.staff.design.ui.SectionTitle(stringResource(R.string.staff_reports)) }
         if (loading && reports.isEmpty()) item { androidx.compose.material3.CircularProgressIndicator(Modifier.padding(20.dp)) }
-        if (!loading && reports.isEmpty()) item { ru.urbelyx.staff.design.ui.EmptyState(stringResource(R.string.staff_no_reports), stringResource(R.string.staff_no_reports_hint)) }
+        if (!loading && !reportsKnown) item(key = "reports_unknown") { Text("Отчёты откроются, когда появится связь.", color = p.muted, fontSize = 14.sp, lineHeight = 20.sp) }
+        else if (!loading && reports.isEmpty()) item { ru.urbelyx.staff.design.ui.EmptyState(stringResource(R.string.staff_no_reports), stringResource(R.string.staff_no_reports_hint)) }
         items(reports, key = { it.id }) { report ->
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(16.dp)).testTag("ads_report_${report.id}")) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

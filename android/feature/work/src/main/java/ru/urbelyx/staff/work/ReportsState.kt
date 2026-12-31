@@ -52,7 +52,7 @@ internal class ReportsState(private val api: TaskReportsApi?) {
 
     /** Фото прежней версии отчёта, которую работник сейчас исправляет: они уже на сервере, снимать заново не нужно. */
     fun photosToKeep(number: Long, userId: String): List<String> =
-        waiting.firstOrNull { it.taskNumber == number && it.authorId == userId && it.state != "awaiting_review" }?.photoIds.orEmpty()
+        (waiting + ofTask).firstOrNull { it.taskNumber == number && it.authorId == userId && it.state != "awaiting_review" }?.photoIds.orEmpty()
 
     private suspend fun run(onSessionLost: (Exception) -> Unit, done: String?, onConflict: suspend () -> Unit = {}, call: (TaskReportsApi) -> TaskReport) {
         val source = api ?: return

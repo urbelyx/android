@@ -23,8 +23,6 @@ import ru.urbelyx.staff.design.ui.Panel
 import ru.urbelyx.staff.design.ui.Tone
 import ru.urbelyx.staff.design.ui.staffPalette
 import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -71,7 +69,7 @@ fun DetailScreen(
     onStart: (Long) -> Unit,
     onProgress: (Long, String) -> Unit,
     /** Последнее — «Когда выполнено»; null — только что. */
-    onComplete: (Long, String, List<Uri>, FieldResult?, Long?) -> Unit,
+    onComplete: (Long, String, FieldResult?, Long?) -> Unit,
     draft: WorkerDraftEntity?,
     queued: List<WorkerOutboxEntity>,
     attachmentCount: Int,
@@ -91,6 +89,14 @@ fun DetailScreen(
     waiting: (@Composable () -> Unit)? = null,
     /** Снимки, которые не удалось сохранить на телефоне: отчёт уйдёт без них. */
     failedPhotos: Int = 0,
+    /** Сколько снимков уйдёт с отчётом: сохранённые на телефоне, а не просто выбранные. */
+    readyPhotos: Int = 0,
+    /** Что не открылось из выбранных сейчас файлов. */
+    photoProblem: String? = null,
+    /** Время, на которое показана сохранённая заявка; null — неизвестно. */
+    savedAt: Long? = null,
+    /** Слова по этой заявке застряли на телефоне: об опасности надо звонить. */
+    wordsStuck: Boolean = false,
 ) {
     val task = details.application
     // Черновик другой заявки сюда попасть не должен: его текст ушёл бы в чужой отчёт.
@@ -98,8 +104,6 @@ fun DetailScreen(
     val context = LocalContext.current
     var report by remember(task.id) { mutableStateOf(draft?.completionText.orEmpty()) }
     var progressReport by remember(task.id) { mutableStateOf(draft?.progressText.orEmpty()) }
-    var selectedPhotos by remember(task.id) { mutableStateOf<List<Uri>>(emptyList()) }
-    var cameraCaptureUri by rememberSaveable(task.id) { mutableStateOf<Uri?>(null) }
     // Задача электромонтёру: результат на месте (показания, пломба) уходит вместе с отчётом.
     val fieldWork = task.fieldWork?.takeIf { !it.cancelled }
     var fieldOutcome by rememberSaveable(task.id) { mutableStateOf(task.fieldWork?.result?.outcome.orEmpty()) }
@@ -113,36 +117,19 @@ fun DetailScreen(
             report = draft.completionText
         }
     }
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) {
-        selectedPhotos = it.take(8)
-        onPhotosSelected(task.id, selectedPhotos)
-    }
-    val attachCameraCapture = { uri: Uri ->
-        selectedPhotos = (selectedPhotos + uri).take(8)
-        onPhotosSelected(task.id, listOf(uri))
-    }
-    // Ответ камеры: снимок забирается по записке, а не по флагу камеры (некоторые камеры возвращают «нет», хотя файл записан).
-    // Пустой файл записка удаляет сама. Если ответ пришёл, а записку уже забрали при открытии экрана, — снимок уже прикреплён.
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { _ ->
-        cameraCaptureUri = null
-        takePendingCameraCapture(task.id)?.let(attachCameraCapture)
-    }
-    // Android выгрузил приложение, пока была открыта камера: экран заявки открылся заново — забрать снимок, если он есть.
-    LaunchedEffect(task.id) {
-        takePendingCameraCapture(task.id)?.let { cameraCaptureUri = null; attachCameraCapture(it) }
-    }
+    val photoPicker = rememberPhotoPicker(task.id, createCameraCaptureUri, takePendingCameraCapture, onPhotosSelected)
     val p = staffPalette
     val canReport = task.status in setOf("new", "in_progress", "needs_clarification") && task.completionReportState != "awaiting_review"
     val canStart = task.status in setOf("new", "needs_clarification")
     // Заявка уже не у работника: действия с ней закрыты, но отчёт о сделанном он сдать может — решит ответственный.
     val reportReady = !busy && if (fieldWork != null) fieldResult != null && fieldResult.missing(fieldWork) == null else report.trim().length >= 5
-    val sendReport = { onComplete(task.id, if (fieldWork != null && fieldResult != null) fieldReportText(fieldWork, fieldResult, report) else report, selectedPhotos, fieldResult, performedAt) }
+    val sendReport = { onComplete(task.id, if (fieldWork != null && fieldResult != null) fieldReportText(fieldWork, fieldResult, report) else report, fieldResult, performedAt) }
     val overdue = StaffLanguage.isOverdue(task.dueAt) && workerTone(task) !in setOf(Tone.DONE, Tone.REVIEW)
     val queuedOps = queued.filter { it.applicationId == task.id }
     Column(Modifier.fillMaxSize()) {
     // Network and access state stay pinned above the scrolling card, visible at any scroll position.
     if (offline || accessRevoked) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (offline) StaffMessage(stringResource(R.string.staff_offline_saved_data), StatusTone.WARNING)
+        if (offline) StaffMessage(stringResource(R.string.staff_offline_saved_data) + savedAt?.let { " Заявка показана на ${dataTime(it)}." }.orEmpty(), StatusTone.WARNING)
         if (accessRevoked) StaffMessage(stringResource(R.string.staff_assignment_access_revoked), StatusTone.WARNING)
     }
     LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).testTag("application_detail_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 14.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -154,6 +141,7 @@ fun DetailScreen(
                 UrgencyMark(task.priority)
             }
         }
+        if (offline && savedAt != null && !wordsStuck) item(key = "danger_by_phone") { DangerByPhone(stuck = false, departmentPhone = task.departmentPhone) }
         if (details.dangers.isNotEmpty()) item(key = "dangers") {
             Text("Опасность: ${details.dangers.joinToString(", ")}", Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.danger.copy(alpha = .1f)).padding(14.dp).testTag("task_dangers"),
                 color = p.danger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -236,21 +224,7 @@ fun DetailScreen(
             )
             PerformedAtRow(performedAt, enabled = !busy) { performedAt = it }
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SecondaryButton(stringResource(R.string.staff_take_photo), onClick = {
-                    val uri = createCameraCaptureUri(task.id)
-                    if (uri == null) {
-                        android.widget.Toast.makeText(context, context.getString(R.string.staff_camera_unavailable), android.widget.Toast.LENGTH_LONG).show()
-                    } else {
-                        cameraCaptureUri = uri
-                        camera.launch(uri)
-                    }
-                }, enabled = !busy, modifier = Modifier.weight(1f).testTag("worker_take_photo"), height = 50.dp)
-                SecondaryButton(if (selectedPhotos.isEmpty()) stringResource(R.string.staff_choose_photos) else stringResource(R.string.staff_selected_photos, selectedPhotos.size),
-                    onClick = { photoPicker.launch("image/*") }, enabled = !busy, modifier = Modifier.weight(1f).testTag("worker_add_photos"), height = 50.dp)
-            }
-            if (failedPhotos > 0) Text("Не сохранилось фото: $failedPhotos. Снимите ещё раз, отчёт уйдёт без него.", Modifier.padding(top = 8.dp), color = p.danger, fontSize = 14.sp, lineHeight = 20.sp)
-            if (selectedPhotos.isNotEmpty()) Text(stringResource(R.string.staff_photo_upload_note), Modifier.padding(top = 8.dp), color = p.muted, fontSize = 13.sp)
+            PhotoButtons(photoPicker, enabled = !busy, ready = readyPhotos, failed = failedPhotos, problem = photoProblem)
             Text(stringResource(R.string.staff_report_does_not_close), Modifier.padding(top = 8.dp, bottom = 12.dp), color = p.muted, fontSize = 13.sp, lineHeight = 18.sp)
             }
             }
@@ -258,6 +232,8 @@ fun DetailScreen(
         if (error != null) item { ErrorMessage(error) }
         if (notice != null) item { SuccessMessage(notice) }
     }
+    // Над главной кнопкой, а не в конце карточки: человек только что нажал «Отправить» и должен увидеть, что тревога не ушла.
+    if (wordsStuck) DangerByPhone(stuck = true, departmentPhone = task.departmentPhone, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
     // The main action stays at the thumb on the first screen; the rest of the card scrolls above it.
     when {
         canStart -> ActionBar(
@@ -273,9 +249,11 @@ fun DetailScreen(
     }
 }
 
-/** What this application has waiting to be sent and what Core already confirmed. */
+/** What this application has waiting to be sent and what Core already confirmed. Убранное человеком и заменённое новым не показываем. */
 @Composable
-private fun SyncPanel(operations: List<WorkerOutboxEntity>) {
+internal fun SyncPanel(all: List<WorkerOutboxEntity>) {
+    val operations = all.filter { it.state != "CANCELLED" }
+    if (operations.isEmpty()) return
     val context = LocalContext.current
     val p = staffPalette
     Panel {
@@ -301,6 +279,8 @@ private fun SyncPanel(operations: List<WorkerOutboxEntity>) {
                 else -> R.string.staff_sync_action_report
             })
             Text("${if (operation.state == "ACKED") "✓" else "⏳"} $action · $label", Modifier.padding(bottom = 6.dp), color = if (operation.state == "ACKED") p.success else p.warning, fontSize = 13.sp)
+            // Причину отказа называем сразу: иначе «нужно проверить заявку» не говорит, что именно не принято.
+            operation.error?.takeIf { operation.state in setOf("CONFLICT", "RECONCILE_REQUIRED", "BLOCKED") }?.let { Text(it, Modifier.padding(bottom = 6.dp), color = p.danger, fontSize = 13.sp, lineHeight = 18.sp) }
         }
     }
 }
