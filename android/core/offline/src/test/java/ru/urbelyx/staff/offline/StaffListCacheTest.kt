@@ -32,6 +32,12 @@ class StaffListCacheTest {
         assertEquals(items, parseQueue(org.json.JSONArray(items.map { it.toJson() }).toString()))
     }
 
+    /** Список с телефона показывают и до ответа ядра: «Назначить» вместо «Указать вид работ» отдало бы неразобранную заявку. */
+    @Test fun unrecognizedTaskStaysUnrecognized() {
+        val items = listOf(app(5, 7).copy(needsWorkType = true), app(6, 7))
+        assertEquals(items, parseQueue(org.json.JSONArray(items.map { it.toJson() }).toString()))
+    }
+
     @Test fun stekMarkIsNotStoredInTheListCache() {
         val withMark = app(4, 7).copy(debtMark = StaffDebtMark(debtor = true, powerOff = false, text = "должник"))
         val restored = parseQueue(org.json.JSONArray(listOf(withMark.toJson())).toString()).single()

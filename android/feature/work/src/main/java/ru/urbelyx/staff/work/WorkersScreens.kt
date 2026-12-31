@@ -70,6 +70,7 @@ import ru.urbelyx.staff.network.StaffSpecialty
 import ru.urbelyx.staff.network.StaffWorker
 import ru.urbelyx.staff.network.StaffWorkerCard
 import ru.urbelyx.staff.network.StaffWorkerLoad
+import ru.urbelyx.staff.network.WorkerAbsence
 import ru.urbelyx.staff.offline.PendingStaffCommandEntity
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -210,6 +211,9 @@ fun WorkerCardScreen(
     onTestChannel: (String) -> Unit, onUnlinkChannel: (String) -> Unit, onDropPending: (PendingStaffCommandEntity) -> Unit,
     loginCode: ru.urbelyx.staff.network.StaffWorkerLoginCode? = null, onLoginCode: () -> Unit = {}, onCloseLoginCode: () -> Unit = {},
     canHandOut: Boolean = canManage, onOpenApplication: ((Long) -> Unit)? = null,
+    /** «На связи» и отсутствия — право вести график (duty.manage), а не управлять сотрудником. */
+    canReach: Boolean = canManage, canSchedule: Boolean = canManage,
+    onAbsenceEnd: (WorkerAbsence, to: String) -> Unit = { _, _ -> }, onAbsenceRemove: (WorkerAbsence) -> Unit = {},
 ) {
     val p = staffPalette
     val worker = card.worker
@@ -260,10 +264,10 @@ fun WorkerCardScreen(
                 }
             }
         }
-        if (canManage) item {
+        if (canReach || canSchedule) item {
             Column(padded, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionTitle("Связь")
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(14.dp)).padding(4.dp),
+                SectionTitle(if (canReach) "Связь" else "Отсутствие")
+                if (canReach) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(14.dp)).padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("available" to "На связи", "offline" to "Не на связи").forEach { (code, label) ->
                         val on = worker.manualAvailability == code
@@ -273,7 +277,8 @@ fun WorkerCardScreen(
                         }
                     }
                 }
-                Button(onClick = { absence = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("worker_absence"), shape = RoundedCornerShape(14.dp),
+                if (canSchedule) AbsenceList(withUnsent(card.absences, pending), enabled = !busy, onAbsenceEnd, onAbsenceRemove)
+                if (canSchedule) Button(onClick = { absence = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("worker_absence"), shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent)) { Text("Отпуск или больничный…", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
@@ -338,14 +343,14 @@ private fun statusRu(status: String) = when (status) {
     "new" -> "Новая"; "in_progress" -> "В работе"; "needs_clarification" -> "Уточнение"; "awaiting_review" -> "На проверке"; else -> status
 }
 
-private val RU_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+internal val RU_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
 /** «ДД.ММ.ГГГГ» → «ГГГГ-ММ-ДД» или null. */
 fun parseRuDate(text: String): String? = runCatching { LocalDate.parse(text.trim(), RU_DATE).toString() }.getOrNull()
 
 /** Окно выбора в общем стиле: заголовок 19 sp, поверхность палитры, главная кнопка залита акцентом. */
 @Composable
-private fun StaffDialog(
+internal fun StaffDialog(
     title: String, onDismiss: () -> Unit, confirm: String, confirmEnabled: Boolean, confirmTag: String, onConfirm: () -> Unit, content: @Composable () -> Unit,
 ) {
     val p = staffPalette

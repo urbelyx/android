@@ -204,7 +204,7 @@ class StaffListCache(private val dao: OfflineDao, private val now: () -> Long = 
             .put("address", address).put("description", description).put("createdAt", createdAt).put("updatedAt", updatedAt)
             .put("dueAt", dueAt).put("departmentId", departmentId ?: JSONObject.NULL).put("departmentName", departmentName)
             .put("assigneeUserId", assigneeUserId ?: JSONObject.NULL).put("assigneeName", assigneeName).put("completionReportState", completionReportState).put("dispatch", dispatch).put("doneAt", doneAt)
-            .put("departmentPhone", departmentPhone).put("partner", partner)
+            .put("departmentPhone", departmentPhone).put("partner", partner).put("needsWorkType", needsWorkType)
             .apply { wait?.let { put("wait", it.toJson()) }; version?.let { put("version", it) } }
 
         internal fun parseQueue(json: String): List<ForemanApplication> = JSONArray(json).let { rows ->
@@ -218,7 +218,7 @@ class StaffListCache(private val dao: OfflineDao, private val now: () -> Long = 
             departmentId = if (row.isNull("departmentId")) null else row.getLong("departmentId"), departmentName = row.optString("departmentName"),
             assigneeUserId = if (row.isNull("assigneeUserId")) null else row.getLong("assigneeUserId"), assigneeName = row.optString("assigneeName"),
             completionReportState = row.optString("completionReportState"), dispatch = row.optString("dispatch"), doneAt = row.optString("doneAt"), wait = TaskWait.fromJson(row.optJSONObject("wait")), partner = row.optString("partner"),
-            version = row.optInt("version").takeIf { it > 0 }, departmentPhone = row.optString("departmentPhone"),
+            version = row.optInt("version").takeIf { it > 0 }, departmentPhone = row.optString("departmentPhone"), needsWorkType = row.optBoolean("needsWorkType"),
         )
     }
 }

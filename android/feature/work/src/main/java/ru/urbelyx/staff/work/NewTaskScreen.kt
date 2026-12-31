@@ -161,7 +161,7 @@ private fun HouseField(draft: NewTaskDraft, enabled: Boolean, find: suspend (Str
 }
 
 @Composable
-private fun WorkTypeField(chosen: WorkTypeChoice?, options: NewTaskOptions?, failed: Boolean, enabled: Boolean, onRetry: () -> Unit, onPick: (WorkTypeChoice?) -> Unit) {
+internal fun WorkTypeField(chosen: WorkTypeChoice?, options: NewTaskOptions?, failed: Boolean, enabled: Boolean, onRetry: () -> Unit, onPick: (WorkTypeChoice?) -> Unit) {
     val p = staffPalette
     if (chosen != null) { Picked("Вид работ", chosen.title, "Другой вид работ", enabled, "new_task_type") { onPick(null) }; return }
     var query by rememberSaveable { mutableStateOf("") }

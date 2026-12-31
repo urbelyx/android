@@ -32,7 +32,13 @@ data class StaffWorkerLoad(val active: Int, val inProgress: Int, val overdue: In
 data class StaffSpecialty(val code: String, val label: String)
 data class StaffWorkerChannel(val kind: String, val label: String, val linked: Boolean, val enabled: Boolean, val lastDeliveredAt: String?, val lastError: String?)
 data class StaffWorkerApplication(val id: Long, val publicNumber: String, val topic: String, val status: String, val dueAt: String?, val overdue: Boolean, val transferable: Boolean)
-data class StaffWorkerCard(val worker: StaffWorker, val applications: List<StaffWorkerApplication>)
+/** Отметка об отсутствии: идёт сейчас или впереди. [endsAt] — время ядра слово в слово: с ним сверяется продление. */
+data class WorkerAbsence(val id: String, val kind: String, val startsAt: String, val endsAt: String, val note: String = "")
+/** Полночь [day] (YYYY-MM-DD) по часам телефона, как её хранит ядро. Конец отсутствия — начало дня после последнего. Секунды нужны: без них ядро отвечает 400. */
+fun coreDayStart(day: String, plusDays: Long = 0): String = java.time.LocalDate.parse(day).plusDays(plusDays)
+    .atStartOfDay(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+/** [absences] — для того, кто ведёт график; null — не загрузились. */
+data class StaffWorkerCard(val worker: StaffWorker, val applications: List<StaffWorkerApplication>, val absences: List<WorkerAbsence>? = emptyList())
 
 /** Одноразовый код входа исполнителя (Core docs/worker-login-code.md): мастер показывает QR и цифры, действует до [expiresAt]. */
 data class StaffWorkerLoginCode(val code: String, val codeDisplay: String, val expiresAt: String) {

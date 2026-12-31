@@ -121,6 +121,8 @@ data class ForemanApplication(
     val seenContent: String = "",
     /** Почему заявку передали в эту службу. Пусто — не передавали. Есть в карточке, в сохранённом списке нет. */
     val transferReason: String = "",
+    /** Тема не распознана, заявка в очереди: сначала выбирают вид работ. Ждёт проверки отключения — решают сначала её. */
+    val needsWorkType: Boolean = false,
 )
 
 /** Своя заявка мастера в том виде, в каком отчёты без связи хранит и отправляет очередь работника. */
@@ -496,6 +498,13 @@ class StaffMobileApi(
     /** Передать другой службе сразу, без её согласия (диспетчер): исполнитель снимается, срок прежний. */
     fun transferTask(token: String, applicationId: Long, serviceId: String, reason: String, operationId: String, seenVersion: Int?): ForemanApplication =
         CoreTasks.toForeman(tasks.act(token, applicationId, "transfer", JSONObject().put("serviceId", serviceId).put("reason", reason), operationId, seenVersion))
+
+    /** Из чего выбирают вид работ нераспознанной заявки: `own` — службы, куда можно отдать. */
+    fun classifyOptions(token: String): NewTaskOptions = newTask.classifyOptions(token)
+
+    /** Указать вид работ. [serviceId] пусто — службу определяет ядро. Срок считается заново от времени обращения. */
+    fun classifyTask(token: String, applicationId: Long, workTypeId: String, serviceId: String?, operationId: String, seenVersion: Int?): ForemanApplication =
+        CoreTasks.toForeman(tasks.act(token, applicationId, "classify", JSONObject().put("workTypeId", workTypeId).apply { serviceId?.let { put("serviceId", it) } }, operationId, seenVersion))
 
     /** Отложить с причиной до дня [until] или изменить этот день. Срок заявки не двигается. */
     fun waitTask(token: String, applicationId: Long, reason: WaitReason, until: String, note: String, operationId: String, seenVersion: Int?): ForemanApplication =
