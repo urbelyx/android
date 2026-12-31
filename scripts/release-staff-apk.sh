@@ -79,10 +79,11 @@ STAFF_PUBLISH_TIMEOUT="${STAFF_PUBLISH_TIMEOUT:-600}"
 STAFF_BRAND="${STAFF_BRAND:-yadro}"
 STAFF_APP_LABEL="${STAFF_APP_LABEL:-Ядро}"
 [[ "$STAFF_BRAND" =~ ^[a-z][a-z0-9-]*$ ]] || { echo 'Invalid STAFF_BRAND' >&2; exit 2; }
-# Адрес ядра: пусто — тот, что задан в сборке.
-STAFF_SERVER_URL="${STAFF_SERVER_URL:-}"
-gradle_args=("-PstaffBrand=$STAFF_BRAND")
-[[ -z "$STAFF_SERVER_URL" ]] || gradle_args+=("-PstaffServerUrl=$STAFF_SERVER_URL")
+# Адрес ядра вшивается в приложение: телефон с неверным адресом исправит только новая сборка.
+STAFF_SERVER_URL="${STAFF_SERVER_URL:-https://yadro.sky-guide.ru:8443}"
+STAFF_SERVER_URL="${STAFF_SERVER_URL%/}"
+[[ "$STAFF_SERVER_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || { echo 'Invalid STAFF_SERVER_URL (https://host[:port])' >&2; exit 2; }
+gradle_args=("-PstaffBrand=$STAFF_BRAND" "-PstaffServerUrl=$STAFF_SERVER_URL")
 STAFF_RELEASE_DIR="${STAFF_RELEASE_DIR:-$HOME/Downloads/urbelyx-release}"
 [[ "$STAFF_CORE_DEPLOY_DIR" =~ ^[A-Za-z0-9_./-]+$ && "$STAFF_CORE_DEPLOY_DIR" != *'..'* ]] \
   || { echo 'Core deploy path must contain only safe path characters' >&2; exit 2; }
@@ -108,7 +109,13 @@ trap 'rm -rf "$tmp_dir"' EXIT
 [[ -z "$(git -C "$project_dir" status --porcelain)" ]] || { echo 'Working tree has uncommitted changes; release only from a clean commit' >&2; exit 1; }
 commit="$(git -C "$project_dir" rev-parse HEAD)"
 
-# 1. Сборка и проверки. Адрес ядра — из сборки (https://urbelyx.sky-guide.ru:8443), Gradle принимает только https.
+# Публиковать можно, только когда ядро уже отвечает по адресу, который вшивается в приложение.
+if [[ "$publish" == true || "$activate" == true ]]; then
+  curl -fsS --max-time 30 -o /dev/null "$STAFF_SERVER_URL/app/version" \
+    || { echo "The core does not answer at $STAFF_SERVER_URL; nothing was built or published" >&2; exit 1; }
+fi
+
+# 1. Сборка и проверки.
 (cd "$project_dir/android" && ./gradlew --no-daemon :app:assembleRelease -PstaffVersionName="$version" -PstaffVersionCode="$version_code" "${gradle_args[@]}")
 apk="$project_dir/android/app/build/outputs/apk/release/app-release.apk"
 [[ -f "$apk" ]] || { echo 'Signed release APK was not produced' >&2; exit 1; }
@@ -124,6 +131,8 @@ badge() { sed -E "s/.* $1='([^']*)'.*/\1/" <<<"$badging"; }
 [[ "$(badge versionName)" == "$version" ]] || { echo 'APK version name mismatch' >&2; exit 1; }
 [[ "$(badge versionCode)" == "$version_code" ]] || { echo 'APK version code mismatch' >&2; exit 1; }
 grep -qxF "application-label:'$STAFF_APP_LABEL'" "$tmp_dir/badging.txt" || { echo "APK label is not \"$STAFF_APP_LABEL\": check -PstaffBrand" >&2; exit 1; }
+server_hits="$(unzip -p "$apk" 'classes*.dex' | LC_ALL=C grep -acF "$STAFF_SERVER_URL" || true)"
+[[ "$server_hits" -gt 0 ]] || { echo "Core address $STAFF_SERVER_URL is not inside the APK" >&2; exit 1; }
 apk_commit="$(unzip -p "$apk" assets/build-commit.txt 2>/dev/null | tr -d '[:space:]')"
 [[ "$apk_commit" == "$commit" ]] || { echo "Commit inside the APK ($apk_commit) differs from HEAD ($commit)" >&2; exit 1; }
 
