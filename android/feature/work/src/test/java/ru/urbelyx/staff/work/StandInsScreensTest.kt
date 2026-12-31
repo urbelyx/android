@@ -108,7 +108,7 @@ class StandInsScreensTest {
             StaffUiTheme(dark = dark) {
                 Column(Modifier.fillMaxSize().background(staffPalette.canvas)) {
                     PanelTopBar(panel, modules, "Иван Примеров", HeaderNetwork(false, false, 0, 0), {}, {})
-                    PanelScreen(panel, modules, FakeResidents(), FakeOutages(), FakeJournal(), source, null, {}, { throw AssertionError(it) })
+                    PanelScreen(panel, modules, FakeResidents(), FakeOutages(), FakeJournal(), source, FakeAway(), null, {}, { throw AssertionError(it) })
                 }
             }
         }

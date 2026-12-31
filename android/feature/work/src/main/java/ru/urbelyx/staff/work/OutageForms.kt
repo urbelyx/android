@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -286,9 +287,14 @@ private fun RadioRow(text: String, on: Boolean, enabled: Boolean, tag: String, o
 
 /** Длинный или редкий выбор: строка с выбранным, список — в окне. */
 @Composable
-internal fun PickRow(title: String, items: List<Pair<String, String>>, chosen: String, enabled: Boolean, tag: String, other: String = "Прежняя служба", onPick: (String) -> Unit) {
+internal fun PickRow(title: String, items: List<Pair<String, String>>, chosen: String, enabled: Boolean, tag: String, other: String = "Прежняя служба", onPick: (String) -> Unit) =
+    Panel { PickLine(title, items, chosen, enabled, tag, other, onPick) }
+
+/** То же без своей плитки: строка внутри чужой. */
+@Composable
+internal fun PickLine(title: String, items: List<Pair<String, String>>, chosen: String, enabled: Boolean, tag: String, other: String, onPick: (String) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
-    Panel { ValueRow(title, items.firstOrNull { it.first == chosen }?.second ?: other, enabled, "pick_$tag") { open = true } }
+    ValueRow(title, items.firstOrNull { it.first == chosen }?.second ?: other, enabled, "pick_$tag") { open = true }
     if (open) AlertDialog(onDismissRequest = { open = false }, containerColor = staffPalette.surface, title = { Text(title, color = staffPalette.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { items.forEach { (id, text) -> RadioRow(text, id == chosen, true, "${tag}_${id.ifEmpty { "none" }}") { open = false; onPick(id) } } } },
         confirmButton = { TextButton(onClick = { open = false }) { Text("Закрыть") } })
@@ -305,7 +311,7 @@ internal fun ValueRow(label: String, value: String, enabled: Boolean, tag: Strin
             Text(value, color = p.ink, fontSize = 16.sp, lineHeight = 22.sp)
             if (below) change()
         }
-        if (!below) change()
+        if (!below) { Spacer(Modifier.width(12.dp)); change() }
     }
 }
 

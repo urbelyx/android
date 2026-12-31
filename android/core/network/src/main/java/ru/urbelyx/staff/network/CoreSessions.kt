@@ -113,6 +113,8 @@ internal object CoreSessions {
                 add("standins.read")
                 if ("org" in grants["standins.manage"].orEmpty()) add("standins.all")
             }, title = "Замещения", icon = "people", order = 44, screen = "panel"))
+            // «Заявки отсутствующих»: те же три права, что у полосы над заявками в панели.
+            if (listOf("tasks.assign", "people.view", "services.view").all(grants::containsKey)) add(StaffModule(CoreAway.ID, 1, setOf("away.read"), title = "Заявки отсутствующих", icon = "people", order = 38, screen = "panel"))
             // Подсказки ИИ (GET /ai/suggestions, решение — tasks.assign): галочка организации aiSuggestions.
             if (grants.containsKey("tasks.assign") && feature(me, "aiSuggestions")) add(StaffModule("ai", 1, setOf("ai.read")))
         }

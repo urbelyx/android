@@ -164,6 +164,7 @@ class StaffMobileApi(
     private val outages = CoreOutages(http)
     private val journal = CoreJournal(http)
     private val standIns = CoreStandIns(http)
+    private val away = CoreAway(http, tasks)
     private val houseInfo = CoreHouseInfo(http)
 
     fun login(login: String, password: String, totp: String, deviceLabel: String = "Urbelyx Staff Android"): StaffMobileSession {
@@ -368,6 +369,8 @@ class StaffMobileApi(
     fun outagePowers(token: String): List<StandInRow> = standIns.powers(token)
     fun staffMembers(token: String): List<StaffMember> = standIns.members(token)
     fun giveOutagePower(token: String, fields: StandInFields, serviceId: String?, toDeputy: Boolean) = standIns.givePower(token, fields, serviceId, toDeputy)
+    fun awayHeld(token: String): List<AwayHeld> = away.held(token)
+    fun handout(token: String, personId: String): Handout = away.handout(token, personId)
     fun endOutagePower(token: String, id: String, reason: String) = standIns.endPower(token, id, reason)
 
     // --- Раздел «Отключения». ---

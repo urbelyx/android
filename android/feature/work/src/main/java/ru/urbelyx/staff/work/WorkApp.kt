@@ -1600,6 +1600,9 @@ fun WorkApp(
     val (openMenu, closeMenu) = rememberMenuActions(drawerState)
     // Системная «Назад»: шаг вверх по экранам, как стрелка в шапке; с главного списка — свернуть приложение (BackNavigation.kt).
     val workersOnScreen by rememberWorkersShown({ staffSession }, { workersOpen }, { area })
+    KeepAway(on = staffSession?.hasModule(AWAY_SECTION) == true && staffApi != null && token != null && !offlineMode && area in setOf(StaffArea.HOME, StaffArea.WORK) && foremanSelected == null &&
+        !workersOnScreen && signals.tab == null && !sectionState.isOpen && reports.open == null && !newTask.shownTo(staffSession?.id?.toString()) && !panel.shownTo(staffSession?.id?.toString()),
+        state = panel.away, source = { CoreAwaySource(staffApi!!, token!!) }, onSignedOut = ::applyUnauthorized)
     val backStep = backStep(
         signedIn = session != null, syncSheetOpen = syncSheetOpen, menuOpen = drawerState.isOpen, showReadiness = showReadiness, area = area,
         staffApplicationOpen = foremanSelected != null, workersOpen = workersOnScreen && !(workersAreHome(staffSession) && workerCard == null), workerCardOpen = workerCard != null,
@@ -1831,8 +1834,10 @@ fun WorkApp(
             val wordsStuck = rememberWordsStuck(if (staffSession != null) staffPendingSummary else pendingSummary, selected?.application?.id ?: foremanSelected?.id, offlineMode)
             val offlineNotice: (@Composable () -> Unit)? = foremanSelected?.takeIf { offlineMode }?.let { opened -> @Composable { SavedCardNotice(cardAt, cardWhole, wordsStuck, opened.departmentPhone) } }
             val alarmNotSent: (@Composable () -> Unit)? = foremanSelected?.takeIf { wordsStuck }?.let { opened -> @Composable { DangerByPhone(stuck = true, departmentPhone = opened.departmentPhone) } }
+            // Под открытым разделом очереди не видно: её обновление кнопок здесь не двигает и нажатие отнимать не должно.
+            val queueRows = if (panel.shownTo(staffSession?.id?.toString()) && foremanSelected == null) null else applications.rows() to foremanApplications.rows()
             val places = listOf(signals.mine.look(), signals.ofTask.look(), signals.list?.look(), signals.stale, signals.error, signals.notice,
-                offers.items.map { it.key }, applications.rows(), foremanApplications.rows(), handoverInbox.map { it.id to it.state }, workersList.map { it.id },
+                offers.items.map { it.key }, queueRows, handoverInbox.map { it.id to it.state }, workersList.map { it.id },
                 reports.waiting.map { it.id }, reports.ofTask.map { it.id }, selected?.application?.status, foremanSelected?.let { it.status to it.priority },
                 error, notice, handoverNotice, offlineMode, wordsStuck, panel.look())
             Box(Modifier.fillMaxSize().padding(insets).settledTaps(screenKey, places)) {
@@ -2049,7 +2054,8 @@ fun WorkApp(
                     )
                     session != null && panel.shownTo(staffSession?.id?.toString()) -> PanelScreen(
                         panel, staffSession!!.modules, residents = remember(staffApi, token) { CoreResidents(staffApi!!, token!!) },
-                        outages = remember(staffApi, token) { CoreOutagesSource(staffApi!!, token!!) }, journal = remember(staffApi, token) { CoreJournalSource(staffApi!!, token!!) }, standIns = remember(staffApi, token) { CoreStandInsSource(staffApi!!, token!!) }, error = error, onTask = ::openSignalTask, onSignedOut = ::applyUnauthorized,
+                        outages = remember(staffApi, token) { CoreOutagesSource(staffApi!!, token!!) }, journal = remember(staffApi, token) { CoreJournalSource(staffApi!!, token!!) }, standIns = remember(staffApi, token) { CoreStandInsSource(staffApi!!, token!!) },
+                        away = remember(staffApi, token) { CoreAwaySource(staffApi!!, token!!) }, error = error, onTask = ::openSignalTask, onSignedOut = ::applyUnauthorized,
                     )
                     staffSession != null && session != null && sectionState.isOpen -> {
                         val card = sectionState.card
@@ -2119,6 +2125,7 @@ fun WorkApp(
                             allServices = seesAllServices(staffSession, foremanDepartments),
                             pendingReviews = pendingReviewOperations,
                             reports = listSlot("Отчёты ждут"),
+                            away = if (awayNoteShown(panel.away, offlineMode)) ({ AwayNote(panel.away) { panel.open(staffSession!!.id.toString(), AWAY_SECTION) } }) else null,
                             aiSuggestions = aiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(), aiEnabled = !busy,
                             onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
                             onAiOpen = { suggestion -> scope.launch { loading = true; error = null; try { openStaffApplication(suggestion.applicationId) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },

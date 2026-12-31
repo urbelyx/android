@@ -49,7 +49,7 @@ class ResidentsShotsTest {
             StaffUiTheme(dark = dark) {
                 Column(Modifier.fillMaxSize().background(staffPalette.canvas)) {
                     PanelTopBar(panel, modules, "Иван Примеров", HeaderNetwork(false, false, 0, 0), {}, {})
-                    PanelScreen(panel, modules, source, FakeOutages(), FakeJournal(), FakeStandIns(), null, { tasks += it }, { throw AssertionError(it) })
+                    PanelScreen(panel, modules, source, FakeOutages(), FakeJournal(), FakeStandIns(), FakeAway(), null, { tasks += it }, { throw AssertionError(it) })
                 }
             }
         }
