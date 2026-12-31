@@ -51,7 +51,8 @@ internal class FakeAway : AwaySource {
     val keys = CopyOnWriteArrayList<String>()
     /** Отказ по номеру заявки. */
     val fail = mutableMapOf<Long, Exception>()
-    private val gone = CopyOnWriteArrayList<Long>()
+    /** Этих за человеком уже нет. */
+    val gone = CopyOnWriteArrayList<Long>()
     private fun task(id: Long, topic: String, title: String, due: String, status: String = "new", priority: String = StaffPriority.NORMAL, service: Long = 1, wait: TaskWait? = null) =
         ForemanApplication(id, "№$id", status, priority, topic, "ул. Учебная, 1, кв. 5", title, "2030-01-01T07:00:00Z", "2030-01-01T07:00:00Z", due, service, "ЖЭУ-$service", 7, "Пётр Образцов", "none", version = 3, wait = wait)
     private val tasks = listOf(
@@ -158,6 +159,17 @@ class AwayScreensTest {
         compose.onNodeWithTag("handout_send").performClick(); until { source.given.size == 2 && panel.away.step == null }
         assertEquals(listOf("№41: Заявку уже изменили"), panel.away.failed); assertEquals("Передано заявок: 1.", panel.away.notice)
         assertEquals(mapOf(41L to 8L), panel.away.picks)
+    }
+
+    /** Заявку на стороне отдали другому, остальные ушли: раздавать нечего, но отказ с номером и итог видны. */
+    @Test fun refusalIsShownEvenWhenNothingIsLeft() {
+        source.gone += 43; source.fail[41] = WorkerApiException(409, "Заявку уже изменили", "stale_version")
+        openHandout(); panel.away.pick(listOf(42), 9); show(); ready("handout_send")
+        until { runCatching { compose.onNodeWithTag("handout_send").assertIsEnabled() }.isSuccess }
+        source.gone += 41
+        compose.onNodeWithTag("handout_send").performClick(); ready("handout_empty")
+        ready("handout_refused"); ready("handout_notice")
+        assertEquals(listOf("№41: Заявку уже изменили"), panel.away.failed); assertEquals("Передано заявок: 1.", panel.away.notice)
     }
 
     /** Связь пропала: дальше не отправляем, а повтор идёт с тем же ключом, поэтому второй передачи не будет. */

@@ -106,7 +106,17 @@ internal fun HandoutScreen(panel: PanelState, id: String, source: AwaySource, on
     val wanted = panel.refresh to state.changes
     LaunchedEffect(id, wanted) { state.start(id); if (!load.has(wanted)) load.load(onSignedOut, wanted) { source.handout(id) } }
     val handout = load.value
-    if (handout == null || handout.tasks.isEmpty()) { LoadedCard(load, panel::reload) { EmptyState("Раздавать нечего", "Открытых заявок за сотрудником нет.", Modifier.testTag("handout_empty")) }; return }
+    val refused = state.failed.takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "Не вышло:\n")
+    val given: @Composable () -> Unit = { state.notice?.let { Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("handout_notice")) { SuccessMessage(it) } } }
+    if (handout == null || handout.tasks.isEmpty()) {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) { LoadedCard(load, panel::reload) { EmptyState("Раздавать нечего", "Открытых заявок за сотрудником нет.", Modifier.testTag("handout_empty")) } }
+            // Последнюю заявку мог забрать кто-то другой: раздавать уже нечего, но отказ и итог человек должен увидеть.
+            refused?.let { Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("handout_refused")) { ErrorMessage(it) } }
+            given()
+        }
+        return
+    }
     val tasks = remember(handout) { handout.tasks.sortedWith(foremanUrgencyOrder) }
     val busy = state.step != null
     fun takers(task: ForemanApplication) = handout.takers[task.departmentId]
@@ -115,7 +125,7 @@ internal fun HandoutScreen(panel: PanelState, id: String, source: AwaySource, on
     val everyone = tasks.flatMap { takers(it).orEmpty() }.distinctBy { it.id }
     Box(Modifier.fillMaxSize()) {
         FormPage(
-            state.failed.takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "Не вышло:\n"),
+            refused,
             when { busy -> "Передаётся ${state.step}…"; ready.isEmpty() -> "Выберите, кому"; else -> "Отдать ${ready.size} ${countWord(ready.size, "заявку", "заявки", "заявок")}" },
             "handout_send", ready.isNotEmpty() && !busy && !load.loading,
             onSend = {
@@ -124,7 +134,7 @@ internal fun HandoutScreen(panel: PanelState, id: String, source: AwaySource, on
                     if (state.give(ready, onSignedOut) { task, to, key -> source.give(task, to, key) } == tasks.size) panel.back()
                 }
             },
-            underError = { state.notice?.let { Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("handout_notice")) { SuccessMessage(it) } } },
+            underError = given,
         ) {
             load.error?.let { LoadFailed(it, panel::reload) }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
