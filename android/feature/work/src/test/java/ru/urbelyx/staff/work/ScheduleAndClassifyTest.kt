@@ -47,7 +47,7 @@ import ru.urbelyx.staff.network.WorkerAbsence
 /** Срок отсутствия в карточке человека и вид работ нераспознанной заявки. Все люди и адреса выдуманы. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w360dp-h760dp-xxhdpi")
+@Config(sdk = [34], qualifiers = "w360dp-h1240dp-xxhdpi")
 class ScheduleAndClassifyTest {
     @get:Rule val compose = createComposeRule()
     private val clock = StaffLanguage.clock

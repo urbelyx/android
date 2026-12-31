@@ -30,13 +30,13 @@ import ru.urbelyx.staff.design.ui.staffPalette
 import ru.urbelyx.staff.network.CoreIds
 import ru.urbelyx.staff.network.ForemanApplication
 import ru.urbelyx.staff.network.NewTaskOptions
-import ru.urbelyx.staff.network.StaffSession
+import ru.urbelyx.staff.network.StaffMobileSession
 import ru.urbelyx.staff.network.WorkTypeChoice
 
 internal const val CHOOSE_WORK_TYPE = "Указать вид работ"
 
 /** Заявку без вида работ сначала разбирают, потом назначают, как в панели. Без связи выбрать не из чего: остаётся назначение. */
-internal fun canClassify(application: ForemanApplication, session: StaffSession?, offline: Boolean): Boolean =
+internal fun canClassify(application: ForemanApplication, session: StaffMobileSession?, offline: Boolean): Boolean =
     application.needsWorkType && !offline && "application.update" in session?.capabilitiesIn(application.departmentId).orEmpty()
 
 /** Почему эту работу нельзя оставить у себя: её всегда делает другая служба. Правило панели (`isOtherWork`), отказывает всё равно ядро. */

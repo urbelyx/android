@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -71,6 +72,7 @@ internal fun absenceMove(absence: WorkerAbsence, text: String, zone: ZoneId = Zo
 }
 
 /** Идущие и будущие отсутствия человека: продлить, закончить раньше или убрать отметку. null — не загрузились. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AbsenceList(absences: List<WorkerAbsence>?, enabled: Boolean, onEnd: (WorkerAbsence, to: String) -> Unit, onRemove: (WorkerAbsence) -> Unit) {
     val p = staffPalette
@@ -122,7 +124,7 @@ internal fun AbsenceEndForm(absence: WorkerAbsence, to: String, problem: String?
     val p = staffPalette
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("${JournalTexts.ABSENCE[absence.kind] ?: "Отсутствие"} с ${absenceDays(absence).first.format(RU_DATE)}", color = p.muted, fontSize = 14.sp)
-        OutlinedTextField(to, { onTo(it.take(10)) }, label = { Text("Отсутствует по, включительно") }, placeholder = { Text("ДД.ММ.ГГГГ") }, singleLine = true,
+        OutlinedTextField(to, { onTo(it.take(10)) }, label = { Text("Последний день") }, placeholder = { Text("ДД.ММ.ГГГГ") }, singleLine = true,
             shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().testTag("absence_move_to"))
         problem?.let { Text(it, color = p.danger, fontSize = 13.sp) }
     }
