@@ -78,6 +78,7 @@ class PanelState internal constructor(owner: String = "", section: String? = nul
     internal var cards by mutableStateOf(cards); private set
     internal val residents = ResidentsState()
     internal val outages = OutagesState()
+    internal val journal = JournalState()
     /** Растёт от «Обновить» и «Повторить». */
     internal var refresh by mutableStateOf(0); private set
     private val loads = mutableMapOf<String, Loaded<*>>()
@@ -108,10 +109,10 @@ class PanelState internal constructor(owner: String = "", section: String? = nul
     }
 
     /** Раздел закрыт. Строка поиска остаётся, личные данные уходят из памяти. */
-    fun close() { closeCards(); section = null; residents.forget(); outages.forget() }
+    fun close() { closeCards(); section = null; residents.forget(); outages.forget(); journal.forget() }
 
     /** Вышли из приложения или вошёл другой человек. */
-    fun clear() { close(); owner = ""; residents.clear(); outages.clear() }
+    fun clear() { close(); owner = ""; residents.clear(); outages.clear(); journal.clear() }
 
     /** Права перечитаны: раздел, которого у человека больше нет, закрывается. */
     fun keepOnly(modules: List<StaffModule>) { if (section != null && modules.none { it.id == section && it.isPanel }) close() }
@@ -121,7 +122,7 @@ class PanelState internal constructor(owner: String = "", section: String? = nul
     internal fun <T> slot(kind: String, id: String): Loaded<T> = loads.getOrPut("$kind:$id") { Loaded<T>() } as Loaded<T>
 
     /** От чего зависит, что где стоит на экране: см. settledTaps. */
-    internal fun look(): Any = listOf(residents.look(), outages.look(), loads.values.map { it.value?.hashCode() to it.error })
+    internal fun look(): Any = listOf(residents.look(), outages.look(), journal.look(), loads.values.map { it.value?.hashCode() to it.error })
 
     private fun closeCards() { cards = emptyList(); loads.clear() }
 
@@ -130,6 +131,7 @@ class PanelState internal constructor(owner: String = "", section: String? = nul
             save = { state ->
                 JSONObject().put("owner", state.owner).put("section", state.section ?: "").put("tab", state.residents.tab.name).put("query", state.residents.query)
                     .put("view", state.outages.view?.name ?: "").put("drafts", JSONArray(state.outages.drafts.values.map { it.toJson() })).put("act", state.outages.act?.toJson() ?: JSONObject.NULL)
+                    .put("journal", state.journal.toJson())
                     .put("cards", JSONArray(state.cards.map { "${it.page.name}:${it.id}" })).toString()
             },
             restore = { text ->
@@ -140,6 +142,7 @@ class PanelState internal constructor(owner: String = "", section: String? = nul
                     PanelState(json.getString("owner"), json.getString("section").ifEmpty { null }, cards).apply {
                         residents.tab = ResidentsTab.valueOf(json.getString("tab")); residents.query = json.getString("query")
                         outages.view = json.getString("view").ifEmpty { null }?.let { OutageView.valueOf(it) }
+                        journal.restore(json.getJSONObject("journal"))
                         val drafts = json.getJSONArray("drafts")
                         (0 until drafts.length()).forEach { outages.startDraft(OutageDraft.from(drafts.getJSONObject(it))) }
                         json.optJSONObject("act")?.let { outages.startAct(OutageAct.from(it)) }

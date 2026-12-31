@@ -106,6 +106,8 @@ internal object CoreSessions {
                 if (grants.containsKey("tasks.resolve")) add("outages.link")
                 if (grants.containsKey("tasks.assign")) add("outages.repair")
             }, title = "Отключения", icon = "megaphone", order = 42, screen = "panel"))
+            // «Журнал» (GET /journal): начальник видит записи своих служб, директор, кадры и администратор — всей организации.
+            if (grants.containsKey("journal.view")) add(StaffModule(CoreJournal.ID, 1, setOf("journal.read"), title = "Журнал", icon = "archive", order = 80, screen = "panel"))
             // Подсказки ИИ (GET /ai/suggestions, решение — tasks.assign): галочка организации aiSuggestions.
             if (grants.containsKey("tasks.assign") && feature(me, "aiSuggestions")) add(StaffModule("ai", 1, setOf("ai.read")))
         }

@@ -147,6 +147,7 @@ class StaffMobileApi(
     private val newTask = CoreNewTask(http)
     private val accounts = CoreAccounts(http)
     private val outages = CoreOutages(http)
+    private val journal = CoreJournal(http)
     private val houseInfo = CoreHouseInfo(http)
 
     fun login(login: String, password: String, totp: String, deviceLabel: String = "Urbelyx Staff Android"): StaffMobileSession {
@@ -336,6 +337,10 @@ class StaffMobileApi(
     fun houseRecords(token: String, id: String): List<HouseRecordLine> = houseInfo.records(token, id)
     fun houseChats(token: String, id: String): List<HouseChatInfo> = houseInfo.chats(token, id)
     fun decideAccountLink(token: String, linkId: String, decision: LinkDecision) = accounts.decide(token, linkId, decision)
+
+    fun journal(token: String, filter: JournalFilter, cursor: String? = null): JournalPage = journal.page(token, filter, cursor)
+    /** Имена сотрудников по номеру: для отбора и подписей журнала. */
+    fun staffNames(token: String): List<Pair<String, String>> = http.json("GET", "/people", token).optJSONArray("items").objects().map { it.getString("id") to it.optString("name") }
 
     // --- Раздел «Отключения». ---
 
