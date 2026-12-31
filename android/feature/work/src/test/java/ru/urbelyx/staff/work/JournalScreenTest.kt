@@ -1,5 +1,6 @@
 package ru.urbelyx.staff.work
 
+import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import java.time.Instant
 import java.time.ZoneId
 import java.util.TimeZone
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -24,6 +26,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import ru.urbelyx.staff.design.StaffLanguage
@@ -99,6 +102,28 @@ class JournalScreenTest {
     }
 
     @Test fun recordOpensTheTask() { show(); compose.onNodeWithTag("journal_row_j1").performClick(); assertEquals(listOf(41L), tasks) }
+
+    @Test fun moreAsksOnlyForTheShownFilter() {
+        val state = JournalState()
+        val noSignOut: (Exception) -> Unit = { throw AssertionError(it) }
+        runBlocking {
+            state.load(source, 0, noSignOut)
+            state.section = "tasks"
+            state.more(source, noSignOut)
+            assertEquals(1, source.asked.size)
+            state.load(source, 0, noSignOut); state.more(source, noSignOut)
+        }
+        assertEquals(listOf(null, "tasks", "tasks"), source.asked.map { it.first.section })
+        assertEquals(listOf("j1", "j2", "j3", "j4", "j5"), state.list.value!!.items.map { it.id })
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test fun wordTaskIsNotRepeated() {
+        val rows = source.page(JournalFilter(), null).items
+        assertEquals("Заявка отдана, №41", JournalTexts.title(rows[0]))
+        assertEquals("Не взяли вовремя, поднята, заявка №41", JournalTexts.title(rows[1]))
+        assertEquals("Вошёл", JournalTexts.title(rows[3]))
+    }
 
     @Test fun details() {
         val zone = ZoneId.of("Asia/Yekaterinburg")

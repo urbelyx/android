@@ -37,7 +37,8 @@ internal class Loaded<T> {
     var loading by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
     private var turn = 0
-    private var stamp: Any? = null
+    /** Что именно загружено: слова поиска, отбор, номер обновления. */
+    var stamp: Any? = null; private set
 
     /** Уже загружено ровно то, что просят сейчас. */
     fun has(wanted: Any?): Boolean = value != null && stamp == wanted

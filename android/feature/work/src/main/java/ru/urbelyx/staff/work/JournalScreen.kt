@@ -87,7 +87,7 @@ internal fun JournalScreen(panel: PanelState, source: JournalSource, onTask: (Lo
                 page.items.isEmpty() -> item(key = "empty") { EmptyState("Записей нет", if (state.filtered) "Попробуйте другой отбор." else null, Modifier.testTag("journal_empty")) }
                 else -> {
                     items(page.items, key = { it.id }) { row -> JournalLine(row, JournalTexts.detail(row, names, services), onTask) }
-                    if (page.nextCursor != null) item(key = "more") {
+                    if (state.hasMore) item(key = "more") {
                         TextButton(onClick = { scope.launch { state.more(source, onSignedOut) } }, enabled = !state.list.loading, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("journal_more")) { Text("Показать ещё", fontSize = 16.sp) }
                     }
                 }
@@ -103,7 +103,7 @@ private fun JournalLine(row: JournalRow, detail: String, onTask: (Long) -> Unit)
     val number = row.taskNumber
     Panel {
         Column(Modifier.fillMaxWidth().then(if (number != null) Modifier.clickable(role = Role.Button, onClickLabel = "Открыть заявку") { onTask(number) } else Modifier).heightIn(min = 48.dp).padding(vertical = 8.dp).testTag("journal_row_${row.id}")) {
-            Text(JournalTexts.action(row.action) + number?.let { ", заявка №$it" }.orEmpty(), color = p.ink, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+            Text(JournalTexts.title(row), color = p.ink, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
             if (detail.isNotEmpty()) Text(detail, color = p.ink, fontSize = 14.sp, lineHeight = 20.sp)
             Text("${panelMoment(row.at)} · ${row.actorName ?: "программа"}", color = p.muted, fontSize = 14.sp, lineHeight = 20.sp)
         }

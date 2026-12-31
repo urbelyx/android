@@ -40,6 +40,9 @@ internal class JournalState {
         from.takeIf { it.isNotEmpty() }?.let { JournalTexts.start(it, after = false) }, to.takeIf { it.isNotEmpty() }?.let { JournalTexts.start(it, after = true) })
     val filtered: Boolean get() = filter != JournalFilter()
 
+    /** Показанное загружено по нынешнему отбору: иначе «ещё» приклеит записи другого отбора. */
+    val hasMore: Boolean get() = list.value?.nextCursor != null && (list.stamp as? Pair<*, *>)?.first == filter
+
     suspend fun load(source: JournalSource, refresh: Int, signedOut: (Exception) -> Unit) {
         val asked = filter
         val wanted = asked to refresh
@@ -52,7 +55,7 @@ internal class JournalState {
     suspend fun more(source: JournalSource, signedOut: (Exception) -> Unit) {
         val shown = list.value ?: return
         val asked = filter
-        if (list.loading || shown.nextCursor == null) return
+        if (list.loading || !hasMore) return
         list.load(signedOut) { source.page(asked, shown.nextCursor).let { JournalPage((shown.items + it.items).distinctBy { row -> row.id }, it.nextCursor) } }
     }
 

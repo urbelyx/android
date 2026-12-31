@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -323,6 +324,7 @@ private fun OutageActions(o: Outage, busy: Boolean, onConfirm: () -> Unit, onAct
         if (can.cancel) add(Triple("Отменить", "outage_cancel") { onAct(OutageActKind.CANCEL) })
     }
     Column(Modifier.fillMaxWidth().background(p.surface)) {
+        if (rest.isNotEmpty()) Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
         // Ширина по слову, а не пополам: при крупном шрифте длинное слово не рвётся, а кнопка переходит на новую строку.
         FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceAround, maxItemsInEachRow = 2) {
             rest.forEach { (text, tag, onClick) ->

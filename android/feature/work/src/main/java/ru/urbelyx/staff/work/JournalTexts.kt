@@ -41,6 +41,12 @@ internal object JournalTexts {
 
     fun action(code: String) = ACTION[code] ?: code
 
+    /** Действие с номером заявки. Слово «заявка» уже есть в действии — второй раз не пишем. */
+    fun title(row: JournalRow): String {
+        val action = action(row.action)
+        return action + row.taskNumber?.let { if ("заявка" in action.lowercase()) ", №$it" else ", заявка №$it" }.orEmpty()
+    }
+
     fun detail(row: JournalRow, people: Map<String, String>, services: Map<String, String>, zone: ZoneId = ZoneId.systemDefault()): String {
         val d = row.details
         fun at(iso: String?) = runCatching { Instant.parse(iso).atZone(zone) }.getOrNull()
