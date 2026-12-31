@@ -39,11 +39,11 @@ fun waitWords(reason: String?, until: String?, today: LocalDate = LocalDate.now(
 private val DAY = DateTimeFormatter.ofPattern("dd.MM")
 private val DAY_AND_YEAR = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
-/** «, ждут 2» — отложенные отдельно: сейчас они человека не занимают. */
 /** Сколько заявок за человеком, словами панели. «В работе» не говорим: сюда входят и назначенные, которые он ещё не начал. */
 internal fun tasksHeld(count: Int): String {
     val word = when { count % 100 in 11..14 -> "заявок"; count % 10 == 1 -> "заявка"; count % 10 in 2..4 -> "заявки"; else -> "заявок" }
     return "$count $word"
 }
 
+/** «, ждут 2» — отложенные отдельно: сейчас они человека не занимают. */
 internal fun waitingToo(count: Int): String = if (count > 0) ", ждут $count" else ""

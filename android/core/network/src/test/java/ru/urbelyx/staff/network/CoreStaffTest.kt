@@ -229,7 +229,7 @@ class CoreStaffTest {
         val core = CoreStub(mapOf(
             "GET /tasks?sort=due$open&limit=200" to (200 to """{"items":[${CoreStub.task("new")}],"total":2,"nextCursor":"next"}"""),
             "GET /tasks?sort=due$open&limit=200&cursor=next" to (200 to """{"items":[${CoreStub.task("new")},$second],"total":2,"nextCursor":null}"""),
-            "GET /tasks/counts" to (200 to """{"open":2,"awaitingConfirm":0,"new":2,"escalated":0}"""),
+            "GET /tasks/counts" to (200 to """{"open":2,"awaitingConfirm":0,"new":2,"escalated":0,"waiting":3}"""),
         ))
         val api = StaffMobileApi(ROOT) { core.open(it) }
         val queue = api.wholeQueue("all-1", ALL_SERVICES)
@@ -237,6 +237,7 @@ class CoreStaffTest {
         assertEquals(StaffPriority.EMERGENCY, queue.items.last().priority)
         assertEquals(null, queue.cutFrom)
         assertEquals(2, api.queueCountsAtOnce("all-1", ALL_SERVICES)!!["active"])
+        assertEquals(3, api.queueCountsAtOnce("all-1", ALL_SERVICES)!![WAITING_FILTER])
         assertTrue(core.paths().none { "serviceId" in it })
     }
 

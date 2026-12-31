@@ -76,6 +76,8 @@ fun NewTaskScreen(
     noAnswer: Boolean = false,
     /** Телефон своей службы, если он один. */
     servicePhone: String = "",
+    /** Что уже происходит в выбранном доме; null — показывать нечего. */
+    houseNow: (@Composable () -> Unit)? = null,
     onSend: () -> Unit,
 ) {
     val p = staffPalette
@@ -91,6 +93,7 @@ fun NewTaskScreen(
             if (offline && !noAnswer) DangerByPhone(stuck = false, departmentPhone = servicePhone)
             HouseField(draft, enabled, findHouses, state::edit)
             StaffTextField(draft.premise, { v -> state.edit { copy(premise = v.take(PREMISE_MAX)) } }, "Квартира", enabled = enabled, readableWhenDisabled = true, modifier = Modifier.testTag("new_task_premise"))
+            if (houseNow != null && draft.house != null) houseNow()
             StaffTextField(draft.phone, { v -> state.edit { copy(phone = v.take(PHONE_MAX)) } }, "Телефон жителя", enabled = enabled,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), readableWhenDisabled = true, modifier = Modifier.testTag("new_task_phone"))
             StaffTextField(draft.text, { v -> state.edit { copy(text = v.take(TEXT_MAX)) } }, "Что случилось", singleLine = false, minLines = 3, enabled = enabled,

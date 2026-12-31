@@ -42,6 +42,8 @@ import ru.urbelyx.staff.network.StaffMobileApi
 import ru.urbelyx.staff.network.TaskHouse
 
 private const val SHOWN = 4
+/** В форме новой заявки места меньше. */
+private const val SHOWN_IN_FORM = 3
 private const val EVERY_MS = 20_000L
 
 /** Откуда блок берёт данные; в проверках подменяется. */
@@ -55,24 +57,32 @@ internal class CoreHouseNowSource(private val api: StaffMobileApi, private val t
     override fun now(houseId: String) = api.houseNow(token, houseId)
 }
 
+/** О чём спрашиваем: дом открытой заявки по её номеру или дом, выбранный в новой заявке. */
+internal data class HousePlace(val task: Long? = null, val houseId: String? = null)
+
 /** Ответ и время, на которое он верен. [house] = null — адреса заявки нет в реестре: сказать о доме нечего. */
 internal class HouseNowAnswer(val house: TaskHouse?, val now: HouseNow?, val at: Instant)
 
-/** Живёт рядом с карточкой заявки. Квартиры и имена — личные данные: только в памяти. */
+/** Живёт рядом с карточкой или формой заявки. Квартиры и имена — личные данные: только в памяти. */
 @Stable
 internal class HouseNowState {
-    var task by mutableStateOf<Long?>(null); private set
+    var place by mutableStateOf<HousePlace?>(null); private set
     val load = Loaded<HouseNowAnswer>()
     var again by mutableIntStateOf(0); private set
 
     fun retry() { again++ }
-    fun clear() { task = null; load.clear() }
+    fun clear() { place = null; load.clear() }
+    /** От чего зависит высота блока: он обновляется сам и двигает кнопки под собой. */
+    fun look(): Any = listOf(place, load.error != null, load.value?.now?.let { now -> listOf(now.outages, now.tasks, now.total, now.today) })
 
-    suspend fun read(number: Long, source: HouseNowSource, onSignedOut: (Exception) -> Unit) {
-        if (task != number) { load.clear(); task = number }
+    /** Готовый ответ — для проверок экрана. */
+    fun put(known: HousePlace, answer: HouseNowAnswer) { place = known; load.put(answer) }
+
+    suspend fun read(wanted: HousePlace, source: HouseNowSource, onSignedOut: (Exception) -> Unit) {
+        if (place != wanted) { load.clear(); place = wanted }
         val known = load.value?.house
         load.load(onSignedOut) {
-            val house = known ?: source.house(number)
+            val house = known ?: wanted.houseId?.let { TaskHouse(it, null) } ?: wanted.task?.let(source::house)
             HouseNowAnswer(house, house?.let { source.now(it.houseId) }, StaffLanguage.clock())
         }
     }
@@ -80,11 +90,12 @@ internal class HouseNowState {
 
 /** Пока карточка на экране, сведения обновляются сами. */
 @Composable
-internal fun KeepHouseNow(state: HouseNowState, number: Long, source: HouseNowSource, onSignedOut: (Exception) -> Unit) {
+internal fun KeepHouseNow(state: HouseNowState, place: HousePlace?, source: () -> HouseNowSource, onSignedOut: (Exception) -> Unit) {
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(owner, number, state.again) {
+    LaunchedEffect(owner, place, state.again) {
+        if (place == null) return@LaunchedEffect
         while (true) {
-            if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) state.read(number, source, onSignedOut)
+            if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) state.read(place, source(), onSignedOut)
             delay(EVERY_MS)
         }
     }
@@ -92,11 +103,15 @@ internal fun KeepHouseNow(state: HouseNowState, number: Long, source: HouseNowSo
 
 /** Всё, что сейчас происходит в доме, рядом с заявкой. Только показ: ничего не объединяет и на вызовы не влияет. */
 @Composable
-internal fun HouseNowBlock(state: HouseNowState, number: Long, onOpen: (Long) -> Unit) {
+internal fun HouseNowBlock(
+    state: HouseNowState, place: HousePlace, onOpen: (Long) -> Unit,
+    /** Квартира, набранная в новой заявке; в карточке её называет ядро. */
+    premise: String? = null, inForm: Boolean = false,
+) {
     val p = staffPalette
-    val answer = state.load.value.takeIf { state.task == number }
+    val answer = state.load.value.takeIf { state.place == place }
     if (answer != null && answer.now == null) return
-    var full by rememberSaveable(number) { mutableStateOf(false) }
+    var full by rememberSaveable(place.task, place.houseId) { mutableStateOf(false) }
     Column(Modifier.testTag("house_now"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle("По этому адресу")
         val failed = state.load.error != null
@@ -106,18 +121,21 @@ internal fun HouseNowBlock(state: HouseNowState, number: Long, onOpen: (Long) ->
             More("Повторить", "house_now_retry", state::retry)
         }
         if (house == null) { if (!failed) Text("Загружаем…", color = p.muted, fontSize = 14.sp); return@Column }
-        val others = HouseNowTexts.others(house, answer.house?.premise, number)
+        val others = HouseNowTexts.others(house, if (inForm) premise else answer.house?.premise, place.task)
+        val shown = if (inForm) SHOWN_IN_FORM else SHOWN
+        // В новой заявке ещё не видно, чей дом; в карточке об этом есть своя строка.
+        if (inForm) HouseNowTexts.owner(house).takeIf { it.isNotEmpty() }?.let { Text(it, Modifier.testTag("house_now_owner"), color = p.ink, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold) }
         val list = others.all
         house.outages.orEmpty().forEach { o ->
             Text(HouseNowTexts.outage(o, answer.at), color = if (o.state == "active") p.danger else p.ink, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = if (o.state == "active") FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.testTag("house_now_outage"))
         }
         if (list.isNotEmpty()) Panel {
-            (if (full) list else list.take(SHOWN)).forEachIndexed { index, task ->
+            (if (full) list else list.take(shown)).forEachIndexed { index, task ->
                 if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
                 TaskLine(task, sameFlat = task in others.sameFlat, now = answer.at, onOpen = onOpen)
             }
         }
-        if (list.size > SHOWN) More(if (full) "Свернуть" else "Показать все: ${list.size}", "house_now_all") { full = !full }
+        if (list.size > shown) More(if (full) "Свернуть" else "Показать все: ${list.size}", "house_now_all") { full = !full }
         if (others.total > list.size) Note("Всего открытых заявок в доме ${others.total}, здесь первые ${list.size}.")
         if (list.isEmpty()) Note(HouseNowTexts.empty(house)) else if (!house.complete) Note(HouseNowTexts.HIDDEN)
         HouseNowTexts.today(house).takeIf { it.isNotEmpty() }?.let { Note(it) }

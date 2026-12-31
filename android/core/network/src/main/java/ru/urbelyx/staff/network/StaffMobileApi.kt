@@ -294,7 +294,8 @@ class StaffMobileApi(
         val c = http.json("GET", "/tasks/counts" + CoreHttp.query("serviceId" to serviceParam(token, departmentId)), token)
         if (!c.has("new") || !c.has("escalated")) return null
         val done = c.optInt("awaitingConfirm")
-        return mapOf("active" to c.optInt("open") + done, "new" to c.optInt("new"), "urgent" to c.optInt("escalated"), "awaiting_review" to done)
+        return mapOf("active" to c.optInt("open") + done, "new" to c.optInt("new"), "urgent" to c.optInt("escalated"), "awaiting_review" to done) +
+            (if (c.has("waiting")) mapOf(WAITING_FILTER to c.optInt("waiting")) else emptyMap())
     }
 
     /**
@@ -328,6 +329,7 @@ class StaffMobileApi(
             "new" -> "&status=new"
             "urgent" -> "$open&escalated=true"
             "awaiting_review" -> "&status=done"
+            WAITING_FILTER -> "$open&waiting=true"
             else -> open
         }
     }
@@ -550,6 +552,8 @@ private const val STALE_REPORT = "stale_report"
 private const val FIRST_VERSION = 1
 /** Не ответ по существу: вход закончился, приложение пора обновить, ядро просит подождать. Запрос надо повторить. */
 private val NOT_ANSWERED = setOf(401, 408, 426, 429)
+/** Отложенные с причиной и днём возврата. Вкладка видна, только когда такие есть, поэтому в общий список вкладок не входит. */
+const val WAITING_FILTER = "waiting"
 private val QUEUE_FILTERS = listOf("active", "new", "urgent", "awaiting_review")
 private val LOGIN_REQUEST_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
 
