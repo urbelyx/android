@@ -783,7 +783,8 @@ fun WorkApp(
         settle = { item, service, reason -> runHandover(item, "settle", "${service.id}:$reason", "Заявку №${item.number} делает ${service.title}.") { a, t, key -> a.settleHandover(t, item.id, service.id, reason, key) } },
         loadServices = { cachedOffline({ staffApi!!.handoverServices(token!!) }, { staffLists.saveServices(it, "handover", this) }) { staffLists.services(it, "handover") } },
     )
-    LaunchedEffect(handoverNotice) { if (handoverNotice != null) { delay(8_000); handoverNotice = null } }
+    // Сообщение стоит вверху списка: из прокрученного его не видно, и человек набрал бы сохранённую заявку второй раз.
+    LaunchedEffect(handoverNotice) { if (handoverNotice != null) { queueListState.scrollToItem(0); delay(8_000); handoverNotice = null } }
     val cardHandover = rememberHandover(foremanSelected?.id, foremanSelected?.handover) { id -> token?.let { staffApi?.handoverOf(it, id) } }
     // Переписка с жителем: загружается вместе с карточкой и заново после ответа или «Прочитано».
     var residentTalkRefresh by remember { mutableStateOf(0) }
@@ -1814,7 +1815,10 @@ fun WorkApp(
                 notice = null; error = null; foremanAssignees = emptyList()
             }
         }
-        if (signOutAsked) AlertDialog(
+        // Пока спрашивали, всё ушло: предупреждать больше не о чем.
+        val unsentAtSignOut = if (staffSession != null) staffPendingSummary.waiting else pendingSummary.waiting
+        LaunchedEffect(signOutAsked, unsentAtSignOut) { if (signOutAsked && unsentAtSignOut == 0) signOutAsked = false }
+        if (signOutAsked && unsentAtSignOut > 0) AlertDialog(
             onDismissRequest = { signOutAsked = false },
             title = { Text("Не всё отправлено") },
             text = { Text("На телефоне осталось: ${if (staffSession != null) staffPendingSummary.waiting else pendingSummary.waiting}. После выхода это уйдёт, только когда вы снова войдёте на этом телефоне. Если там об опасности, позвоните 112.") },
