@@ -193,11 +193,11 @@ private fun StandInCard(row: StandInRow, where: String?, canEnd: Boolean, state:
             if (canEnd) TextButton(onClick = { state.forgetMessage(); asking = true }, enabled = !state.busy, contentPadding = PaddingValues(0.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("standin_end_${row.id}")) { Text("Прекратить", color = p.danger, fontSize = 16.sp) }
         }
     }
-    if (asking) EndDialog(row, state, onClose = { asking = false }) { onEnd(row.id, it) }
+    if (asking) EndDialog(row, where, state, onClose = { asking = false }) { onEnd(row.id, it) }
 }
 
 @Composable
-private fun EndDialog(row: StandInRow, state: StandInsState, onClose: () -> Unit, onEnd: suspend (String) -> Boolean) {
+private fun EndDialog(row: StandInRow, where: String?, state: StandInsState, onClose: () -> Unit, onEnd: suspend (String) -> Boolean) {
     val p = staffPalette
     val scope = rememberCoroutineScope()
     var reason by rememberSaveable(row.id) { mutableStateOf("") }
@@ -206,7 +206,7 @@ private fun EndDialog(row: StandInRow, state: StandInsState, onClose: () -> Unit
         title = { Text("Прекратить?", color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("${row.personName}, ${StandInTexts.kind(row.kind).lowercase()}. Права снимутся сразу.", color = p.ink, fontSize = 16.sp, lineHeight = 22.sp)
+                Text("${row.personName}, ${StandInTexts.kind(row.kind).lowercase()}${where?.let { ": $it" }.orEmpty()}. Права снимутся сразу.", color = p.ink, fontSize = 16.sp, lineHeight = 22.sp)
                 ReasonField(reason, !state.busy) { reason = it }
                 state.error?.let { ErrorMessage(it) }
             }
@@ -345,6 +345,8 @@ internal fun PowerFormScreen(panel: PanelState, source: StandInsSource, onSigned
                 edit { copy(kinds = kinds - kind) }
             }
             state.dropDraft(key); panel.back()
+            // Новая запись встаёт сверху: показываем её, а не то место, где список остановили.
+            state.scroll.requestScrollToItem(0)
             state.say(if (before.isEmpty()) "Полномочия даны." else "Уже было: ${before.joinToString(", ") { it.lowercase() }}. Проверьте срок в списке.")
         }
     }) {

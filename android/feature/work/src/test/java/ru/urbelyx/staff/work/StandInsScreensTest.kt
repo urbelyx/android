@@ -223,6 +223,13 @@ class StandInsScreensTest {
         assertEquals("Уже было: регистрировать. Проверьте срок в списке.", panel.standIns.notice)
     }
 
+    /** В вопросе сказано, где снимаем полномочие: служба и вся организация не путаются. */
+    @Test fun questionSaysWhereThePowerIsTaken() {
+        openPowers(); show(); ready("standin_end_d1")
+        compose.onNodeWithTag("standin_end_d1").performScrollTo().performClick(); ready("standin_end_yes")
+        compose.onNodeWithText("Пётр Образцов, регистрировать: ЖЭУ-1. Права снимутся сразу.").assertExists()
+    }
+
     /** Назначение уже прекратили в панели: говорим об этом и перечитываем список, а не оставляем его «действующим». */
     @Test fun refusalBecauseSomeoneElseChangedItReloadsTheList() {
         openService(); show(); ready("standin_end_r1"); val before = source.asked.count { it == "card s1" }
