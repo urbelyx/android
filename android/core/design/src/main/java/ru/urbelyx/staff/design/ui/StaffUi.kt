@@ -103,6 +103,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -391,14 +392,14 @@ fun FilterTabs(items: List<Pair<String, Int?>>, selected: Int, tags: List<String
                     Row(Modifier.padding(top = 14.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         // Ширина подписи всегда по полужирному начертанию: при выборе вкладки соседние не сдвигаются.
                         Box(contentAlignment = Alignment.CenterStart) {
-                            Text(label, color = Color.Transparent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                            Text(label, Modifier.clearAndSetSemantics {}, color = Color.Transparent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                             Text(label, color = color, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false)
                         }
                         if (reserveCounts) {
                             // Число приходит не сразу: место под него (до двух цифр) занято заранее, вкладки справа не уезжают.
                             Spacer(Modifier.width(5.dp))
                             Box(contentAlignment = Alignment.CenterStart) {
-                                Text("88", color = Color.Transparent, fontSize = 13.sp, maxLines = 1)
+                                Text("88", Modifier.clearAndSetSemantics {}, color = Color.Transparent, fontSize = 13.sp, maxLines = 1)
                                 if (count != null) Text("$count", color = color.copy(alpha = if (on) .8f else .7f), fontSize = 13.sp, maxLines = 1)
                             }
                         } else if (count != null) { Spacer(Modifier.width(5.dp)); Text("$count", color = color.copy(alpha = if (on) .8f else .7f), fontSize = 13.sp, maxLines = 1) }

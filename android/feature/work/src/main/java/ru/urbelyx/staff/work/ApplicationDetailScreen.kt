@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -128,8 +129,11 @@ fun DetailScreen(
     val queuedOps = queued.filter { it.applicationId == task.id }
     Column(Modifier.fillMaxSize()) {
     // Network and access state stay pinned above the scrolling card, visible at any scroll position.
-    if (offline || accessRevoked) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (offline) StaffMessage(stringResource(R.string.staff_offline_saved_data) + savedAt?.let { " Заявка показана на ${dataTime(it)}." }.orEmpty(), StatusTone.WARNING)
+    // С крупным шрифтом или под «Тревога не ушла» закреплённое закрыло бы всю заявку: тогда «Нет связи» прокручивается вместе с ней.
+    val offlineText = stringResource(R.string.staff_offline_saved_data) + savedAt?.let { " Заявка показана на ${dataTime(it)}." }.orEmpty()
+    val pinOffline = offline && !wordsStuck && LocalDensity.current.fontScale < 1.5f
+    if (pinOffline || accessRevoked) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (pinOffline) StaffMessage(offlineText, StatusTone.WARNING)
         if (accessRevoked) StaffMessage(stringResource(R.string.staff_assignment_access_revoked), StatusTone.WARNING)
     }
     LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).testTag("application_detail_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 14.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -141,6 +145,7 @@ fun DetailScreen(
                 UrgencyMark(task.priority)
             }
         }
+        if (offline && !pinOffline) item(key = "offline_text") { StaffMessage(offlineText, StatusTone.WARNING) }
         if (offline && savedAt != null && !wordsStuck) item(key = "danger_by_phone") { DangerByPhone(stuck = false, departmentPhone = task.departmentPhone) }
         if (details.dangers.isNotEmpty()) item(key = "dangers") {
             Text("Опасность: ${details.dangers.joinToString(", ")}", Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.danger.copy(alpha = .1f)).padding(14.dp).testTag("task_dangers"),
@@ -152,6 +157,7 @@ fun DetailScreen(
             Text("Срок истёк: ${formatWorkDeadline(task.dueAt)}", Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.danger.copy(alpha = .1f)).padding(14.dp), color = p.danger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
         task.wait?.let { item(key = "wait_mark") { WaitMark(it) } }
+        if (task.partner.isNotBlank()) item(key = "partner_mark") { PartnerMark(task.partner) }
         if (attachmentCount > 0) item {
             Text(stringResource(R.string.staff_local_and_uploaded_photos, attachmentCount), Modifier.padding(horizontal = 4.dp), color = p.muted, fontSize = 13.sp)
         }
@@ -230,9 +236,7 @@ fun DetailScreen(
             }
         }
     }
-    // Над главной кнопкой, а не в конце карточки: человек только что нажал «Отправить» и должен увидеть, что тревога не ушла.
-    if (wordsStuck) DangerByPhone(stuck = true, departmentPhone = task.departmentPhone, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-    PinnedMessages(error, notice)
+    PinnedMessages(error, notice, if (wordsStuck) ({ DangerByPhone(stuck = true, departmentPhone = task.departmentPhone) }) else null)
     // The main action stays at the thumb on the first screen; the rest of the card scrolls above it.
     when {
         canStart -> ActionBar(

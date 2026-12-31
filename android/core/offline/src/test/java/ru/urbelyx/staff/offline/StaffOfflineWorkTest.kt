@@ -20,6 +20,7 @@ import org.robolectric.annotation.Config
 import ru.urbelyx.staff.network.ApplicationHandover
 import ru.urbelyx.staff.network.DangerEnd
 import ru.urbelyx.staff.network.ForemanApplication
+import ru.urbelyx.staff.network.StaffAssignee
 import ru.urbelyx.staff.network.StaffCompletionReport
 import ru.urbelyx.staff.network.StaffHistoryEvent
 import ru.urbelyx.staff.network.StaffQueue
@@ -98,7 +99,7 @@ class StaffOfflineWorkTest {
         repository.saveApplication(own, app.toOwnWork())
         repository.enqueueCompletion(own, app.toOwnWork(), "Заменил кран")
         repository.staffLists.saveCard(key, app, reports, history, mine = true)
-        repository.forgetStaff()
+        repository.forgetSignedOut()
         assertNull(repository.staffLists.card(key, 41))
         // Не «передана другому», а «устарела»: при следующем входе заявка снова станет своей.
         assertEquals("STALE", repository.cachedApplicationEntry(own, 41)?.assignmentState)
@@ -127,5 +128,32 @@ class StaffOfflineWorkTest {
         repository.ownWorkGone(own, 41)
         assertNotNull(repository.cachedApplicationEntry(own, 41))
         assertEquals("REVOKED", repository.cachedApplicationEntry(own, 41)?.assignmentState)
+    }
+
+    @Test fun assigneesAreKnownWithoutConnection() = runBlocking {
+        val people = listOf(StaffAssignee(7, "Иванов И.", 3, true, "Свободен"), StaffAssignee(8, "Петров П.", 3, false, "", "leave", "В отпуске", "2030-01-05", false, "В отпуске до 05.01"))
+        assertTrue(cards.assigneesOutdated(key, 3))
+        cards.saveAssignees(key, 3, people)
+        assertEquals(people, cards.assignees(key, 3))
+        assertFalse(cards.assigneesOutdated(key, 3))
+        assertNull("другая служба", cards.assignees(key, 4))
+    }
+
+    @Test fun refusedAssignmentDoesNotBlockANewChoice() = runBlocking {
+        val refused = repository.beginStaffAssignment(key, 41, 7, seenVersion = 3)
+        repository.failAssignment(refused, "Не выполнено. Заявку изменили")
+        val next = repository.beginStaffAssignment(key, 41, 8, seenVersion = 5)
+        assertEquals(8L, next.assigneeUserId)
+        assertEquals(5, repository.seenVersion(next.operationId))
+        assertNull(repository.seenVersion(refused.operationId))
+    }
+
+    @Test fun workerSignOutAlsoForgetsResidents() = runBlocking {
+        val worker = repository.saveProfile(server, "ivan", "Иван")
+        repository.saveApplication(worker, app.toOwnWork().copy(residentPhone = "+70000000001"))
+        repository.forgetSignedOut()
+        val row = repository.cachedApplicationEntry(worker, 41)!!
+        assertEquals("", repository.withPhone(row).residentPhone)
+        assertEquals("", row.description)
     }
 }

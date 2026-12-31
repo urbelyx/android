@@ -88,6 +88,8 @@ class WorkerOfflineRepository(
 
     suspend fun beginStaffAssignment(profileKey: String, applicationId: Long, assigneeUserId: Long, seenVersion: Int? = null): PendingStaffAssignmentEntity {
         require(profileKey.isNotBlank() && applicationId > 0 && assigneeUserId > 0)
+        // Отказанное назначение уже не уйдёт и новому выбору не мешает.
+        dao.pendingStaffAssignment(profileKey, applicationId)?.takeIf { PendingSummary.isRemovable(it.error) }?.let { confirmStaffAssignment(it) }
         val operation = PendingStaffAssignmentEntity(
             profileKey = profileKey,
             applicationId = applicationId,
@@ -480,20 +482,17 @@ class WorkerOfflineRepository(
      */
     suspend fun openOwnWork(baseUrl: String, login: String, displayName: String): String {
         val key = saveProfile(baseUrl, login, displayName)
-        dao.saveMetadata(OfflineMetadataEntity(OWN_WORK, key))
         releaseProfileAfterLogin(key)
         return key
     }
 
     /**
-     * Сотрудник вышел или вход закрыт: сохранённые списки и карточки с адресами и телефонами жителей стираем.
-     * Из своих заявок мастера убираем данные жителей, а набранные отчёты и фото ждут его следующего входа.
+     * Человек вышел или вход закрыт: сохранённые списки и карточки стираем, из заявок убираем данные жителей (телефоны, квартиры, описания).
+     * Набранные отчёты и фото ждут его следующего входа на этом телефоне.
      */
-    suspend fun forgetStaff() {
+    suspend fun forgetSignedOut() {
         staffLists.clearAll()
-        val workKey = dao.metadata(OWN_WORK) ?: return
-        saveApplications(workKey, emptyList())
-        dao.deleteMetadata(OWN_WORK)
+        dao.cachedProfiles().forEach { saveApplications(it, emptyList()) }
     }
 
     /** Свою заявку мастера передали или сняли: данные жителя убираем, отчёт с телефона всё равно уйдёт. */
@@ -537,8 +536,6 @@ class WorkerOfflineRepository(
         private const val TASK_WAIT = "task_wait:"
         /** Ключ в offline_metadata: телефон жителя, пока заявка у работника. */
         private const val RESIDENT_PHONE = "resident_phone:"
-        /** Ключ в offline_metadata: чья очередь своей работы открыта у вошедшего сотрудника. */
-        private const val OWN_WORK = "own_work_profile"
         const val STATE_CANCELLED = "CANCELLED"
         const val KIND_START = "START"
         const val KIND_PROGRESS = "PROGRESS"

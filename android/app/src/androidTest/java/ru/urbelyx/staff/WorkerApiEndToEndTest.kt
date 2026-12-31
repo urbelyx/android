@@ -222,7 +222,7 @@ class WorkerApiEndToEndTest {
                 true
             } catch (_: AssertionError) { false }
         }
-        compose.onNodeWithText("Нет связи. Показаны сохранённые данные; новые действия сохраняются на телефоне.").assertIsDisplayed()
+        compose.onNodeWithText("Нет связи. Показаны сохранённые данные; новые действия сохраняются на телефоне.", substring = true).assertIsDisplayed()
         screenshot(screenshotsDir, "02-offline-restored")
 
         setApiOffline(baseUrl, controlSecret, false)

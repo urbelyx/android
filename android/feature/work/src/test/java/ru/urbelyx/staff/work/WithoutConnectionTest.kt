@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -126,5 +127,15 @@ class WithoutConnectionTest {
         compose.runOnIdle { offline = true }
         compose.onNodeWithTag("wait_note").assertExists()
         compose.onNodeWithText(WAIT_NEEDS_NETWORK).assertExists()
+    }
+
+    /** Крупный шрифт: предупреждение на экране у мастера сразу после отправки, а «Сохранено» его не заслоняет. */
+    @Config(sdk = [34], qualifiers = "w360dp-h760dp-xxhdpi", fontScale = 2f)
+    @Test fun masterSeesTheWarningWithLargeFont() {
+        show { ForemanApplicationScreen(app(), loading = false, error = null, notice = "Сохранено на телефоне", canAssign = false, onAssigneePickerOpen = {}, onLoadAssignees = {}, onBack = {},
+            alarmNotSent = { DangerByPhone(stuck = true, departmentPhone = "+70000000002") }) }
+        compose.onNodeWithTag("alarm_not_sent").assertIsDisplayed()
+        compose.onNodeWithTag("dial_112").assertIsDisplayed()
+        compose.onNodeWithText("Сохранено на телефоне").assertDoesNotExist()
     }
 }

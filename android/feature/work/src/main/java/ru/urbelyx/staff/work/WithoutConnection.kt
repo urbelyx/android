@@ -73,7 +73,7 @@ internal fun DangerByPhone(stuck: Boolean, departmentPhone: String, modifier: Mo
         modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.danger.copy(alpha = .1f)).padding(12.dp).testTag(if (stuck) "alarm_not_sent" else "danger_by_phone"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(if (stuck) "Тревога не ушла: сообщение пока на телефоне. Если есть опасность, позвоните." else "Об опасности сообщайте звонком: без связи тревога из приложения не уйдёт.",
+        Text(if (stuck) "Тревога не ушла. Опасно? Позвоните." else "Об опасности сообщайте звонком: без связи тревога из приложения не уйдёт.",
             color = p.danger, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SecondaryButton("112", onClick = { dial("112") }, modifier = Modifier.weight(1f).testTag("dial_112"), icon = Icons.Filled.Call, height = 48.dp)

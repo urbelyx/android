@@ -239,6 +239,9 @@ abstract class OfflineDao {
     @Query("SELECT * FROM worker_application_cache WHERE profileKey = :profileKey ORDER BY cachedAt DESC")
     abstract fun applications(profileKey: String): Flow<List<WorkerApplicationCacheEntity>>
 
+    @Query("SELECT DISTINCT profileKey FROM worker_application_cache")
+    abstract suspend fun cachedProfiles(): List<String>
+
     @Query("SELECT * FROM worker_application_cache WHERE profileKey = :profileKey ORDER BY cachedAt DESC")
     abstract suspend fun cachedApplications(profileKey: String): List<WorkerApplicationCacheEntity>
 

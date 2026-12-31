@@ -271,7 +271,6 @@ fun ForemanApplicationScreen(
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp)) {
             item { ForemanApplicationHeader(application) }
             if (offlineNotice != null) item(key = "offline_notice") { offlineNotice() }
-            if (alarmNotSent != null) item(key = "alarm_not_sent") { alarmNotSent() }
             aiSuggestions.forEach { suggestion -> item(key = "ai-${suggestion.id}") {
                 AiSuggestionCard(suggestion, pending = suggestion.id in pendingAiIds, enabled = !loading,
                     onAccept = { onAiDecide(suggestion, true) }, onReject = { onAiDecide(suggestion, false) })
@@ -289,7 +288,7 @@ fun ForemanApplicationScreen(
             if (extraActions != null) item { extraActions() }
             if (loading) item { CircularProgressIndicator(Modifier.padding(16.dp), color = p.accent) }
         }
-        PinnedMessages(error, notice)
+        PinnedMessages(error, notice, alarmNotSent)
         if (assignable) ActionBar(
             primary = if (application.assigneeUserId == null) stringResource(R.string.staff_assign_worker) else stringResource(R.string.staff_change_assignee),
             primaryTag = "foreman_assign", primaryEnabled = !loading, onPrimary = { onAssigneePickerOpen(); onLoadAssignees() },
@@ -337,6 +336,7 @@ internal fun ForemanApplicationHeader(application: ForemanApplication) {
         Spacer(Modifier.height(10.dp))
         WaitMark(it)
     }
+    if (application.partner.isNotBlank()) { Spacer(Modifier.height(10.dp)); PartnerMark(application.partner) }
     if (application.dangerEnds.isNotEmpty()) { Spacer(Modifier.height(10.dp)); DangerEndNote(application.dangerEnds) }
     // Метка реестра должников, как у оператора в панели: учитывать при разговоре с жителем, заявку она не отменяет.
     application.debtMark?.let { mark ->

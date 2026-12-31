@@ -61,7 +61,7 @@ data class PendingSummary(val items: List<PendingItem>) {
          * Назначение или решение, в котором сервер отказал: сама строка уже не уйдёт, а кнопок действия у человека без прав нет.
          * [REVIEW_FAILED] — ответа не было, решение ещё можно повторить из карточки: такую строку не убираем.
          */
-        internal fun isRemovable(error: String?): Boolean = error != null && error != REVIEW_FAILED
+        fun isRemovable(error: String?): Boolean = error != null && error != REVIEW_FAILED
 
         /** Экран не дождался ответа на решение по отчёту (WorkApp.executeReview). */
         const val REVIEW_FAILED = "review-failed"

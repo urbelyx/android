@@ -100,7 +100,6 @@ fun AdsReviewScreen(
                 if (application.residentAnswer.isNotBlank()) InfoField("Что ответили жителю", application.residentAnswer)
             }
         }
-        if (alarmNotSent != null) item(key = "alarm_not_sent") { alarmNotSent() }
         // Работа сдана: главное — решить по отчёту, сигналы и остальное под ним. Пока идёт авария, она выше: сначала её.
         val reportFirst = application.status == "awaiting_review" && !alarm && !ru.urbelyx.staff.network.StaffPriority.isEmergency(application.priority)
         if (extraActions != null && !reportFirst) item(key = "extra") { extraActions() }
@@ -181,7 +180,7 @@ fun AdsReviewScreen(
         }
         if (loading) item { androidx.compose.material3.CircularProgressIndicator(Modifier.padding(16.dp)) }
     }
-    PinnedMessages(error, notice)
+    PinnedMessages(error, notice, alarmNotSent)
     }
     if (showReturn) AlertDialog(
         onDismissRequest = { showReturn = false }, containerColor = p.surface, shape = RoundedCornerShape(24.dp),

@@ -195,6 +195,8 @@ fun WorkApp(
     var foremanSelected by remember { mutableStateOf<ForemanApplication?>(null) }
     // «Новая заявка»: форма и черновик переживают «Назад», поворот и обрыв связи (NewTaskState.kt).
     val newTask = androidx.compose.runtime.saveable.rememberSaveable(saver = NewTaskState.Saver) { NewTaskState() }
+    // Разделы панели «Жители» и следующие (PanelState.kt): место помнит, личные данные на телефон не пишет.
+    val panel = androidx.compose.runtime.saveable.rememberSaveable(saver = PanelState.Saver) { PanelState() }
     // Передачи между службами, которые ждут решения этого человека (HandoverCards.kt).
     var handoverInbox by remember { mutableStateOf<List<ru.urbelyx.staff.network.StaffHandover>>(emptyList()) }
     var handoverNotice by remember { mutableStateOf<String?>(null) }
@@ -257,6 +259,7 @@ fun WorkApp(
     var selectedAssignmentState by remember { mutableStateOf("ACTIVE") }
     var area by remember { mutableStateOf(StaffArea.HOME) }
     var syncSheetOpen by remember { mutableStateOf(false) }
+    var signOutAsked by remember { mutableStateOf(false) }
     // Какая очередь сейчас на экране (подразделение:фильтр): сохранённую подставляем только при смене.
     // Сколько заявок в очереди всего, если на телефон пришли не все.
     var foremanCutFrom by remember { mutableStateOf<Int?>(null) }
@@ -409,6 +412,12 @@ fun WorkApp(
             offlineRepository.staffLists.saveOwnCards(key, queue.items.filter { canWorkOn(it, staffSession) })
         } } }
         sendOwnWork()
+        // Список людей нужен начальнику и без связи, даже если он сегодня никого не назначал. Раз в час, экран его не ждёт.
+        if (departmentId != ru.urbelyx.staff.network.ALL_SERVICES && staffSession?.capabilitiesIn(departmentId)?.contains("application.update") == true) cacheKey?.let { key -> scope.launch {
+            withContext(Dispatchers.IO) { runCatching {
+                if (offlineRepository.staffLists.assigneesOutdated(key, departmentId)) offlineRepository.staffLists.saveAssignees(key, departmentId, activeApi.assignees(activeToken, departmentId))
+            } }
+        } }
         staffProfileKey?.let { key -> pendingReviewOperations = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReviews(key) } }
         // Подсказки — дополнение к очереди: их сбой очередь не ломает.
         aiSuggestions = if (staffSession?.hasModule("ai") == true) runCatching { withContext(Dispatchers.IO) { activeApi.aiSuggestions(activeToken) } }.getOrDefault(aiSuggestions) else emptyList()
@@ -419,16 +428,16 @@ fun WorkApp(
         offlineMode = false
         missedUpdates.loaded()
     }
-    /** Вход сотрудника закончился: на телефоне не остаётся ни карточек, ни телефонов жителей. Неотправленное ждёт его следующего входа. */
-    suspend fun forgetStaffData() {
+    /** Вход закончился: на телефоне не остаётся ни карточек, ни телефонов жителей. Неотправленное ждёт следующего входа этого человека. */
+    suspend fun forgetSignedOut() {
         ownWorkKey = null; dataAt = null; correctingOwn = null
-        withContext(Dispatchers.IO) { runCatching { offlineRepository.forgetStaff() } }
+        withContext(Dispatchers.IO) { runCatching { offlineRepository.forgetSignedOut() } }
     }
     fun applyUnauthorized(failure: Exception) {
         if (failure is WorkerApiException && failure.status == 401) {
-            if (staffSession != null || vault.readAccountType() == "staff") scope.launch { forgetStaffData() }
+            scope.launch { forgetSignedOut() }
             vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null;
-            foremanSelected = null; selected = null; area = StaffArea.HOME; sectionState.close()
+            foremanSelected = null; selected = null; area = StaffArea.HOME; sectionState.close(); panel.clear()
             error = appContext.getString(R.string.staff_error_session)
         } else {
             error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure)
@@ -441,6 +450,7 @@ fun WorkApp(
     suspend fun loadPendingOf(profileKey: String, applicationId: Long) {
         pendingReview = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReview(profileKey, applicationId) }
         val pendingAssignment = withContext(Dispatchers.IO) { offlineRepository.pendingStaffAssignment(profileKey, applicationId) }
+            ?.takeUnless { ru.urbelyx.staff.offline.PendingSummary.isRemovable(it.error) }
         pendingAssignmentId = pendingAssignment?.operationId
         pendingAssignmentApplicationId = pendingAssignment?.applicationId
         pendingAssigneeId = pendingAssignment?.assigneeUserId
@@ -528,7 +538,13 @@ fun WorkApp(
         val activeToken = token ?: return
         foremanAssignees = emptyList()
         val departmentId = assigneesDepartment(application, foremanDepartmentId) ?: return
-        val people = withContext(Dispatchers.IO) { activeApi.assignees(activeToken, departmentId) }
+        val people = try {
+            withContext(Dispatchers.IO) { activeApi.assignees(activeToken, departmentId).also { fresh -> staffProfileKey?.let { runCatching { offlineRepository.staffLists.saveAssignees(it, departmentId, fresh) } } } }
+        } catch (failure: Exception) {
+            // Без связи выбирают из последнего списка: может ли человек взять заявку сейчас, при отправке проверит ядро.
+            if (!coreUnavailable(failure)) throw failure
+            staffProfileKey?.let { withContext(Dispatchers.IO) { offlineRepository.staffLists.assignees(it, departmentId) } } ?: throw failure
+        }
         if (foremanSelected?.id == application.id) foremanAssignees = people
     }
     fun reloadAssignees() {
@@ -828,7 +844,15 @@ fun WorkApp(
     LaunchedEffect(staffProfileKey, staffPendingSummary.waiting) {
         val fewer = staffPendingSummary.waiting < staffWaitingBefore
         staffWaitingBefore = staffPendingSummary.waiting
-        if (fewer && staffSession != null && !busy) catchUp()
+        if (!fewer || staffSession == null) return@LaunchedEffect
+        // «Отправится само» больше не верно: либо ушло, либо ядро отказало, и причину надо показать сразу.
+        val waitingNotice = appContext.getString(R.string.staff_saved_offline_will_send)
+        if (!busy) catchUp()
+        if (notice == waitingNotice) {
+            val refused = staffPendingSummary.items.filter { it.applicationId == foremanSelected?.id && it.problem != null }.maxByOrNull { it.createdAt }
+            if (refused != null) { notice = null; error = refused.problem }
+            else if (staffPendingSummary.waiting == 0) notice = if (staffPendingSummary.problems == 0) appContext.getString(R.string.staff_action_sent) else null
+        }
     }
     // Пока приложение на экране, сигналы и список работника перечитываются сами, сразу при возвращении и дальше по кругу;
     // в фоне о новом сообщают уведомления.
@@ -854,12 +878,12 @@ fun WorkApp(
         }
     }
     fun showSignals(tab: SignalTab) {
-        workersOpen = false; workerCard = null; foremanSelected = null; newTask.close(); sectionState.close(); area = StaffArea.WORK; error = null; notice = null
+        workersOpen = false; workerCard = null; foremanSelected = null; newTask.close(); sectionState.close(); panel.close(); area = StaffArea.WORK; error = null; notice = null
         scope.launch { token?.let { signals.show(it, tab) } }
     }
     /** Просьба другой службы или спор: решают в списке передач на главном экране. Заявку до согласия ядро не покажет. */
     fun showHandovers() {
-        workersOpen = false; workerCard = null; foremanSelected = null; newTask.close(); sectionState.close(); signals.close(); area = StaffArea.HOME; error = null; notice = null
+        workersOpen = false; workerCard = null; foremanSelected = null; newTask.close(); sectionState.close(); panel.close(); signals.close(); area = StaffArea.HOME; error = null; notice = null
         scope.launch {
             loading = true
             try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false }
@@ -1145,9 +1169,9 @@ fun WorkApp(
         ru.urbelyx.staff.push.StaffPush.events.collect { event ->
             if (event is ru.urbelyx.staff.push.StaffPushEvent.OffersChanged) refreshOffers()
             if (event is ru.urbelyx.staff.push.StaffPushEvent.SessionRevoked) withContext(Dispatchers.Main.immediate) {
-                forgetStaffData()
+                forgetSignedOut()
                 token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap()
-                foremanSelected = null; selected = null; area = StaffArea.HOME
+                foremanSelected = null; selected = null; area = StaffArea.HOME; sectionState.close(); panel.clear()
                 error = appContext.getString(R.string.staff_push_session_revoked)
             }
         }
@@ -1158,7 +1182,7 @@ fun WorkApp(
     LaunchedEffect(api, baseUrl) { try {
         val existingToken = vault.read()
         // Вход закрыли, пока приложение было выгружено: сохранённое прежним сотрудником убираем при первом же запуске.
-        if (existingToken == null) forgetStaffData()
+        if (existingToken == null) forgetSignedOut()
         if (existingToken != null && api != null && vault.readBaseUrl() == baseUrl.trim().trimEnd('/')) {
             loading = true
             error = null
@@ -1210,6 +1234,7 @@ fun WorkApp(
             } finally { loading = false }
         } else if (existingToken != null && vault.readBaseUrl() != baseUrl.trim().trimEnd('/')) {
             // A session saved for another server (an older build) cannot be used: sign in again.
+            forgetSignedOut()
             vault.clear()
         } else if (existingToken != null && api == null) {
             error = appContext.getString(R.string.staff_session_saved)
@@ -1228,7 +1253,7 @@ fun WorkApp(
             staffSession = fresh
             if (homeChanged) { workersOpen = false; workerCard = null; foremanSelected = null; runCatching { refreshForemanList() } }
             if (workersOpen && !fresh.hasModule("workers")) { workersOpen = false; workerCard = null }
-            sectionState.keepOnly(fresh.modules)
+            sectionState.keepOnly(fresh.modules); panel.keepOnly(fresh.modules)
             if (queueFilter == "awaiting_review" && !fresh.capabilities.contains("application.completion_review")) {
                 queueFilter = "active"
                 runCatching { refreshForemanList() }
@@ -1565,7 +1590,7 @@ fun WorkApp(
         staffApplicationOpen = foremanSelected != null, workersOpen = workersOnScreen && !(workersAreHome(staffSession) && workerCard == null), workerCardOpen = workerCard != null,
         workerTaskOpen = selected != null,
         sectionOpen = staffSession != null && sectionState.isOpen, sectionCardOpen = sectionState.card != null, reportOpen = reports.open != null,
-        signalsOpen = staffSession != null && signals.tab != null, newTaskOpen = newTask.shownTo(staffSession?.id?.toString()),
+        signalsOpen = staffSession != null && signals.tab != null, newTaskOpen = newTask.shownTo(staffSession?.id?.toString()), panelOpen = panel.shownTo(staffSession?.id?.toString()),
     )
     androidx.activity.compose.BackHandler(enabled = backStep != null) {
         when (backStep) {
@@ -1581,6 +1606,7 @@ fun WorkApp(
             BackStep.CLOSE_SIGNALS -> signals.close()
             BackStep.CLOSE_SECTION_CARD -> sectionState.closeCard()
             BackStep.CLOSE_SECTION -> { sectionState.close(); area = StaffArea.WORK; error = null; notice = null }
+            BackStep.CLOSE_PANEL -> { if (!panel.back()) { panel.close(); area = StaffArea.WORK }; error = null; notice = null }
             BackStep.CLOSE_WORKER_CARD -> { workerCard = null; error = null; notice = null }
             BackStep.CLOSE_WORKERS -> { workersOpen = false; area = StaffArea.WORK; error = null; notice = null }
             BackStep.CLOSE_WORKER_TASK -> { selected = null; error = null; notice = null }
@@ -1613,14 +1639,16 @@ fun WorkApp(
                 val reload: () -> Unit = { scope.launch { loading = true; try { refreshForemanList() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } }
                 ru.urbelyx.staff.design.ui.RoleDrawerSheet(
                     roleSession,
-                    sections = listOf(ru.urbelyx.staff.design.ui.DrawerSection(SIGNALS_SECTION, "Сигналы", "signal")) + staff.modules.filter { it.isServerView }.sortedBy { it.order }
+                    sections = listOf(ru.urbelyx.staff.design.ui.DrawerSection(SIGNALS_SECTION, "Сигналы", "signal")) + staff.modules.filter { it.isServerView || it.isPanel }.sortedBy { it.order }
                         .map { ru.urbelyx.staff.design.ui.DrawerSection(it.id, it.title.orEmpty(), it.icon) },
-                    selectedSection = if (signals.tab != null) SIGNALS_SECTION else sectionState.sectionId,
+                    selectedSection = if (signals.tab != null) SIGNALS_SECTION else panel.section ?: sectionState.sectionId,
                     onSection = section@{ id ->
                         closeMenu()
                         if (id == SIGNALS_SECTION) { showSignals(SignalTab.MINE); return@section }
                         signals.close()
                         workersOpen = false; workerCard = null; foremanSelected = null; area = StaffArea.WORK; error = null; notice = null
+                        if (staff.modules.any { it.id == id && it.isPanel }) { sectionState.close(); panel.open(staff.id.toString(), id); return@section }
+                        panel.close()
                         sectionState.open(id)
                         runSection { activeApi, activeToken -> sectionState.reload(activeApi, activeToken, sectionFailure) }
                     },
@@ -1635,6 +1663,7 @@ fun WorkApp(
                     onSelect = { destination ->
                         closeMenu()
                         sectionState.close()
+                        panel.close()
                         signals.close()
                         workersOpen = destination == ru.urbelyx.staff.model.Destination.WORKERS
                         if (workersOpen) { workerCard = null; area = StaffArea.WORK; scope.launch { loading = true; try { refreshWorkers() } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } }
@@ -1654,6 +1683,27 @@ fun WorkApp(
         },
     ) {
         Box(Modifier.fillMaxSize()) {
+        /** Выход. Неотправленное остаётся на телефоне и ждёт этого же человека, поэтому сначала говорим о нём: там могли быть слова об опасности. */
+        fun signOut(sure: Boolean = false) {
+            if (!sure && (staffPendingSummary.waiting > 0 && staffSession != null || pendingSummary.waiting > 0 && staffSession == null)) { signOutAsked = true; return }
+            signOutAsked = false
+            val staff = staffSession != null
+            val leaving = token ?: return
+            scope.launch {
+                busy = true
+                try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, leaving, if (staff) "staff" else "worker", appVersionName); if (staff) staffApi?.logout(leaving) else api?.logout(leaving) } } catch (_: Exception) { }
+                forgetSignedOut()
+                vault.clear(); token = null; session = null; staffSession = null; newTask.clear(); panel.clear(); applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap()
+                handoverInbox = emptyList(); handoverNotice = null; selected = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
+            }
+        }
+        if (signOutAsked) AlertDialog(
+            onDismissRequest = { signOutAsked = false },
+            title = { Text("Не всё отправлено") },
+            text = { Text("На телефоне осталось: ${if (staffSession != null) staffPendingSummary.waiting else pendingSummary.waiting}. После выхода это уйдёт, только когда вы снова войдёте на этом телефоне. Если там об опасности, позвоните 112.") },
+            confirmButton = { TextButton(onClick = { signOut(sure = true) }, modifier = Modifier.testTag("logout_anyway")) { Text("Выйти") } },
+            dismissButton = { TextButton(onClick = { signOutAsked = false }) { Text("Остаться") } },
+        )
         Scaffold(
             containerColor = ru.urbelyx.staff.design.ui.staffPalette.canvas,
             topBar = {
@@ -1689,6 +1739,9 @@ fun WorkApp(
                         ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode || signals.stale && signals.unreachable, stale = listStale || signals.stale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true })
                         IconButton(onClick = { scope.launch { token?.let { signals.refresh(it) } } }, modifier = Modifier.testTag("refresh_signals")) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.staff_refresh)) }
                     }
+                } else if (session != null && panel.shownTo(staffSession?.id?.toString())) {
+                    PanelTopBar(panel, staffSession!!.modules, session!!.displayName, HeaderNetwork(offlineMode, listStale, staffPendingSummary.waiting, staffPendingSummary.problems),
+                        onNetwork = { syncSheetOpen = true }, onMenu = openMenu)
                 } else if (session != null && staffSession != null && sectionState.isOpen) {
                     val sectionTitle = staffSession!!.modules.firstOrNull { it.id == sectionState.sectionId }?.title ?: sectionState.page?.title.orEmpty()
                     if (sectionState.card != null) ru.urbelyx.staff.design.ui.TopBar(sectionTitle, null, onBack = { sectionState.closeCard() }, backTag = "section_card_back") {
@@ -1748,12 +1801,7 @@ fun WorkApp(
                             }
                         }, enabled = !loading, modifier = Modifier.testTag("refresh_work")) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.staff_refresh)) }
                         if (!detailOpen && area == StaffArea.MORE) TextButton(onClick = {
-                            scope.launch {
-                                busy = true
-                                try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, token!!, if (staffSession != null) "staff" else "worker", appVersionName); if (staffSession != null) staffApi?.logout(token!!) else api?.logout(token!!) } } catch (_: Exception) { }
-                                if (staffSession != null) forgetStaffData()
-                                vault.clear(); token = null; session = null; staffSession = null; newTask.clear(); applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null; selected = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
-                            }
+                            signOut()
                         }, enabled = !busy, modifier = Modifier.testTag("logout")) { Text(stringResource(R.string.staff_sign_out), color = ru.urbelyx.staff.design.ui.staffPalette.onBar, fontWeight = FontWeight.SemiBold) }
                     }
                 }
@@ -1761,7 +1809,7 @@ fun WorkApp(
         ) { insets ->
             // Плавная смена экранов: новый экран проявляется за 160 мс (одна копия экрана, без двойной отрисовки).
             val screenKey = listOf(staffSession != null, area, selected?.application?.id, foremanSelected?.id, workersOnScreen, workerCard?.worker?.id, showReadiness,
-                sectionState.sectionId, sectionState.card != null, reports.open?.id, signals.tab != null, newTask.shownTo(staffSession?.id?.toString()))
+                sectionState.sectionId, sectionState.card != null, reports.open?.id, signals.tab != null, newTask.shownTo(staffSession?.id?.toString()), panel.section, panel.card)
             // Порядок строк списки сторожат сами. Здесь остальное, что меняется на открытом экране само и двигает кнопки: сигналы, предложения, списки заявок, передачи, отчёты, сообщения.
             val wordsStuck = rememberWordsStuck(if (staffSession != null) staffPendingSummary else pendingSummary, selected?.application?.id ?: foremanSelected?.id, offlineMode)
             val offlineNotice: (@Composable () -> Unit)? = foremanSelected?.takeIf { offlineMode }?.let { opened -> @Composable { SavedCardNotice(cardAt, cardWhole, wordsStuck, opened.departmentPhone) } }
@@ -1769,7 +1817,7 @@ fun WorkApp(
             val places = listOf(signals.mine.look(), signals.ofTask.look(), signals.list?.look(), signals.stale, signals.error, signals.notice,
                 offers.items.map { it.key }, applications.rows(), foremanApplications.rows(), handoverInbox.map { it.id to it.state }, workersList.map { it.id },
                 reports.waiting.map { it.id }, reports.ofTask.map { it.id }, selected?.application?.status, foremanSelected?.let { it.status to it.priority },
-                error, notice, handoverNotice, offlineMode, wordsStuck)
+                error, notice, handoverNotice, offlineMode, wordsStuck, panel.look())
             Box(Modifier.fillMaxSize().padding(insets).settledTaps(screenKey, places)) {
                 androidx.compose.runtime.key(screenKey) { ru.urbelyx.staff.design.ui.FadeIn {
                 if (pendingAppUpdate != null) {
@@ -1982,6 +2030,10 @@ fun WorkApp(
                         onLoadAssignees = { reloadAssignees() },
                         onBack = { foremanSelected = null; error = null; notice = null },
                     )
+                    session != null && panel.shownTo(staffSession?.id?.toString()) -> PanelScreen(
+                        panel, staffSession!!.modules, residents = remember(staffApi, token) { CoreResidents(staffApi!!, token!!) },
+                        outages = remember(staffApi, token) { CoreOutagesSource(staffApi!!, token!!) }, journal = remember(staffApi, token) { CoreJournalSource(staffApi!!, token!!) }, error = error, onTask = ::openSignalTask, onSignedOut = ::applyUnauthorized,
+                    )
                     staffSession != null && session != null && sectionState.isOpen -> {
                         val card = sectionState.card
                         if (card != null) ServerSectionCardScreen(card, sectionState.error)
@@ -2086,12 +2138,7 @@ fun WorkApp(
                         StaffArea.MESSAGES -> UnavailableCoreSection(appContext.getString(R.string.staff_nav_messages), appContext.getString(R.string.staff_messages_detail_unavailable))
                         StaffArea.MORE -> if (showReadiness) AppReadinessScreen(readinessRefreshKey, onBack = { showReadiness = false }, onOpenSetting = onOpenReadinessSetting)
                         else WorkerProfileScreen(session!!, localLockEnabled, appVersionName, onChangeLocalLock, onReadiness = { showReadiness = true }, onLogout = {
-                            scope.launch {
-                                busy = true
-                                try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, token!!, "staff", appVersionName); staffApi?.logout(token!!) } } catch (_: Exception) { }
-                                if (staffSession != null) forgetStaffData()
-                                vault.clear(); token = null; session = null; staffSession = null; newTask.clear(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
-                            }
+                            signOut()
                         })
                     }
                     selected != null -> DetailScreen(
@@ -2187,11 +2234,7 @@ fun WorkApp(
                         StaffArea.MESSAGES -> UnavailableCoreSection(appContext.getString(R.string.staff_nav_messages), appContext.getString(R.string.staff_messages_detail_unavailable))
                         StaffArea.MORE -> if (showReadiness) AppReadinessScreen(readinessRefreshKey, onBack = { showReadiness = false }, onOpenSetting = onOpenReadinessSetting)
                         else WorkerProfileScreen(session!!, localLockEnabled, appVersionName, onChangeLocalLock, onReadiness = { showReadiness = true }, onLogout = {
-                            scope.launch {
-                                busy = true
-                                try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, token!!, "worker", appVersionName); api?.logout(token!!) } } catch (_: Exception) { }
-                                vault.clear(); token = null; session = null; applications = emptyList(); selected = null; area = StaffArea.HOME; busy = false
-                            }
+                            signOut()
                         })
                     }
                 }
