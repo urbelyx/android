@@ -205,13 +205,14 @@ internal fun SignalsScreen(state: SignalsState, tabs: List<SignalTab>, actions: 
     Column(Modifier.fillMaxSize()) {
         if (tabs.size > 1) FilterTabs(tabs.map { it.title to null }, tabs.indexOf(tab).coerceAtLeast(0), tags = tabs.map { "signals_tab_${it.name.lowercase()}" }, onSelect = { onTab(tabs[it]) })
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("signals_screen"), contentPadding = PaddingValues(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (state.stale) item { StaffMessage(STALE, StatusTone.WARNING) }
+            if (state.stale) item { StaffMessage(state.closed ?: STALE, StatusTone.WARNING) }
             item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { SignalMessages(state.error, state.notice) } }
             if (tab == SignalTab.DIGEST) digestItems(state, onOpenTask) else {
                 val list = state.list
                 when {
                     list == null -> if (!state.stale) item { EmptyState("Загрузка") }
-                    list.isEmpty() -> item { EmptyState(emptyTitle(tab), emptyText(tab)) }
+                    // Не загрузилось — «Сигналов нет» было бы неправдой: авария может идти.
+                    list.isEmpty() -> if (!state.stale) item { EmptyState(emptyTitle(tab), emptyText(tab)) }
                     else -> items(list, key = { it.id }) { SignalCard(it, state.busy, actions) }
                 }
             }
