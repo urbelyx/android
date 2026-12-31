@@ -120,6 +120,8 @@
     <string name="staff_sync_action_progress">Сообщение</string>
     <string name="staff_sync_action_photo">Фото</string>
     <string name="staff_sync_action_report">Отчёт</string>
+    <string name="staff_sync_action_wait">Отложить</string>
+    <string name="staff_sync_action_resume">Продолжить</string>
     <string name="staff_action_sent">Действие отправлено.</string>
     <string name="staff_retry_safe">Повторить отправку</string>
     <string name="staff_saved_on_phone">Сохранено на телефоне. Отправим, когда появится связь.</string>
