@@ -104,6 +104,14 @@ class OfflineReportTest {
         assertEquals("REVOKED", repository.cachedApplicationEntry(profile, app.id)?.assignmentState)
     }
 
+    /** Запись в очереди, поле пустое: второй раз её случайно не отправить. Начатый отчёт остаётся. */
+    @Test fun queuedNoteLeavesTheField() = runBlocking {
+        repository.saveDraftText(profile, app.id, "Жду прокладку", "Заменил")
+        val note = repository.enqueueProgress(profile, app.copy(status = "in_progress"), "Жду прокладку")
+        assertEquals("Жду прокладку", note.payload)
+        assertEquals("" to "Заменил", repository.draft(profile, app.id)!!.let { it.progressText to it.completionText })
+    }
+
     @Test fun refusedStartDoesNotHoldTheNote() = runBlocking {
         repository.enqueueProgress(profile, app, "Пахнет газом")
         val core = FakeCore(app).apply { refuseStart = true }

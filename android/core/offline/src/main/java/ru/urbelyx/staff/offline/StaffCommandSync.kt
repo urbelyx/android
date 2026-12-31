@@ -116,7 +116,8 @@ class StaffCommandProcessor(
     } catch (_: IOException) {
         Outcome.Retry
     } catch (failure: WorkerApiException) {
-        when (failure.status) {
+        if (failure.signInClosed) Outcome.Retry
+        else when (failure.status) {
             // 426: the app must update first; the command stays untouched and is sent after the update.
             426, 408, 429 -> Outcome.Retry
             in 500..599 -> Outcome.Retry

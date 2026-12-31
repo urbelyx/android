@@ -262,6 +262,12 @@ fun ForemanApplicationScreen(
     onAiDecide: (ru.urbelyx.staff.network.AiSuggestion, Boolean) -> Unit = { _, _ -> },
     /** «Без выезда» / «Ответить жителю»; null — у роли нет этих прав, пустого места в карточке нет. */
     extraActions: (@Composable () -> Unit)? = null,
+    /** Верх карточки без связи: время данных и куда звонить при опасности. */
+    offlineNotice: (@Composable () -> Unit)? = null,
+    /** Слова по заявке застряли на телефоне: «Тревога не ушла». */
+    alarmNotSent: (@Composable () -> Unit)? = null,
+    /** Кого выбрали, но назначение ещё на телефоне. */
+    pendingAssignee: String? = null,
 ) {
     val context = LocalContext.current
     val p = staffPalette
@@ -269,6 +275,7 @@ fun ForemanApplicationScreen(
     Column(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp)) {
             item { ForemanApplicationHeader(application) }
+            if (offlineNotice != null) item(key = "offline_notice") { offlineNotice() }
             aiSuggestions.forEach { suggestion -> item(key = "ai-${suggestion.id}") {
                 AiSuggestionCard(suggestion, pending = suggestion.id in pendingAiIds, enabled = !loading,
                     onAccept = { onAiDecide(suggestion, true) }, onReject = { onAiDecide(suggestion, false) })
@@ -277,7 +284,7 @@ fun ForemanApplicationScreen(
                 Panel {
                     InfoField(stringResource(R.string.staff_address), application.address)
                     if (application.description.isNotBlank()) InfoField(stringResource(R.string.staff_description), application.description)
-                    AssigneeLine(application)
+                    AssigneeLine(application, pendingAssignee)
                     if (application.dueAt.isNotBlank()) InfoField(stringResource(R.string.staff_due_date), StaffLanguage.dateTime(context, application.dueAt))
                     if (application.departmentName.isNotBlank()) InfoField(stringResource(R.string.staff_department), application.departmentName)
                     if (application.residentAnswer.isNotBlank()) InfoField("Что ответили жителю", application.residentAnswer)
@@ -286,7 +293,7 @@ fun ForemanApplicationScreen(
             if (extraActions != null) item { extraActions() }
             if (loading) item { CircularProgressIndicator(Modifier.padding(16.dp), color = p.accent) }
         }
-        PinnedMessages(error, notice)
+        PinnedMessages(error, notice, alarmNotSent)
         if (assignable) ActionBar(
             primary = if (application.assigneeUserId == null) stringResource(R.string.staff_assign_worker) else stringResource(R.string.staff_change_assignee),
             primaryTag = "foreman_assign", primaryEnabled = !loading, onPrimary = { onAssigneePickerOpen(); onLoadAssignees() },
@@ -303,7 +310,7 @@ private fun dispatchLabel(application: ForemanApplication): Int? = when (applica
 
 /** «Исполнитель · имя» as one line (the text E2E tests look for); without an assignee a label and a status pill. */
 @Composable
-internal fun AssigneeLine(application: ForemanApplication) {
+internal fun AssigneeLine(application: ForemanApplication, pending: String? = null) {
     val p = staffPalette
     if (application.assigneeName.isBlank()) {
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -312,6 +319,7 @@ internal fun AssigneeLine(application: ForemanApplication) {
         }
     } else Text(stringResource(R.string.staff_assignee_label, application.assigneeName),
         Modifier.padding(vertical = 8.dp), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+    if (pending != null) Text("Выбран: $pending, ждёт отправки", Modifier.padding(bottom = 8.dp).testTag("assignee_waiting"), color = p.muted, fontSize = 15.sp, lineHeight = 20.sp)
 }
 
 /** Topic, status and urgency on top of every staff application screen. */

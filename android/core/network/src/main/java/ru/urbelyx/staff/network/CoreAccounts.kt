@@ -23,6 +23,8 @@ data class AccountCard(
     val row: AccountRow, val serviceName: String?, val entrance: String?, val floor: String?, val payerName: String?, val payerDeceased: Boolean,
     val phones: List<AccountPhone>, val debt: AccountDebt?, val receipt: AccountReceipt?, val payments: List<AccountPayment>,
     val meters: List<AccountMeter>, val tasks: List<PlaceTask>, val botLink: String?, val dataAt: String?,
+    /** Сумма долга этому человеку не положена: «долга нет» по такой карточке утверждать нельзя. */
+    val debtHidden: Boolean = false,
 )
 
 /** Карточка дома (`GET /houses/{id}/card`): только числа и заявки, без личных данных. */
@@ -67,6 +69,7 @@ internal class CoreAccounts(private val http: CoreHttp) {
                     last?.coreText("value"), last?.coreText("readOn"))
             },
             tasks = tasks(json), botLink = json.coreText("botLink"), dataAt = json.coreText("dataAt"),
+            debtHidden = json.optJSONArray("hidden")?.let { h -> (0 until h.length()).any { h.optString(it) == "debt" } } ?: false,
         )
     }
 

@@ -57,12 +57,17 @@ class WorkerOfflineRepository(
     fun observePendingAiDecisions(profileKey: String) = dao.observePendingAiDecisions(profileKey)
     override suspend fun failReview(operation: PendingCompletionReviewEntity, reason: String) = failCompletionReview(operation, reason)
 
-    /** Everything not yet confirmed by Core for this profile, for the network chip and the «Неотправленное» screen. */
-    fun observePendingSummary(profileKey: String): Flow<PendingSummary> = combine(
-        dao.observeUnsentWorkerOperations(profileKey),
+    /**
+     * Everything not yet confirmed by Core for this profile, for the network chip and the «Неотправленное» screen.
+     * [workKey] — очередь своей работы мастера: у него два ключа, а список неотправленного один.
+     */
+    fun observePendingSummary(profileKey: String, workKey: String? = null): Flow<PendingSummary> = combine(
+        dao.observeUnsentWorkerOperations(workKey ?: profileKey),
         dao.observePendingStaffAssignments(profileKey),
         dao.observePendingCompletionReviews(profileKey),
-    ) { worker, assignments, reviews -> PendingSummary.of(worker, assignments, reviews) }
+        dao.observePendingStaffCommands(profileKey),
+        dao.observePendingAiDecisions(profileKey),
+    ) { worker, assignments, reviews, commands, answers -> PendingSummary.of(worker, assignments, reviews, commands, answers) }
 
     fun profileKey(baseUrl: String, login: String): String {
         val normalizedUrl = URI(baseUrl.trim().trimEnd('/')).normalize().toString().trimEnd('/').lowercase()
@@ -83,6 +88,8 @@ class WorkerOfflineRepository(
 
     suspend fun beginStaffAssignment(profileKey: String, applicationId: Long, assigneeUserId: Long, seenVersion: Int? = null): PendingStaffAssignmentEntity {
         require(profileKey.isNotBlank() && applicationId > 0 && assigneeUserId > 0)
+        // Отказанное назначение уже не уйдёт и новому выбору не мешает.
+        dao.pendingStaffAssignment(profileKey, applicationId)?.takeIf { PendingSummary.isRemovable(it.error) }?.let { confirmStaffAssignment(it) }
         val operation = PendingStaffAssignmentEntity(
             profileKey = profileKey,
             applicationId = applicationId,
@@ -345,7 +352,8 @@ class WorkerOfflineRepository(
             attachmentId = null, state = STATE_PENDING, createdAt = now + 1, attempts = 0, error = null,
         )
         val draft = dao.draft(profileKey, application.id)
-        val nextDraft = WorkerDraftEntity(profileKey, application.id, normalized, draft?.completionText.orEmpty(), (draft?.revision ?: 0) + 1, now)
+        // Запись уже в очереди: останься она и в поле, её легко отправить второй раз.
+        val nextDraft = WorkerDraftEntity(profileKey, application.id, "", draft?.completionText.orEmpty(), (draft?.revision ?: 0) + 1, now)
         database.withTransaction {
             dao.saveDraft(nextDraft)
             prerequisite?.let { dao.insertOperation(it) }
@@ -457,13 +465,39 @@ class WorkerOfflineRepository(
         if (PendingSummary.isRemovable(operation)) dao.updateOperation(operationId, STATE_CANCELLED, operation.attempts, null)
     }
 
-    /** То же для назначения или решения по отчёту. Строку, которая ещё может уйти, не трогаем. true — убрали. */
+    /** То же для назначения, решения по отчёту и команды раздела «Исполнители». Строку, которая ещё может уйти, не трогаем. true — убрали. */
     suspend fun removeRefusedStaff(profileKey: String, operationId: String): Boolean = database.withTransaction {
         val assignment = dao.pendingStaffAssignments(profileKey).firstOrNull { it.operationId == operationId && PendingSummary.isRemovable(it.error) }
         val review = dao.pendingCompletionReviews(profileKey).firstOrNull { it.operationId == operationId && PendingSummary.isRemovable(it.error) }
+        val command = dao.pendingStaffCommands(profileKey).firstOrNull { it.operationId == operationId && PendingSummary.isRemovable(it.error) }
         assignment?.let { confirmStaffAssignment(it) }
         review?.let { confirmCompletionReview(it) }
-        assignment != null || review != null
+        command?.let { dropStaffCommand(it) }
+        assignment != null || review != null || command != null
+    }
+
+    /**
+     * Очередь своей работы мастера: та же, что у работника, под тем же ключом человека. Отчёты и фото, остановленные
+     * закончившимся входом, снова уходят. Возвращает ключ.
+     */
+    suspend fun openOwnWork(baseUrl: String, login: String, displayName: String): String {
+        val key = saveProfile(baseUrl, login, displayName)
+        releaseProfileAfterLogin(key)
+        return key
+    }
+
+    /**
+     * Человек вышел или вход закрыт: сохранённые списки и карточки стираем, из заявок убираем данные жителей (телефоны, квартиры, описания).
+     * Набранные отчёты и фото ждут его следующего входа на этом телефоне.
+     */
+    suspend fun forgetSignedOut() {
+        staffLists.clearAll()
+        dao.cachedProfiles().forEach { saveApplications(it, emptyList()) }
+    }
+
+    /** Свою заявку мастера передали или сняли: данные жителя убираем, отчёт с телефона всё равно уйдёт. */
+    suspend fun ownWorkGone(workKey: String, applicationId: Long) {
+        if (dao.application(workKey, applicationId)?.assignmentState == "ACTIVE") markApplicationRevoked(workKey, applicationId)
     }
 
     suspend fun updateState(operation: WorkerOutboxEntity, state: String, error: String?) =

@@ -4,12 +4,24 @@ import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
 import ru.urbelyx.staff.network.ForemanApplication
+import ru.urbelyx.staff.network.StaffAssignee
+import ru.urbelyx.staff.network.StaffCompletionReport
 import ru.urbelyx.staff.network.StaffDepartment
+import ru.urbelyx.staff.network.StaffHistoryEvent
 import ru.urbelyx.staff.network.StaffMobileSession
 import ru.urbelyx.staff.network.StaffModule
 import ru.urbelyx.staff.network.StaffPriority
 import ru.urbelyx.staff.network.StaffQueue
 import ru.urbelyx.staff.network.TaskWait
+
+/**
+ * Карточка заявки, сохранённая на телефоне. [whole] — вместе с отчётами и историей; иначе только то, что было в списке.
+ * Меток СТЭК здесь нет, как и в списке.
+ */
+data class StaffCard(
+    val application: ForemanApplication, val reports: List<StaffCompletionReport> = emptyList(), val history: List<StaffHistoryEvent> = emptyList(),
+    val whole: Boolean = false, val savedAt: Long = 0,
+)
 
 /**
  * Последние загруженные очередь и подразделения сотрудника: экран открывается сразу с ними, свежие данные
@@ -29,6 +41,27 @@ class StaffListCache(private val dao: OfflineDao, private val now: () -> Long = 
         runCatching { JSONArray(entry.json).let { rows -> (0 until rows.length()).map { rows.getJSONObject(it).let { row -> StaffDepartment(row.getLong("id"), row.getString("name")) } } } }.getOrNull()
     }
 
+    /** Кому можно отдать заявку этой службы: без связи начальник выбирает из последнего списка, право и смену проверит ядро. */
+    suspend fun saveAssignees(profileKey: String, departmentId: Long, people: List<StaffAssignee>) =
+        dao.saveStaffList(StaffListCacheEntity(profileKey, "$ASSIGNEES$departmentId", JSONArray(people.map {
+            JSONObject().put("id", it.id).put("name", it.name).put("departmentId", it.departmentId).put("available", it.available).put("availabilityLabel", it.availabilityLabel)
+                .put("state", it.state ?: JSONObject.NULL).put("statusLabel", it.statusLabel ?: JSONObject.NULL).put("statusUntil", it.statusUntil ?: JSONObject.NULL)
+                .put("assignable", it.assignable ?: JSONObject.NULL).put("notAssignableReason", it.notAssignableReason ?: JSONObject.NULL)
+        }).toString(), now()))
+
+    suspend fun assignees(profileKey: String, departmentId: Long): List<StaffAssignee>? = dao.staffList(profileKey, "$ASSIGNEES$departmentId")?.let { entry -> runCatching {
+        JSONArray(entry.json).let { rows -> (0 until rows.length()).map { index ->
+            val row = rows.getJSONObject(index)
+            fun text(name: String): String? = if (row.isNull(name)) null else row.getString(name)
+            StaffAssignee(row.getLong("id"), row.getString("name"), row.getLong("departmentId"), row.getBoolean("available"), row.getString("availabilityLabel"),
+                text("state"), text("statusLabel"), text("statusUntil"), if (row.isNull("assignable")) null else row.getBoolean("assignable"), text("notAssignableReason"))
+        } }
+    }.getOrNull() }
+
+    /** Список людей старше [maxAgeMs] или его нет: пора загрузить, пока связь есть. */
+    suspend fun assigneesOutdated(profileKey: String, departmentId: Long, maxAgeMs: Long = 60 * 60 * 1000L): Boolean =
+        (dao.staffList(profileKey, "$ASSIGNEES$departmentId")?.savedAt ?: 0) < now() - maxAgeMs
+
     /**
      * Кто вошёл и что ему видно: чтобы без связи открыть приложение с сохранённым списком, а не выбрасывать на экран входа.
      * Права здесь только для вида экранов, каждое действие проверяет ядро. Ключ входа не храним, только его отпечаток:
@@ -40,11 +73,49 @@ class StaffListCache(private val dao: OfflineDao, private val now: () -> Long = 
     suspend fun session(token: String): StaffMobileSession? =
         dao.staffList(SESSION, SESSION)?.let { entry -> runCatching { parseSession(entry.json, token) }.getOrNull() }
 
+    /** Время загрузки сохранённой очереди: без связи человек должен видеть, на какой час эти данные. */
+    suspend fun queueSavedAt(profileKey: String, departmentId: Long, filter: String): Long? =
+        dao.staffList(profileKey, queueScope(departmentId, filter))?.savedAt
+
+    /** Открытая карточка со всем, что человек видел. [mine] — заявка назначена на него самого: только тогда храним телефон жителя. */
+    suspend fun saveCard(profileKey: String, application: ForemanApplication, reports: List<StaffCompletionReport>, history: List<StaffHistoryEvent>, mine: Boolean) {
+        dao.deleteOldStaffCards(profileKey, now() - CARD_TTL_MS)
+        store(profileKey, StaffCard(application, reports, history, whole = true, savedAt = now()), mine)
+    }
+
+    /**
+     * Свои заявки сохраняем сразу из списка: мастер спустится в подвал, ни разу их не открыв. Отчёты и историю
+     * уже сохранённой карточки той же версии оставляем.
+     */
+    suspend fun saveOwnCards(profileKey: String, mine: List<ForemanApplication>) = mine.forEach { fresh ->
+        val old = card(profileKey, fresh.id)?.takeIf { it.whole && it.application.version == fresh.version && fresh.version != null }
+        store(profileKey, StaffCard(fresh.copy(dangerEnds = old?.application?.dangerEnds.orEmpty()), old?.reports.orEmpty(), old?.history.orEmpty(), old != null, now()), mine = true)
+    }
+
+    suspend fun card(profileKey: String, applicationId: Long): StaffCard? = dao.staffList(profileKey, cardScope(applicationId))
+        ?.takeIf { it.savedAt >= now() - CARD_TTL_MS }
+        ?.let { entry -> runCatching { StaffCardJson.parse(entry.json, entry.savedAt) }.getOrNull() }
+
+    /** Заявка человеку больше не видна: и с телефона её убираем. */
+    suspend fun dropCard(profileKey: String, applicationId: Long) = dao.deleteStaffList(profileKey, cardScope(applicationId))
+
+    private suspend fun store(profileKey: String, card: StaffCard, mine: Boolean) = dao.saveStaffList(
+        StaffListCacheEntity(profileKey, cardScope(card.application.id), StaffCardJson.write(card, withPhone = mine).toString(), card.savedAt),
+    )
+
     suspend fun clear(profileKey: String) = dao.clearStaffLists(profileKey)
+
+    /** Вход закончился: на телефоне не остаётся ни списков, ни карточек. */
+    suspend fun clearAll() = dao.clearAllStaffLists()
 
     companion object {
         private const val DEPARTMENTS = "departments"
+        private const val ASSIGNEES = "assignees:"
         private const val SESSION = "session"
+        /** Дольше недели карточка не хранится: решать по ней уже нельзя, а данные жителя лежать не должны. */
+        const val CARD_TTL_MS = 7 * 24 * 60 * 60 * 1000L
+
+        internal fun cardScope(applicationId: Long) = "card:$applicationId"
 
         private fun fingerprint(token: String): String =
             MessageDigest.getInstance("SHA-256").digest(token.toByteArray()).joinToString("") { "%02x".format(it) }
@@ -98,20 +169,21 @@ class StaffListCache(private val dao: OfflineDao, private val now: () -> Long = 
             .put("address", address).put("description", description).put("createdAt", createdAt).put("updatedAt", updatedAt)
             .put("dueAt", dueAt).put("departmentId", departmentId ?: JSONObject.NULL).put("departmentName", departmentName)
             .put("assigneeUserId", assigneeUserId ?: JSONObject.NULL).put("assigneeName", assigneeName).put("completionReportState", completionReportState).put("dispatch", dispatch).put("doneAt", doneAt)
-            .put("partner", partner).apply { wait?.let { put("wait", it.toJson()) } }
+            .put("departmentPhone", departmentPhone).put("partner", partner)
+            .apply { wait?.let { put("wait", it.toJson()) }; version?.let { put("version", it) } }
 
         internal fun parseQueue(json: String): List<ForemanApplication> = JSONArray(json).let { rows ->
-            (0 until rows.length()).map { index ->
-                val row = rows.getJSONObject(index)
-                ForemanApplication(
-                    id = row.getLong("id"), publicNumber = row.optString("publicNumber"), status = row.optString("status"), priority = row.optString("priority"),
-                    topic = row.optString("topic"), address = row.optString("address"), description = row.optString("description"),
-                    createdAt = row.optString("createdAt"), updatedAt = row.optString("updatedAt"), dueAt = row.optString("dueAt"),
-                    departmentId = if (row.isNull("departmentId")) null else row.getLong("departmentId"), departmentName = row.optString("departmentName"),
-                    assigneeUserId = if (row.isNull("assigneeUserId")) null else row.getLong("assigneeUserId"), assigneeName = row.optString("assigneeName"),
-                    completionReportState = row.optString("completionReportState"), dispatch = row.optString("dispatch"), doneAt = row.optString("doneAt"), wait = TaskWait.fromJson(row.optJSONObject("wait")), partner = row.optString("partner"),
-                )
-            }
+            (0 until rows.length()).map { parseApplication(rows.getJSONObject(it)) }
         }
+
+        internal fun parseApplication(row: JSONObject): ForemanApplication = ForemanApplication(
+            id = row.getLong("id"), publicNumber = row.optString("publicNumber"), status = row.optString("status"), priority = row.optString("priority"),
+            topic = row.optString("topic"), address = row.optString("address"), description = row.optString("description"),
+            createdAt = row.optString("createdAt"), updatedAt = row.optString("updatedAt"), dueAt = row.optString("dueAt"),
+            departmentId = if (row.isNull("departmentId")) null else row.getLong("departmentId"), departmentName = row.optString("departmentName"),
+            assigneeUserId = if (row.isNull("assigneeUserId")) null else row.getLong("assigneeUserId"), assigneeName = row.optString("assigneeName"),
+            completionReportState = row.optString("completionReportState"), dispatch = row.optString("dispatch"), doneAt = row.optString("doneAt"), wait = TaskWait.fromJson(row.optJSONObject("wait")), partner = row.optString("partner"),
+            version = row.optInt("version").takeIf { it > 0 }, departmentPhone = row.optString("departmentPhone"),
+        )
     }
 }

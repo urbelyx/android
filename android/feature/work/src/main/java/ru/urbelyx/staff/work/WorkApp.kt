@@ -97,6 +97,7 @@ import ru.urbelyx.staff.network.WorkerSession
 import ru.urbelyx.staff.network.StaffMobileApi
 import ru.urbelyx.staff.network.StaffMobileSession
 import ru.urbelyx.staff.network.StaffPriority
+import ru.urbelyx.staff.network.toOwnWork
 import ru.urbelyx.staff.network.StaffAppLoginApi
 import ru.urbelyx.staff.network.StaffAppLoginException
 import ru.urbelyx.staff.network.StaffDepartment
@@ -104,6 +105,7 @@ import ru.urbelyx.staff.network.StaffAssignee
 import ru.urbelyx.staff.network.StaffCompletionReport
 import ru.urbelyx.staff.network.StaffHistoryEvent
 import ru.urbelyx.staff.network.ForemanApplication
+import ru.urbelyx.staff.offline.StaffCard
 import ru.urbelyx.staff.offline.WorkerOfflineRepository
 import ru.urbelyx.staff.offline.WorkerOutboxSyncWorker
 import ru.urbelyx.staff.offline.WorkerOutboxEntity
@@ -221,8 +223,15 @@ fun WorkApp(
     var pendingReview by remember { mutableStateOf<PendingCompletionReviewEntity?>(null) }
     var pendingReviewOperations by remember { mutableStateOf<List<PendingCompletionReviewEntity>>(emptyList()) }
     var staffProfileKey by remember { mutableStateOf<String?>(null) }
-    val staffPendingSummary by remember(staffProfileKey) {
-        staffProfileKey?.let { offlineRepository.observePendingSummary(it) } ?: kotlinx.coroutines.flow.flowOf(ru.urbelyx.staff.offline.PendingSummary.Empty)
+    /** Очередь своей работы вошедшего сотрудника: мастер сам чинит и сдаёт отчёт так же, как работник. */
+    var ownWorkKey by remember { mutableStateOf<String?>(null) }
+    // Открытая карточка: на какое время показана и знает ли телефон её отчёты и историю.
+    var cardAt by remember { mutableStateOf(0L) }
+    var cardWhole by remember { mutableStateOf(true) }
+    // Отклонённый отчёт этой заявки мастер исправляет сейчас.
+    var correctingOwn by remember { mutableStateOf<Long?>(null) }
+    val staffPendingSummary by remember(staffProfileKey, ownWorkKey) {
+        staffProfileKey?.let { offlineRepository.observePendingSummary(it, ownWorkKey) } ?: kotlinx.coroutines.flow.flowOf(ru.urbelyx.staff.offline.PendingSummary.Empty)
     }.collectAsState(ru.urbelyx.staff.offline.PendingSummary.Empty)
     // Подсказки ИИ-инженера (модуль `ai` в /me): список по подразделениям и подсказки открытой заявки.
     var aiSuggestions by remember { mutableStateOf<List<ru.urbelyx.staff.network.AiSuggestion>>(emptyList()) }
@@ -247,9 +256,17 @@ fun WorkApp(
     var pendingAssignmentId by remember { mutableStateOf<String?>(null) }
     var pendingAssignmentApplicationId by remember { mutableStateOf<Long?>(null) }
     var pendingAssigneeId by remember { mutableStateOf<Long?>(null) }
+    /** Кого выбрали без связи: в карточке видно и до отправки. */
+    var pendingAssigneeName by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingAssigneeId, pendingAssignmentApplicationId, foremanSelected?.id) {
+        val id = pendingAssigneeId; val card = foremanSelected
+        pendingAssigneeName = if (id == null || card == null || pendingAssignmentApplicationId != card.id) null else foremanAssignees.firstOrNull { it.id == id }?.name
+            ?: staffProfileKey?.let { key -> card.departmentId?.let { service -> withContext(Dispatchers.IO) { offlineRepository.staffLists.assignees(key, service) } } }?.firstOrNull { it.id == id }?.name
+    }
     var selectedAssignmentState by remember { mutableStateOf("ACTIVE") }
     var area by remember { mutableStateOf(StaffArea.HOME) }
     var syncSheetOpen by remember { mutableStateOf(false) }
+    var signOutAsked by remember { mutableStateOf(false) }
     // Какая очередь сейчас на экране (подразделение:фильтр): сохранённую подставляем только при смене.
     // Сколько заявок в очереди всего, если на телефон пришли не все.
     var foremanCutFrom by remember { mutableStateOf<Int?>(null) }
@@ -265,6 +282,8 @@ fun WorkApp(
     var offlineMode by remember { mutableStateOf(false) }
     // Ядро не отвечает: на экране прежние данные, и человек должен это видеть, даже когда интернет есть.
     var listStale by remember { mutableStateOf(false) }
+    /** Когда загружены заявки на экране; null — их ещё нет. */
+    var dataAt by remember { mutableStateOf<Long?>(null) }
     val missedUpdates = remember { MissedUpdates { listStale = it } }
     val quietRefresh = remember { QuietRefresh() }
     // Everything not yet confirmed by Core for this worker profile: the network chip and per-card «не отправлено».
@@ -277,6 +296,9 @@ fun WorkApp(
     var deliveredInBackground by remember { mutableStateOf(0) }
     var attachmentCount by remember { mutableStateOf(0) }
     var failedPhotos by remember { mutableStateOf(0) }
+    /** Снимки, которые уйдут со следующим отчётом. */
+    var readyPhotos by remember { mutableStateOf(0) }
+    var photoProblem by remember { mutableStateOf<String?>(null) }
     var storingPhotos by remember { mutableStateOf(false) }
     // Отчёты с телефона, которые сервер сохранил и ждёт по ним подтверждения или решения (договор 0.38.0).
     val reports = remember(baseUrl, appVersionName) { ReportsState(runCatching { ru.urbelyx.staff.network.TaskReportsApi(baseUrl, appVersionName, handleAppUpdate) }.getOrNull()) }
@@ -289,6 +311,7 @@ fun WorkApp(
         val (stale, gone) = (cached - active.toSet()).partition { it.assignmentState == "ACTIVE" }
         val unsent = if (gone.isEmpty()) emptySet() else withContext(Dispatchers.IO) { offlineRepository.unsentWork(key) }
         applications = active.map { offlineRepository.withWait(it) }
+        dataAt = active.minOfOrNull { it.cachedAt }
         staleApplications = stale.map { it.toApplication() }
         goneApplications = gone.filter { it.applicationId in unsent }.map { it.toApplication() }
     }
@@ -297,7 +320,7 @@ fun WorkApp(
         val activeToken = token ?: throw IllegalStateException(appContext.getString(R.string.staff_error_session))
         quietRefresh.outdated()
         val fresh = withContext(Dispatchers.IO) { activeApi.applications(activeToken) }
-        applications = fresh
+        applications = fresh; dataAt = System.currentTimeMillis()
         offers.refresh(activeApi, activeToken)
         profileKey?.let { key ->
             withContext(Dispatchers.IO) { offlineRepository.saveApplications(key, fresh) }
@@ -326,6 +349,12 @@ fun WorkApp(
         if (workerSpecialties.isEmpty()) workerSpecialties = runCatching { withContext(Dispatchers.IO) { activeApi.workerSpecialties(activeToken) } }.getOrDefault(emptyList())
         error = null
     }
+    /** Связь есть: отчёты мастера о своей работе уходят сразу, не дожидаясь паузы после прошлых неудач. */
+    suspend fun sendOwnWork() {
+        val key = ownWorkKey ?: return
+        val login = staffSession?.login ?: return
+        withContext(Dispatchers.IO) { runCatching { if (offlineRepository.syncableCount(key) > 0) WorkerOutboxSyncWorker.sendNow(appContext, key, login) } }
+    }
     /** Главный экран сотрудника: очередь заявок, а у кого заявок по правам нет — «Исполнители». */
     suspend fun refreshForemanList() {
         val activeApi = staffApi ?: throw IllegalArgumentException(appContext.getString(R.string.staff_no_server_profile))
@@ -350,6 +379,7 @@ fun WorkApp(
                 withContext(Dispatchers.IO) { offlineRepository.staffLists.queue(cacheKey, cachedDepartmentId, queueFilter) }?.let { cached ->
                     if (foremanDepartmentId == null) foremanDepartmentId = cachedDepartmentId
                     foremanApplications = cached.items; foremanListScope = wantedScope; foremanCutFrom = cached.cutFrom
+                    dataAt = withContext(Dispatchers.IO) { offlineRepository.staffLists.queueSavedAt(cacheKey, cachedDepartmentId, queueFilter) }
                 } ?: run {
                     // Эту вкладку или службу раньше не открывали. Прежние заявки под новой подписью читались бы как её собственные.
                     foremanApplications = emptyList(); foremanListScope = null; foremanCutFrom = null
@@ -366,7 +396,7 @@ fun WorkApp(
         val queue = withContext(Dispatchers.IO) { activeApi.wholeQueue(activeToken, departmentId, filter) }
         // Пока грузили, выбрали другую службу или вкладку: её загрузка уже идёт, этот ответ под её подписью показывать нельзя.
         if (token != activeToken || foremanDepartmentId != departmentId || queueFilter != filter) return
-        foremanApplications = queue.items; foremanCutFrom = queue.cutFrom
+        foremanApplications = queue.items; foremanCutFrom = queue.cutFrom; dataAt = System.currentTimeMillis()
         foremanListScope = "$departmentId:$filter"
         // Числа всех вкладок — отдельно от списка и все 4 запроса разом: обновление списка и открытие карточки их не ждут,
         // сбой чисел очередь не ломает. Пришли для другого участка или после выхода — не показываем.
@@ -386,7 +416,15 @@ fun WorkApp(
         cacheKey?.let { key -> runCatching { withContext(Dispatchers.IO) {
             offlineRepository.staffLists.saveDepartments(key, fetched)
             offlineRepository.staffLists.saveQueue(key, departmentId, filter, queue)
+            offlineRepository.staffLists.saveOwnCards(key, queue.items.filter { canWorkOn(it, staffSession) })
         } } }
+        sendOwnWork()
+        // Список людей нужен начальнику и без связи, даже если он сегодня никого не назначал. Раз в час, экран его не ждёт.
+        if (departmentId != ru.urbelyx.staff.network.ALL_SERVICES && staffSession?.capabilitiesIn(departmentId)?.contains("application.update") == true) cacheKey?.let { key -> scope.launch {
+            withContext(Dispatchers.IO) { runCatching {
+                if (offlineRepository.staffLists.assigneesOutdated(key, departmentId)) offlineRepository.staffLists.saveAssignees(key, departmentId, activeApi.assignees(activeToken, departmentId))
+            } }
+        } }
         staffProfileKey?.let { key -> pendingReviewOperations = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReviews(key) } }
         // Подсказки — дополнение к очереди: их сбой очередь не ломает.
         aiSuggestions = if (staffSession?.hasModule("ai") == true) runCatching { withContext(Dispatchers.IO) { activeApi.aiSuggestions(activeToken) } }.getOrDefault(aiSuggestions) else emptyList()
@@ -397,36 +435,107 @@ fun WorkApp(
         offlineMode = false
         missedUpdates.loaded()
     }
+    /** Вход закончился: на телефоне не остаётся ни карточек, ни телефонов жителей. Неотправленное ждёт следующего входа этого человека. */
+    suspend fun forgetSignedOut() {
+        ownWorkKey = null; dataAt = null; correctingOwn = null
+        withContext(Dispatchers.IO) { runCatching { offlineRepository.forgetSignedOut() } }
+    }
     fun applyUnauthorized(failure: Exception) {
         if (failure is WorkerApiException && failure.status == 401) {
+            scope.launch { forgetSignedOut() }
             vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null;
             foremanSelected = null; selected = null; area = StaffArea.HOME; sectionState.close(); panel.clear()
-            error = appContext.getString(R.string.staff_error_session)
+            notice = null; error = appContext.getString(R.string.staff_error_session)
         } else {
-            error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure)
+            // Телефон ещё не подтверждён или нужен код: «нет права» сбило бы с толку, у ядра готовое объяснение.
+            error = (failure as? WorkerApiException)?.takeIf { it.signInClosed }?.message?.takeIf { it.isNotBlank() }
+                ?: StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure)
             // Сотруднику нет связи видно и на значке; вернётся — экран обновится сам, как у работника (catchUp).
             if (lostConnection(failure, staff = staffSession != null)) offlineMode = true
             if (coreUnavailable(failure)) missedUpdates.missed(error)
         }
     }
-    suspend fun openStaffApplication(applicationId: Long) {
-        val activeApi = staffApi ?: throw IllegalStateException(appContext.getString(R.string.staff_no_server_profile))
-        val activeToken = token ?: throw IllegalStateException(appContext.getString(R.string.staff_error_session))
-        val profile = withContext(Dispatchers.IO) { activeApi.me(activeToken) }
-        staffSession = profile
-        foremanSelected = withContext(Dispatchers.IO) { activeApi.application(activeToken, applicationId) }
-        cardAiSuggestions = if (profile.hasModule("ai")) runCatching { withContext(Dispatchers.IO) { activeApi.aiApplicationSuggestions(activeToken, applicationId) } }.getOrDefault(emptyList()) else emptyList()
-        reviewHistory = emptyList(); reviewReports = emptyList(); reviewPhotos = emptyMap()
-        if (profile.capabilities.contains("application.history.read")) {
-            reviewHistory = withContext(Dispatchers.IO) { activeApi.history(activeToken, applicationId) }
-            reviewReports = withContext(Dispatchers.IO) { activeApi.completionReports(activeToken, applicationId) }
-        }
-        val profileKey = staffProfileKey ?: offlineRepository.staffProfileKey(baseUrl, profile.id).also { staffProfileKey = it }
+    /** Что по этой заявке ещё ждёт отправки: назначение и решение по отчёту. */
+    suspend fun loadPendingOf(profileKey: String, applicationId: Long) {
         pendingReview = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReview(profileKey, applicationId) }
         val pendingAssignment = withContext(Dispatchers.IO) { offlineRepository.pendingStaffAssignment(profileKey, applicationId) }
+            ?.takeUnless { ru.urbelyx.staff.offline.PendingSummary.isRemovable(it.error) }
         pendingAssignmentId = pendingAssignment?.operationId
         pendingAssignmentApplicationId = pendingAssignment?.applicationId
         pendingAssigneeId = pendingAssignment?.assigneeUserId
+    }
+    /** Карточка с сервера; сразу сохраняется на телефон. [quiet] — обновление само по себе: закрытую за это время карточку не открываем. */
+    suspend fun loadStaffApplication(applicationId: Long, quiet: Boolean = false) {
+        val activeApi = staffApi ?: throw IllegalStateException(appContext.getString(R.string.staff_no_server_profile))
+        val activeToken = token ?: throw IllegalStateException(appContext.getString(R.string.staff_error_session))
+        fun left() = quiet && foremanSelected?.id != applicationId || token != activeToken
+        val profile = withContext(Dispatchers.IO) { activeApi.me(activeToken) }
+        val fresh = withContext(Dispatchers.IO) { activeApi.application(activeToken, applicationId) }
+        if (left()) return
+        staffSession = profile
+        val another = foremanSelected?.id != applicationId
+        foremanSelected = fresh; cardAt = System.currentTimeMillis()
+        if (another) { reviewHistory = emptyList(); reviewReports = emptyList(); reviewPhotos = emptyMap(); cardAiSuggestions = emptyList(); cardWhole = false }
+        val suggestions = if (profile.hasModule("ai")) runCatching { withContext(Dispatchers.IO) { activeApi.aiApplicationSuggestions(activeToken, applicationId) } }.getOrDefault(emptyList()) else emptyList()
+        if (foremanSelected?.id == applicationId) cardAiSuggestions = suggestions
+        var history = emptyList<StaffHistoryEvent>()
+        var completed = emptyList<StaffCompletionReport>()
+        if (profile.capabilities.contains("application.history.read")) {
+            history = withContext(Dispatchers.IO) { activeApi.history(activeToken, applicationId) }
+            completed = withContext(Dispatchers.IO) { activeApi.completionReports(activeToken, applicationId) }
+        }
+        if (token != activeToken) return
+        val profileKey = staffProfileKey ?: offlineRepository.staffProfileKey(baseUrl, profile.id).also { staffProfileKey = it }
+        val mine = fresh.assigneeUserId == profile.id
+        withContext(Dispatchers.IO) { runCatching {
+            offlineRepository.staffLists.saveCard(profileKey, fresh, completed, history, mine)
+            if (!mine) ownWorkKey?.let { offlineRepository.ownWorkGone(it, applicationId) }
+        } }
+        if (foremanSelected?.id != applicationId) return
+        reviewHistory = history; reviewReports = completed; cardWhole = true
+        loadPendingOf(profileKey, applicationId)
+    }
+    /**
+     * Без связи — то, что телефон помнит об этой заявке: открытая карточка, сохранённая карточка или строка списка, что новее.
+     * Решение уйдёт с версией, которую человек видит: заявку, изменённую за это время, оно не перезапишет. false — показать нечего.
+     */
+    suspend fun openSavedApplication(applicationId: Long): Boolean {
+        val profileKey = staffProfileKey ?: return false
+        val saved = withContext(Dispatchers.IO) { offlineRepository.staffLists.card(profileKey, applicationId) }
+        val opened = foremanSelected?.takeIf { it.id == applicationId }?.let { StaffCard(it, reviewReports, reviewHistory, cardWhole, cardAt) }
+        val row = foremanApplications.firstOrNull { it.id == applicationId }?.let { StaffCard(it, savedAt = dataAt ?: 0) }
+        val known = newestCard(opened, saved, row) ?: return false
+        if (opened == null) { reviewPhotos = emptyMap(); cardAiSuggestions = emptyList() }
+        foremanSelected = known.application; reviewReports = known.reports; reviewHistory = known.history
+        cardWhole = known.whole; cardAt = known.savedAt
+        loadPendingOf(profileKey, applicationId)
+        return true
+    }
+    suspend fun openStaffApplication(applicationId: Long) {
+        // Связи уже нет: сохранённое показываем сразу, а не после долгого ожидания. Вдруг она вернулась — карточка обновится сама.
+        if (offlineMode && openSavedApplication(applicationId)) {
+            scope.launch { try { loadStaffApplication(applicationId, quiet = true) } catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) {
+                if (failure is WorkerApiException && failure.status == 401) applyUnauthorized(failure)
+            } }
+            return
+        }
+        try { loadStaffApplication(applicationId) } catch (failure: Exception) {
+            if (failure is WorkerApiException && failure.status in setOf(403, 404)) staffProfileKey?.let { key -> withContext(Dispatchers.IO) { offlineRepository.staffLists.dropCard(key, applicationId) } }
+            if (!coreUnavailable(failure) || !openSavedApplication(applicationId)) throw failure
+            if (lostConnection(failure, staff = true)) offlineMode = true
+            missedUpdates.missed()
+        }
+    }
+    /** Связь вернулась или своё отправилось: открытая карточка не должна оставаться прежней. */
+    suspend fun refreshOpenCard() {
+        val number = foremanSelected?.id ?: return
+        try { loadStaffApplication(number, quiet = true) } catch (failure: WorkerApiException) {
+            if (failure.status !in setOf(403, 404) || foremanSelected?.id != number) throw failure
+            staffProfileKey?.let { key -> withContext(Dispatchers.IO) { offlineRepository.staffLists.dropCard(key, number) } }
+            ownWorkKey?.let { key -> withContext(Dispatchers.IO) { offlineRepository.ownWorkGone(key, number) } }
+            foremanSelected = null; foremanAssigneePickerOpen = false
+            error = "Заявка №$number вам больше не видна: её передали. Набранный отчёт сохранён на телефоне."
+        }
     }
     /**
      * Кому можно отдать открытую заявку: людям её собственной службы, а не той, что выбрана в очереди (заявку открывают
@@ -438,7 +547,13 @@ fun WorkApp(
         val activeToken = token ?: return
         foremanAssignees = emptyList()
         val departmentId = assigneesDepartment(application, foremanDepartmentId) ?: return
-        val people = withContext(Dispatchers.IO) { activeApi.assignees(activeToken, departmentId) }
+        val people = try {
+            withContext(Dispatchers.IO) { activeApi.assignees(activeToken, departmentId).also { fresh -> staffProfileKey?.let { runCatching { offlineRepository.staffLists.saveAssignees(it, departmentId, fresh) } } } }
+        } catch (failure: Exception) {
+            // Без связи выбирают из последнего списка: может ли человек взять заявку сейчас, при отправке проверит ядро.
+            if (!coreUnavailable(failure)) throw failure
+            staffProfileKey?.let { withContext(Dispatchers.IO) { offlineRepository.staffLists.assignees(it, departmentId) } } ?: throw failure
+        }
         if (foremanSelected?.id == application.id) foremanAssignees = people
     }
     fun reloadAssignees() {
@@ -450,12 +565,17 @@ fun WorkApp(
         val profile = staffSession ?: return
         val key = staffProfileKey ?: return
         ru.urbelyx.staff.offline.StaffCommandSyncWorker.enqueue(appContext, key, profile.id, appVersionName)
+        scope.launch { sendOwnWork() }
     }
     /** «Убрать» в шторке очереди. Открытая карточка тоже забывает отказанное действие, иначе предложила бы повторить его. */
     suspend fun removePending(operationId: String) {
         val staffKey = staffProfileKey?.takeIf { staffSession != null }
         if (staffKey == null) { withContext(Dispatchers.IO) { offlineRepository.removeRefused(operationId) }; return }
-        if (!withContext(Dispatchers.IO) { offlineRepository.removeRefusedStaff(staffKey, operationId) }) return
+        if (!withContext(Dispatchers.IO) { offlineRepository.removeRefusedStaff(staffKey, operationId) }) {
+            // Строка из очереди своей работы мастера.
+            withContext(Dispatchers.IO) { offlineRepository.removeRefused(operationId) }
+            return
+        }
         if (pendingAssignmentId == operationId) { pendingAssignmentId = null; pendingAssignmentApplicationId = null; pendingAssigneeId = null }
         if (pendingReview?.operationId == operationId) pendingReview = null
         pendingReviewOperations = pendingReviewOperations.filterNot { it.operationId == operationId }
@@ -493,6 +613,10 @@ fun WorkApp(
                     if (foremanSelected?.status != "awaiting_review") notice = appContext.getString(R.string.staff_application_changed) + heard(failure)
                     else error = appContext.getString(R.string.staff_report_changed) + heard(failure)
                 } catch (refreshFailure: Exception) { error = StaffLanguage.error(appContext, (refreshFailure as? WorkerApiException)?.status, refreshFailure) }
+            } else if (failure is WorkerApiException && failure.signInClosed) {
+                // Закрыт вход, а не это решение: оно ждёт в очереди и уйдёт, когда вход подтвердят.
+                scheduleStaffSync()
+                error = failure.message
             } else {
                 withContext(Dispatchers.IO) {
                     // Отказ в правах окончательный: в очереди стоит причина, и строку можно убрать. Остальное можно повторить из карточки.
@@ -524,6 +648,7 @@ fun WorkApp(
                 notice = aiDecisionNotice(status, queued.accept)
             } catch (failure: WorkerApiException) {
                 if (failure.status == 401) throw failure
+                if (failure.signInClosed) { scheduleStaffSync(); error = failure.message; return }
                 if (failure.status == 426 || failure.status >= 500) { scheduleStaffSync(); notice = appContext.getString(R.string.staff_saved_offline_will_send); return }
                 withContext(Dispatchers.IO) { offlineRepository.clearAiDecision(queued) }
                 notice = if (failure.status == 409) "Подсказку уже решил другой сотрудник." else StaffLanguage.error(appContext, failure.status, failure)
@@ -641,6 +766,7 @@ fun WorkApp(
             } else if (session != null) refreshList()
             // Сообщение о сбое связи больше не верно; любое другое человек ещё не прочитал.
             error = missedUpdates.messageAfterLoading(shown, wasOffline)
+            if (staffSession != null) refreshOpenCard()
             if (wasOffline && staffSession != null && foremanAssignees.isEmpty()) loadAssignees()
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (failure: WorkerApiException) { if (failure.status == 401) applyUnauthorized(failure)
@@ -662,6 +788,7 @@ fun WorkApp(
                 load = { withContext(Dispatchers.IO) { activeApi.applications(activeToken) to runCatching { activeApi.offers(activeToken) }.getOrNull() } },
             ) { (fresh, freshOffers) ->
                 freshOffers?.let(offers::show)
+                dataAt = System.currentTimeMillis()
                 val key = profileKey
                 if (key == null) applications = fresh
                 else {
@@ -721,12 +848,21 @@ fun WorkApp(
     val workerListShown = selected == null && reports.open == null
     LaunchedEffect(workerListShown) { quietRefresh.outdated(); if (workerListShown) refreshListQuietly() }
     // Отправленное в фоне дошло до ядра: статусы на экране уже старые. Своё нажатие (busy) обновляет список само.
-    LaunchedEffect(deliveredInBackground) { if (deliveredInBackground > 0) { delay(500); catchUp() } }
+    // У сотрудника то же самое делает счётчик ждущих ниже.
+    LaunchedEffect(deliveredInBackground) { if (deliveredInBackground > 0 && staffSession == null) { delay(500); catchUp() } }
     var staffWaitingBefore by remember(staffProfileKey) { mutableStateOf(0) }
     LaunchedEffect(staffProfileKey, staffPendingSummary.waiting) {
         val fewer = staffPendingSummary.waiting < staffWaitingBefore
         staffWaitingBefore = staffPendingSummary.waiting
-        if (fewer && staffSession != null && !busy) catchUp()
+        if (!fewer || staffSession == null) return@LaunchedEffect
+        // «Отправится само» больше не верно: либо ушло, либо ядро отказало, и причину надо показать сразу.
+        val waitingNotice = appContext.getString(R.string.staff_saved_offline_will_send)
+        if (!busy) catchUp()
+        if (notice == waitingNotice) {
+            val refused = staffPendingSummary.items.filter { it.applicationId == foremanSelected?.id && it.problem != null }.maxByOrNull { it.createdAt }
+            if (refused != null) { notice = null; error = refused.problem }
+            else if (staffPendingSummary.waiting == 0) notice = if (staffPendingSummary.problems == 0) appContext.getString(R.string.staff_action_sent) else null
+        }
     }
     // Пока приложение на экране, сигналы и список работника перечитываются сами, сразу при возвращении и дальше по кругу;
     // в фоне о новом сообщают уведомления.
@@ -805,6 +941,56 @@ fun WorkApp(
             }
         },
     )
+    // Очередь действий с заявкой, которую человек делает сам: у работника своя, у мастера — своей работы.
+    val outboxKey = if (staffSession != null) ownWorkKey else profileKey
+    val ownTask = foremanSelected?.takeIf { canWorkOn(it, staffSession) }
+    val workId = selected?.application?.id ?: ownTask?.id
+    /** Снимки для отчёта. Один негодный файл не отменяет остальные, а сказано о нём прямо у кнопок фото. */
+    fun storePhotos(id: Long, uris: List<Uri>) {
+        val key = outboxKey ?: return
+        if (uris.isEmpty()) return
+        scope.launch {
+            storingPhotos = true; photoProblem = null
+            var bad = 0
+            try {
+                uris.take(WorkerOfflineRepository.MAX_PHOTOS_PER_APPLICATION).forEach { uri ->
+                    try {
+                        val bytes = withContext(Dispatchers.IO) { runCatching { readUri(uri) }.getOrNull() } ?: throw ru.urbelyx.staff.offline.UnreadablePhotoException()
+                        withContext(Dispatchers.IO) { offlineRepository.importPhoto(key, id, bytes) }
+                        cleanupCameraCapture(uri)
+                    } catch (_: ru.urbelyx.staff.offline.UnreadablePhotoException) { bad++ }
+                }
+                if (bad > 0) photoProblem = "Не открылось фото: $bad. Выберите другое или снимите ещё раз, отчёт уйдёт без него."
+                else notice = appContext.getString(R.string.staff_saved_photos_on_phone)
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                photoProblem = StaffLanguage.error(appContext, cause = failure)
+            } finally { storingPhotos = false }
+        }
+    }
+    val ownPhotoPicker = ownTask?.let { task -> key(task.id) { rememberPhotoPicker(task.id, createCameraCaptureUri, takePendingCameraCapture, ::storePhotos) } }
+    /** Своя работа мастера: сначала на телефон, потом сразу отправка. Со связью это доли секунды, без неё уйдёт само. */
+    fun saveOwnWork(save: suspend (String, WorkerApplication) -> WorkerOutboxEntity) {
+        val key = ownWorkKey ?: return
+        val login = staffSession?.login ?: return
+        val task = foremanSelected?.toOwnWork() ?: return
+        if (busy) return
+        scope.launch {
+            busy = true; error = null; notice = null
+            try {
+                val operation = withContext(Dispatchers.IO) {
+                    // Отчёт уходит с тем содержанием заявки, которое человек видит сейчас.
+                    offlineRepository.saveApplication(key, task)
+                    save(key, task).also { WorkerOutboxSyncWorker.sendNow(appContext, key, login) }
+                }
+                noticeOperationId = operation.operationId
+                notice = appContext.getString(R.string.staff_saved_on_phone)
+            } catch (failure: Exception) {
+                if (failure is CancellationException) throw failure
+                error = failure.message
+            } finally { busy = false }
+        }
+    }
     val cardExtraActions: (@Composable () -> Unit)? = foremanSelected?.takeIf { opened ->
         signals.ofTask.isNotEmpty() || cardTalk.visible || reports.ofTask.isNotEmpty() || opened.handover != null ||
             opened.residentPhone.isNotBlank() || canWorkOn(opened, staffSession) || canWait(opened, staffSession) ||
@@ -815,21 +1001,23 @@ fun WorkApp(
         val rightsHere = profile?.capabilitiesIn(opened.departmentId).orEmpty()
         SignalBlock("Сигналы по заявке", signals.ofTask, signals, signalActions, inCard = true)
         CallResidentButton(opened.residentPhone)
-        if (canWorkOn(opened, profile)) OwnWorkActions(opened, enabled = !busy && !loading,
-            onStart = { runCardAction("start", "") { activeApi, activeToken, id, key ->
-                withContext(Dispatchers.IO) { activeApi.startOwn(activeToken, id, key) }
-                runCatching { openStaffApplication(id) }
-                "Работа начата."
+        if (canWorkOn(opened, profile)) OwnWorkActions(opened, enabled = !busy && !loading && !storingPhotos,
+            onStart = { saveOwnWork { key, task -> offlineRepository.enqueueStart(key, task) } },
+            onComplete = { text, field, performedAt -> correctingOwn = null; saveOwnWork { key, task ->
+                offlineRepository.enqueueCompletion(key, task, text, field, performedAt = performedAt ?: System.currentTimeMillis(), keepPhotoIds = reports.photosToKeep(task.id, reportUser))
             } },
-            onComplete = { text, field -> runCardAction("complete", "$text:$field") { activeApi, activeToken, id, key ->
-                withContext(Dispatchers.IO) { activeApi.completeOwn(activeToken, id, text, field, key) }
-                runCatching { openStaffApplication(id) }
-                appContext.getString(R.string.staff_own_work_done)
-            } },
+            local = OwnWorkLocal(
+                draft = cachedDraft?.takeIf { it.profileKey == ownWorkKey && it.applicationId == opened.id }?.completionText.orEmpty(),
+                draftRevision = cachedDraft?.takeIf { it.applicationId == opened.id }?.revision ?: 0,
+                queued = queuedOperations.filter { it.applicationId == opened.id }, readyPhotos = readyPhotos, failedPhotos = failedPhotos, photoProblem = photoProblem,
+                correcting = correctingOwn == opened.id,
+            ),
+            onDraft = { text -> ownWorkKey?.let { key -> scope.launch(draftWriter) { offlineRepository.saveDraftText(key, opened.id, "", text) } } },
+            photos = ownPhotoPicker,
         )
         ApplicationHandoverBlock(opened, cardHandover, rightsHere, enabled = !busy && !loading, handoverActions,
             onRequest = { service, reason -> runCardAction("handover", "${service.id}:$reason") { activeApi, activeToken, id, key ->
-                handoverRequested(withContext(Dispatchers.IO) { activeApi.requestHandover(activeToken, id, service.id, reason, key) })
+                handoverRequested(withContext(Dispatchers.IO) { activeApi.requestHandover(activeToken, id, service.id, reason, key, opened.version) })
             } },
             onTransfer = { service, reason -> runCardAction("transfer", "${opened.version}:${service.id}:$reason") { activeApi, activeToken, id, key ->
                 withContext(Dispatchers.IO) { activeApi.transferTask(activeToken, id, service.id, reason, key, opened.version) }
@@ -862,7 +1050,7 @@ fun WorkApp(
         if (profile != null) ApplicationExtraActions(
             application = opened, capabilities = rightsHere, busy = busy || loading,
             onWithoutVisit = { kind, note -> runCardAction("close", "${kind.code}:$note") { activeApi, activeToken, id, key ->
-                withContext(Dispatchers.IO) { activeApi.closeWithoutVisit(activeToken, id, kind, note, key) }
+                withContext(Dispatchers.IO) { activeApi.closeWithoutVisit(activeToken, id, kind, note, key, opened.version) }
                 "Заявка закрыта без выезда."
             } },
             onResidentReply = { text -> runCardAction("reply", text) { activeApi, activeToken, id, key ->
@@ -946,7 +1134,8 @@ fun WorkApp(
             val key = staffProfileKey ?: offlineRepository.staffProfileKey(baseUrl, profile.id).also { staffProfileKey = it }
             val knownOperationId = pendingAssignmentId
             durable = withContext(Dispatchers.IO) {
-                offlineRepository.resumeStaffAssignment(key, selectedApplication.id, assigneeId, knownOperationId, activeApi.seenVersion(selectedApplication.id))
+                offlineRepository.resumeStaffAssignment(key, selectedApplication.id, assigneeId, knownOperationId,
+                    selectedApplication.version ?: activeApi.seenVersion(selectedApplication.id))
             }
             pendingAssignmentId = durable!!.operationId; pendingAssignmentApplicationId = selectedApplication.id; pendingAssigneeId = assigneeId
             val updated = withContext(Dispatchers.IO) {
@@ -961,6 +1150,11 @@ fun WorkApp(
             else if (failure is IOException && durable != null) {
                 scheduleStaffSync()
                 notice = appContext.getString(R.string.staff_saved_offline_will_send)
+            }
+            else if (failure is WorkerApiException && failure.signInClosed) {
+                // Закрыт вход, а не это назначение: оно ждёт в очереди, пока вход подтвердят.
+                scheduleStaffSync()
+                error = failure.message
             }
             else {
                 if (failure is WorkerApiException && failure.status in 400..499 && failure.status != 401 && failure.status != 426) {
@@ -990,9 +1184,10 @@ fun WorkApp(
         ru.urbelyx.staff.push.StaffPush.events.collect { event ->
             if (event is ru.urbelyx.staff.push.StaffPushEvent.OffersChanged) refreshOffers()
             if (event is ru.urbelyx.staff.push.StaffPushEvent.SessionRevoked) withContext(Dispatchers.Main.immediate) {
+                forgetSignedOut()
                 token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap()
-                foremanSelected = null; selected = null; area = StaffArea.HOME
-                error = appContext.getString(R.string.staff_push_session_revoked)
+                foremanSelected = null; selected = null; area = StaffArea.HOME; sectionState.close(); panel.clear()
+                notice = null; error = appContext.getString(R.string.staff_push_session_revoked)
             }
         }
     }
@@ -1001,6 +1196,8 @@ fun WorkApp(
     var restoringSession by remember { mutableStateOf(vault.hasSaved()) }
     LaunchedEffect(api, baseUrl) { try {
         val existingToken = vault.read()
+        // Вход закрыли, пока приложение было выгружено: сохранённое прежним сотрудником убираем при первом же запуске.
+        if (existingToken == null) forgetSignedOut()
         if (existingToken != null && api != null && vault.readBaseUrl() == baseUrl.trim().trimEnd('/')) {
             loading = true
             error = null
@@ -1015,6 +1212,7 @@ fun WorkApp(
                     token = existingToken
                     staffSession = profile
                     staffProfileKey = offlineRepository.staffProfileKey(baseUrl, profile.id)
+                    ownWorkKey = withContext(Dispatchers.IO) { offlineRepository.openOwnWork(baseUrl, profile.login, profile.displayName) }
                     scheduleStaffSync()
                     session = WorkerSession(existingToken, profile.login, profile.displayName)
                     area = if (profile.capabilities.contains("application.completion_review")) StaffArea.WORK else StaffArea.HOME
@@ -1051,6 +1249,7 @@ fun WorkApp(
             } finally { loading = false }
         } else if (existingToken != null && vault.readBaseUrl() != baseUrl.trim().trimEnd('/')) {
             // A session saved for another server (an older build) cannot be used: sign in again.
+            forgetSignedOut()
             vault.clear()
         } else if (existingToken != null && api == null) {
             error = appContext.getString(R.string.staff_session_saved)
@@ -1081,8 +1280,10 @@ fun WorkApp(
     }
 
     LaunchedEffect(staffSession) { staffSession?.let { signedIn -> withContext(Dispatchers.IO) { runCatching { offlineRepository.staffLists.saveSession(signedIn) } } } }
-    LaunchedEffect(profileKey) {
-        val key = profileKey ?: return@LaunchedEffect
+    LaunchedEffect(outboxKey) {
+        // Очередь прежнего человека новому не показываем.
+        queuedOperations = emptyList()
+        val key = outboxKey ?: return@LaunchedEffect
         offlineRepository.observeOutbox(key).collect {
             withContext(Dispatchers.Main.immediate) {
                 traceRoomUiCollector(appContext, "outbox")
@@ -1107,6 +1308,17 @@ fun WorkApp(
     }
     /** Исправить отклонённый отчёт — в карточке заявки. Самой заявки у прежнего исполнителя может уже не быть: хватает номера. */
     suspend fun correctReport(report: ru.urbelyx.staff.network.TaskReport) {
+        if (staffSession != null) {
+            val key = ownWorkKey ?: return
+            withContext(Dispatchers.IO) { offlineRepository.saveDraftText(key, report.taskNumber, "", report.text) }
+            loading = true
+            try {
+                openStaffApplication(report.taskNumber)
+                if (canWorkOn(foremanSelected ?: return, staffSession)) { correctingOwn = report.taskNumber; reports.close() }
+                else { foremanSelected = null; reports.close(); error = "Заявка №${report.taskNumber} уже не на вас, исправить отчёт здесь нельзя. Расскажите о сделанном её исполнителю." }
+            } catch (failure: Exception) { reports.close(); applyUnauthorized(failure) } finally { loading = false }
+            return
+        }
         val key = profileKey ?: return
         val cached = withContext(Dispatchers.IO) { offlineRepository.cachedApplicationEntry(key, report.taskNumber) }
         val known = cached?.toApplication() ?: WorkerApplication(report.taskNumber, "№${report.taskNumber}", report.workTypeTitle.ifBlank { "Заявка" }, "normal", "in_progress", "", "", "", "", "", "", "", "", "",
@@ -1118,6 +1330,7 @@ fun WorkApp(
             if (cached == null || editable != known) offlineRepository.saveApplication(key, editable, cached?.assignmentState ?: "REVOKED")
         }
         reports.close()
+        cardAt = cached?.cachedAt ?: System.currentTimeMillis()
         selected = ApplicationDetails(editable, emptyList())
         selectedAssignmentState = cached?.assignmentState ?: "REVOKED"
     }
@@ -1155,15 +1368,15 @@ fun WorkApp(
         val operationId = noticeOperationId ?: return@LaunchedEffect
         val operation = queuedOperations.firstOrNull { it.operationId == operationId } ?: return@LaunchedEffect
         if (operation.state == "ACKED") {
-            notice = appContext.getString(R.string.staff_action_sent)
+            notice = appContext.getString(if (staffSession != null && operation.kind == WorkerOfflineRepository.KIND_COMPLETE) R.string.staff_own_work_done else R.string.staff_action_sent)
             noticeOperationId = null
         }
     }
-    LaunchedEffect(profileKey, selected?.application?.id) {
+    LaunchedEffect(outboxKey, workId, correctingOwn) {
         // Прежний черновик убираем сразу: следующая заявка или другой работник его видеть не должны.
         cachedDraft = null
-        val key = profileKey ?: return@LaunchedEffect
-        val id = selected?.application?.id ?: return@LaunchedEffect
+        val key = outboxKey ?: return@LaunchedEffect
+        val id = workId ?: return@LaunchedEffect
         cachedDraft = withContext(Dispatchers.IO) { offlineRepository.draft(key, id) }
         offlineRepository.observeApplication(key, id).collect { cached ->
             withContext(Dispatchers.Main.immediate) {
@@ -1175,14 +1388,16 @@ fun WorkApp(
             }
         }
     }
-    LaunchedEffect(profileKey, selected?.application?.id) {
-        val key = profileKey ?: return@LaunchedEffect
-        val id = selected?.application?.id ?: return@LaunchedEffect
+    LaunchedEffect(outboxKey, workId) {
+        attachmentCount = 0; failedPhotos = 0; readyPhotos = 0; photoProblem = null
+        val key = outboxKey ?: return@LaunchedEffect
+        val id = workId ?: return@LaunchedEffect
         offlineRepository.observeAttachments(key, id).collect {
             withContext(Dispatchers.Main.immediate) {
                 traceRoomUiCollector(appContext, "attachments")
                 attachmentCount = it.count { photo -> photo.state != "IMPORT_FAILED" }
                 failedPhotos = it.count { photo -> photo.state == "IMPORT_FAILED" }
+                readyPhotos = it.count { photo -> photo.state !in setOf("IMPORT_FAILED", "PREPARING", "REMOTE_READY") }
             }
         }
     }
@@ -1228,7 +1443,7 @@ fun WorkApp(
                                         val entry = profileKey?.let { withContext(Dispatchers.IO) { offlineRepository.cachedApplicationEntry(it, task.id) } }
                                         if (entry != null) {
                                             selected = ApplicationDetails(offlineRepository.withPhone(entry), emptyList())
-                                            selectedAssignmentState = entry.assignmentState
+                                            selectedAssignmentState = entry.assignmentState; cardAt = entry.cachedAt
                                             if (failure is IOException) offlineMode = true else missedUpdates.missed()
                                         }
                                         else applyUnauthorized(failure)
@@ -1236,7 +1451,7 @@ fun WorkApp(
                                     try {
                                         val detail = withContext(Dispatchers.IO) { api!!.application(token!!, task.id) }
                                         selected = detail
-                                        selectedAssignmentState = "ACTIVE"
+                                        selectedAssignmentState = "ACTIVE"; cardAt = System.currentTimeMillis()
                                         profileKey?.let {
                                             withContext(Dispatchers.IO) { offlineRepository.saveApplication(it, detail.application) }
                                             staleApplications = staleApplications.filterNot { stale -> stale.id == task.id }
@@ -1252,7 +1467,6 @@ fun WorkApp(
                                                 offlineRepository.cachedApplication(key, task.id)?.let {
                                                     selected = ApplicationDetails(it, emptyList())
                                                     selectedAssignmentState = "REVOKED"
-                                                    offlineMode = true
                                                     error = if (failure.isApplicationTransferred) {
                                                         appContext.getString(R.string.staff_application_transferred, failure.message)
                                                     } else appContext.getString(R.string.staff_revoke_draft_preserved)
@@ -1487,6 +1701,29 @@ fun WorkApp(
         },
     ) {
         Box(Modifier.fillMaxSize()) {
+        /** Выход. Неотправленное остаётся на телефоне и ждёт этого же человека, поэтому сначала говорим о нём: там могли быть слова об опасности. */
+        fun signOut(sure: Boolean = false) {
+            if (!sure && (staffPendingSummary.waiting > 0 && staffSession != null || pendingSummary.waiting > 0 && staffSession == null)) { signOutAsked = true; return }
+            signOutAsked = false
+            val staff = staffSession != null
+            val leaving = token ?: return
+            scope.launch {
+                busy = true
+                try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, leaving, if (staff) "staff" else "worker", appVersionName); if (staff) staffApi?.logout(leaving) else api?.logout(leaving) } } catch (_: Exception) { }
+                forgetSignedOut()
+                vault.clear(); token = null; session = null; staffSession = null; newTask.clear(); panel.clear(); applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap()
+                handoverInbox = emptyList(); handoverNotice = null; selected = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
+                // Следующий вошедший не должен читать сообщения прежнего.
+                notice = null; error = null; foremanAssignees = emptyList()
+            }
+        }
+        if (signOutAsked) AlertDialog(
+            onDismissRequest = { signOutAsked = false },
+            title = { Text("Не всё отправлено") },
+            text = { Text("На телефоне осталось: ${if (staffSession != null) staffPendingSummary.waiting else pendingSummary.waiting}. После выхода это уйдёт, только когда вы снова войдёте на этом телефоне. Если там об опасности, позвоните 112.") },
+            confirmButton = { TextButton(onClick = { signOut(sure = true) }, modifier = Modifier.testTag("logout_anyway")) { Text("Выйти") } },
+            dismissButton = { TextButton(onClick = { signOutAsked = false }) { Text("Остаться") } },
+        )
         Scaffold(
             containerColor = ru.urbelyx.staff.design.ui.staffPalette.canvas,
             topBar = {
@@ -1499,7 +1736,8 @@ fun WorkApp(
                         ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = pendingSummary.waiting, failed = pendingSummary.problems, onClick = { syncSheetOpen = true })
                     }
                 } else if (workerView) {
-                    ru.urbelyx.staff.design.ui.TopBar(stringResource(R.string.staff_my_applications), session!!.displayName.ifBlank { session!!.login }, onMenu = openMenu) {
+                    val age = dataAt?.takeIf { offlineMode || listStale }?.let { "данные на ${dataTime(it)}" }
+                    ru.urbelyx.staff.design.ui.TopBar(stringResource(R.string.staff_my_applications), listOfNotNull(age, session!!.displayName.ifBlank { session!!.login }).joinToString(" · "), onMenu = openMenu) {
                         ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = pendingSummary.waiting, failed = pendingSummary.problems, onClick = { syncSheetOpen = true })
                         IconButton(onClick = {
                             scope.launch {
@@ -1514,7 +1752,7 @@ fun WorkApp(
                         reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap()
                     }) { ru.urbelyx.staff.design.ui.NetworkChip(offline = offlineMode, stale = listStale, pending = staffPendingSummary.waiting, failed = staffPendingSummary.problems, onClick = { syncSheetOpen = true }) }
                 } else if (session != null && newTask.shownTo(staffSession?.id?.toString())) {
-                    StateTopBar("Новая заявка", null, HeaderNetwork(offlineMode, listStale, staffPendingSummary.waiting, staffPendingSummary.problems), onNetwork = { syncSheetOpen = true },
+                    StateTopBar("Новая заявка", null, HeaderNetwork(offlineMode, listStale, staffPendingSummary.waiting, staffPendingSummary.problems, dataAt), onNetwork = { syncSheetOpen = true },
                         onBack = { newTask.close(); error = null; notice = null }, backTag = "new_task_back")
                 } else if (session != null && staffSession != null && signals.tab != null) {
                     ru.urbelyx.staff.design.ui.TopBar("Сигналы", session!!.displayName.takeIf { it.isNotBlank() }, onMenu = openMenu) {
@@ -1553,7 +1791,7 @@ fun WorkApp(
                     StateTopBar(
                         if (queueFilter == "awaiting_review") "На проверке" else "Очередь",
                         listOf(departmentName, session!!.displayName).filter { it.isNotBlank() }.joinToString(" · "),
-                        HeaderNetwork(offlineMode, listStale, staffPendingSummary.waiting, staffPendingSummary.problems), onNetwork = { syncSheetOpen = true },
+                        HeaderNetwork(offlineMode, listStale, staffPendingSummary.waiting, staffPendingSummary.problems, dataAt), onNetwork = { syncSheetOpen = true },
                         onMenu = openMenu,
                     ) {
                         if (CREATE_CAPABILITY in staffSession!!.capabilities) IconButton(onClick = { error = null; notice = null; newTask.openFor(staffSession!!.id.toString()) },
@@ -1583,12 +1821,7 @@ fun WorkApp(
                             }
                         }, enabled = !loading, modifier = Modifier.testTag("refresh_work")) { Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.staff_refresh)) }
                         if (!detailOpen && area == StaffArea.MORE) TextButton(onClick = {
-                            scope.launch {
-                                busy = true
-                                try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, token!!, if (staffSession != null) "staff" else "worker", appVersionName); if (staffSession != null) staffApi?.logout(token!!) else api?.logout(token!!) } } catch (_: Exception) { }
-                                staffProfileKey?.let { key -> runCatching { withContext(Dispatchers.IO) { offlineRepository.staffLists.clear(key) } } }
-                                vault.clear(); token = null; session = null; staffSession = null; newTask.clear(); panel.clear(); applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null; selected = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
-                            }
+                            signOut()
                         }, enabled = !busy, modifier = Modifier.testTag("logout")) { Text(stringResource(R.string.staff_sign_out), color = ru.urbelyx.staff.design.ui.staffPalette.onBar, fontWeight = FontWeight.SemiBold) }
                     }
                 }
@@ -1598,10 +1831,13 @@ fun WorkApp(
             val screenKey = listOf(staffSession != null, area, selected?.application?.id, foremanSelected?.id, workersOnScreen, workerCard?.worker?.id, showReadiness,
                 sectionState.sectionId, sectionState.card != null, reports.open?.id, signals.tab != null, newTask.shownTo(staffSession?.id?.toString()), panel.section, panel.card)
             // Порядок строк списки сторожат сами. Здесь остальное, что меняется на открытом экране само и двигает кнопки: сигналы, предложения, списки заявок, передачи, отчёты, сообщения.
+            val wordsStuck = rememberWordsStuck(if (staffSession != null) staffPendingSummary else pendingSummary, selected?.application?.id ?: foremanSelected?.id, offlineMode)
+            val offlineNotice: (@Composable () -> Unit)? = foremanSelected?.takeIf { offlineMode }?.let { opened -> @Composable { SavedCardNotice(cardAt, cardWhole, wordsStuck, opened.departmentPhone) } }
+            val alarmNotSent: (@Composable () -> Unit)? = foremanSelected?.takeIf { wordsStuck }?.let { opened -> @Composable { DangerByPhone(stuck = true, departmentPhone = opened.departmentPhone) } }
             val places = listOf(signals.mine.look(), signals.ofTask.look(), signals.list?.look(), signals.stale, signals.error, signals.notice,
                 offers.items.map { it.key }, applications.rows(), foremanApplications.rows(), handoverInbox.map { it.id to it.state }, workersList.map { it.id },
                 reports.waiting.map { it.id }, reports.ofTask.map { it.id }, selected?.application?.status, foremanSelected?.let { it.status to it.priority },
-                error, notice, handoverNotice, offlineMode, panel.look())
+                error, notice, handoverNotice, offlineMode, wordsStuck, panel.look())
             Box(Modifier.fillMaxSize().padding(insets).settledTaps(screenKey, places)) {
                 androidx.compose.runtime.key(screenKey) { ru.urbelyx.staff.design.ui.FadeIn {
                 if (pendingAppUpdate != null) {
@@ -1640,6 +1876,7 @@ fun WorkApp(
                                         token = staff.token
                                         staffSession = staff
                                         staffProfileKey = withContext(Dispatchers.IO) { offlineRepository.staffProfileKey(baseUrl, staff.id) }
+                                        ownWorkKey = withContext(Dispatchers.IO) { offlineRepository.openOwnWork(baseUrl, staff.login, staff.displayName) }
                                         scheduleStaffSync()
                                         session = WorkerSession(staff.token, staff.login, staff.displayName)
                                         foremanDepartments = withContext(Dispatchers.IO) { activeApi.departments(staff.token) }
@@ -1755,7 +1992,9 @@ fun WorkApp(
                         onAction = { action -> reports.open?.let { actOnReport(it, action) } },
                     )
                     foremanSelected == null && newTask.shownTo(staffSession?.id?.toString()) -> NewTaskScreen(
-                        state = newTask, loadOptions = { staffApi!!.newTaskOptions(token!!) }, findHouses = { query -> staffApi!!.findHouses(token!!, query) }, onSend = ::sendNewTask,
+                        state = newTask, loadOptions = { staffApi!!.newTaskOptions(token!!) }, findHouses = { query -> staffApi!!.findHouses(token!!, query) },
+                        offline = offlineMode, noAnswer = newTask.draft.sent != null && newTask.error != null,
+                        servicePhone = foremanApplications.map { it.departmentPhone }.filter { it.isNotBlank() }.distinct().singleOrNull().orEmpty(), onSend = ::sendNewTask,
                     )
                     foremanSelected == null && staffSession != null && signals.tab != null -> SignalsScreen(
                         state = signals, actions = signalActions, onOpenTask = ::openSignalTask,
@@ -1794,6 +2033,7 @@ fun WorkApp(
                             } catch (failure: Exception) { error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure) } } },
                             onRetry = { operation -> scope.launch { executeReview(operation) } },
                             extraActions = cardExtraActions, alarm = signals.alarmOfTask,
+                            offlineNotice = offlineNotice, alarmNotSent = alarmNotSent, reportsKnown = cardWhole, pendingAssignee = pendingAssigneeName.takeUnless { busy },
                             onBack = { foremanSelected = null; foremanAssigneePickerOpen = false; error = null; notice = null; reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap() },
                             canAssign = staffSession?.capabilitiesIn(foremanSelected?.departmentId)?.contains("application.update") == true,
                             onAssigneePickerOpen = { foremanAssigneePickerOpen = true },
@@ -1801,7 +2041,7 @@ fun WorkApp(
                         )
                     } else ForemanApplicationScreen(
                         application = foremanSelected!!,
-                        extraActions = cardExtraActions,
+                        extraActions = cardExtraActions, offlineNotice = offlineNotice, alarmNotSent = alarmNotSent, pendingAssignee = pendingAssigneeName.takeUnless { busy },
                         aiSuggestions = cardAiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(),
                         onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
                         canAssign = staffSession?.capabilitiesIn(foremanSelected?.departmentId)?.contains("application.update") == true,
@@ -1920,12 +2160,7 @@ fun WorkApp(
                         StaffArea.MESSAGES -> UnavailableCoreSection(appContext.getString(R.string.staff_nav_messages), appContext.getString(R.string.staff_messages_detail_unavailable))
                         StaffArea.MORE -> if (showReadiness) AppReadinessScreen(readinessRefreshKey, onBack = { showReadiness = false }, onOpenSetting = onOpenReadinessSetting)
                         else WorkerProfileScreen(session!!, localLockEnabled, appVersionName, onChangeLocalLock, onReadiness = { showReadiness = true }, onLogout = {
-                            scope.launch {
-                                busy = true
-                                try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, token!!, "staff", appVersionName); staffApi?.logout(token!!) } } catch (_: Exception) { }
-                                staffProfileKey?.let { key -> runCatching { withContext(Dispatchers.IO) { offlineRepository.staffLists.clear(key) } } }
-                                vault.clear(); token = null; session = null; staffSession = null; newTask.clear(); panel.clear(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
-                            }
+                            signOut()
                         })
                     }
                     selected != null -> DetailScreen(
@@ -1958,6 +2193,7 @@ fun WorkApp(
                                 try {
                                     val key = profileKey ?: error("Профиль не подтверждён")
                                     val op = withContext(Dispatchers.IO) { offlineRepository.enqueueProgress(key, selected!!.application, report) }
+                                    cachedDraft = withContext(draftWriter) { offlineRepository.draft(key, id) }
                                     WorkerOutboxSyncWorker.enqueue(appContext, key, session!!.login)
                                     noticeOperationId = op.operationId
                                     notice = appContext.getString(R.string.staff_saved_on_phone)
@@ -1965,7 +2201,7 @@ fun WorkApp(
                                 finally { busy = false }
                             }
                         },
-                        onComplete = { id, report, _, fieldResult, performedAt ->
+                        onComplete = { id, report, fieldResult, performedAt ->
                             scope.launch {
                                 busy = true; error = null; notice = null
                                 try {
@@ -1984,29 +2220,7 @@ fun WorkApp(
                             val id = selected?.application?.id
                             if (key != null && id != null) scope.launch(draftWriter) { offlineRepository.saveDraftText(key, id, progress, completion) }
                         },
-                        onPhotosSelected = { id, uris ->
-                            val key = profileKey
-                            if (key != null && uris.isNotEmpty()) scope.launch {
-                                storingPhotos = true
-                                var unreadable = false
-                                try {
-                                    uris.take(8).forEach { uri ->
-                                        val bytes = withContext(Dispatchers.IO) { readUri(uri) } ?: error(appContext.getString(R.string.staff_error_photo_read))
-                                        // Один негодный файл не отменяет остальные снимки.
-                                        try {
-                                            withContext(Dispatchers.IO) { offlineRepository.importPhoto(key, id, bytes) }
-                                            cleanupCameraCapture(uri)
-                                        } catch (_: ru.urbelyx.staff.offline.UnreadablePhotoException) { unreadable = true }
-                                    }
-                                    if (unreadable) error = appContext.getString(R.string.staff_error_photo_type)
-                                    else notice = appContext.getString(R.string.staff_saved_photos_on_phone)
-                                } catch (failure: Exception) {
-                                    error = StaffLanguage.error(appContext, cause = failure)
-                                } finally {
-                                    storingPhotos = false
-                                }
-                            }
-                        },
+                        onPhotosSelected = ::storePhotos,
                         createCameraCaptureUri = createCameraCaptureUri,
                         cleanupCameraCapture = cleanupCameraCapture,
                         takePendingCameraCapture = takePendingCameraCapture,
@@ -2014,12 +2228,13 @@ fun WorkApp(
                             ResidentTalkCard(talk, enabled = true, loadPhoto = { photoId, small -> api!!.residentPhoto(token!!, selected!!.application.id, photoId, small) }, onRead = null)
                         } },
                         reports = reportsSlot("Отчёты по заявке", reports.ofTask),
-                        waiting = selected!!.application.takeIf { selectedAssignmentState == "ACTIVE" && !offlineMode && canWait(it.status, it.priority) }?.let { task -> @Composable {
-                            WaitActions(task.id, task.wait, enabled = !busy && !loading,
+                        waiting = selected!!.application.takeIf { selectedAssignmentState == "ACTIVE" && canWait(it.status, it.priority) }?.let { task -> @Composable {
+                            WaitActions(task.id, task.wait, enabled = !busy && !loading && !offlineMode, offline = offlineMode,
                                 onWait = { reason, until, note -> runWait("wait:${reason.code}:$until:$note") { activeApi, activeToken, id, key -> activeApi.waitTask(activeToken, id, reason, until, note, key) } },
                                 onResume = { runWait("resume") { activeApi, activeToken, id, key -> activeApi.resumeTask(activeToken, id, key) } })
                         } },
-                        failedPhotos = failedPhotos,
+                        failedPhotos = failedPhotos, readyPhotos = readyPhotos, photoProblem = photoProblem,
+                        savedAt = cardAt.takeIf { it > 0 }, wordsStuck = wordsStuck,
                     )
                     else -> when (area) {
                         StaffArea.HOME, StaffArea.WORK -> WorkerTasksScreen(
@@ -2041,11 +2256,7 @@ fun WorkApp(
                         StaffArea.MESSAGES -> UnavailableCoreSection(appContext.getString(R.string.staff_nav_messages), appContext.getString(R.string.staff_messages_detail_unavailable))
                         StaffArea.MORE -> if (showReadiness) AppReadinessScreen(readinessRefreshKey, onBack = { showReadiness = false }, onOpenSetting = onOpenReadinessSetting)
                         else WorkerProfileScreen(session!!, localLockEnabled, appVersionName, onChangeLocalLock, onReadiness = { showReadiness = true }, onLogout = {
-                            scope.launch {
-                                busy = true
-                                try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, token!!, "worker", appVersionName); api?.logout(token!!) } } catch (_: Exception) { }
-                                vault.clear(); token = null; session = null; applications = emptyList(); selected = null; area = StaffArea.HOME; busy = false
-                            }
+                            signOut()
                         })
                     }
                 }
@@ -2065,7 +2276,7 @@ fun WorkApp(
             val summary = if (staffSession != null) staffPendingSummary else pendingSummary
             val numbers = (applications.map { it.id to it.publicNumber } + foremanApplications.map { it.id to it.publicNumber }).toMap()
             ru.urbelyx.staff.design.ui.SyncSheet(
-                offline = offlineMode, stale = listStale,
+                offline = offlineMode, stale = listStale, dataTime = dataAt?.let { dataTime(it) },
                 rows = summary.items.map { item -> syncRow(item, numbers[item.applicationId]) { scope.launch { removePending(item.operationId) } } },
                 onDismiss = { syncSheetOpen = false },
                 onSend = {
@@ -2073,7 +2284,10 @@ fun WorkApp(
                     val staffKey = staffProfileKey; val staffId = staffSession?.id; val workerKey = profileKey; val login = session?.login
                     scope.launch(Dispatchers.IO) {
                         runCatching {
-                            if (staffId != null) staffKey?.let { ru.urbelyx.staff.offline.StaffCommandSyncWorker.sendNow(appContext, it, staffId, appVersionName) }
+                            if (staffId != null) {
+                                staffKey?.let { ru.urbelyx.staff.offline.StaffCommandSyncWorker.sendNow(appContext, it, staffId, appVersionName) }
+                                sendOwnWork()
+                            }
                             else if (workerKey != null && login != null) WorkerOutboxSyncWorker.sendNow(appContext, workerKey, login)
                         }
                     }
@@ -2232,6 +2446,8 @@ internal fun syncRow(item: ru.urbelyx.staff.offline.PendingItem, publicNumber: S
         ru.urbelyx.staff.offline.PendingItem.Kind.WORKER_PHOTO -> Icons.Default.Add to "Фото к $number"
         ru.urbelyx.staff.offline.PendingItem.Kind.WORKER_COMPLETION -> Icons.Default.Done to "Отчёт по $number"
         ru.urbelyx.staff.offline.PendingItem.Kind.WORKER_OTHER -> Icons.Default.Refresh to "Действие по $number"
+        ru.urbelyx.staff.offline.PendingItem.Kind.STAFF_COMMAND -> Icons.Default.Person to item.label
+        ru.urbelyx.staff.offline.PendingItem.Kind.AI_ANSWER -> Icons.Default.Done to "Ответ на подсказку по $number"
         ru.urbelyx.staff.offline.PendingItem.Kind.ASSIGNMENT -> Icons.Default.Person to "Назначение по $number"
         ru.urbelyx.staff.offline.PendingItem.Kind.REVIEW_ACCEPT -> Icons.Default.Done to "Отчёт по $number принят"
         ru.urbelyx.staff.offline.PendingItem.Kind.REVIEW_RETURN -> Icons.Default.Refresh to "Возврат $number на доработку"

@@ -69,6 +69,14 @@ fun AdsReviewScreen(
     extraActions: (@Composable () -> Unit)? = null,
     /** Авария пришла, пока карточка открыта: [application] о ней ещё не знает. */
     alarm: Boolean = false,
+    /** Верх карточки без связи: время данных и куда звонить при опасности. */
+    offlineNotice: (@Composable () -> Unit)? = null,
+    /** Слова по заявке застряли на телефоне: «Тревога не ушла». */
+    alarmNotSent: (@Composable () -> Unit)? = null,
+    /** Отчёты этой заявки телефон знает; иначе без связи «отчётов нет» было бы неправдой. */
+    reportsKnown: Boolean = true,
+    /** Кого выбрали, но назначение ещё на телефоне. */
+    pendingAssignee: String? = null,
 ) {
     val context = LocalContext.current
     var selectedForDecision by remember { mutableStateOf<StaffCompletionReport?>(null) }
@@ -76,10 +84,11 @@ fun AdsReviewScreen(
     var showReturn by remember { mutableStateOf(false) }
     val p = staffPalette
     // Авария поднимается над отчётом сама: нажатие, которое метило в «Вернуть», не должно принять сигнал.
-    val places = listOf(alarm, application.status, application.priority, reports.map { it.id to it.state }, pending != null, error, notice, aiSuggestions.map { it.id })
+    val places = listOf(alarm, application.status, application.priority, reports.map { it.id to it.state }, pending != null, error, notice, aiSuggestions.map { it.id }, offlineNotice != null, alarmNotSent != null)
     Column(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.weight(1f).fillMaxWidth().settledTaps(application.id, places).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 14.dp)) {
         item { ForemanApplicationHeader(application) }
+        if (offlineNotice != null) item(key = "offline_notice") { offlineNotice() }
         aiSuggestions.forEach { suggestion -> item(key = "ai-${suggestion.id}") {
             AiSuggestionCard(suggestion, pending = suggestion.id in pendingAiIds, enabled = !loading,
                 onAccept = { onAiDecide(suggestion, true) }, onReject = { onAiDecide(suggestion, false) })
@@ -88,7 +97,7 @@ fun AdsReviewScreen(
             Panel {
                 InfoField(stringResource(R.string.staff_address), application.address)
                 if (application.description.isNotBlank()) InfoField(stringResource(R.string.staff_description), application.description)
-                AssigneeLine(application)
+                AssigneeLine(application, pendingAssignee)
                 if (application.dueAt.isNotBlank()) InfoField(stringResource(R.string.staff_due_date), formatStaffDate(application.dueAt, context))
                 if (application.residentAnswer.isNotBlank()) InfoField("Что ответили жителю", application.residentAnswer)
             }
@@ -116,7 +125,8 @@ fun AdsReviewScreen(
         }
         item { ru.urbelyx.staff.design.ui.SectionTitle(stringResource(R.string.staff_reports)) }
         if (loading && reports.isEmpty()) item { androidx.compose.material3.CircularProgressIndicator(Modifier.padding(20.dp)) }
-        if (!loading && reports.isEmpty()) item { ru.urbelyx.staff.design.ui.EmptyState(stringResource(R.string.staff_no_reports), stringResource(R.string.staff_no_reports_hint)) }
+        if (!loading && !reportsKnown) item(key = "reports_unknown") { Text("Отчёты откроются, когда появится связь.", color = p.muted, fontSize = 14.sp, lineHeight = 20.sp) }
+        else if (!loading && reports.isEmpty()) item { ru.urbelyx.staff.design.ui.EmptyState(stringResource(R.string.staff_no_reports), stringResource(R.string.staff_no_reports_hint)) }
         items(reports, key = { it.id }) { report ->
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(16.dp)).testTag("ads_report_${report.id}")) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -172,7 +182,7 @@ fun AdsReviewScreen(
         }
         if (loading) item { androidx.compose.material3.CircularProgressIndicator(Modifier.padding(16.dp)) }
     }
-    PinnedMessages(error, notice)
+    PinnedMessages(error, notice, alarmNotSent)
     }
     if (showReturn) AlertDialog(
         onDismissRequest = { showReturn = false }, containerColor = p.surface, shape = RoundedCornerShape(24.dp),

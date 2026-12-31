@@ -55,6 +55,17 @@ class StaffCommandProcessorTest {
         assertTrue(store.assignments.isEmpty() && store.reviews.isEmpty())
     }
 
+    /** Просят подтвердить вход: это не отказ в действиях, очередь ждёт целиком. */
+    @Test fun closedSignInIsNotARefusalOfTheCommands() = runBlocking {
+        listOf("password_change_required", "device_approval_required", "second_factor_required").forEach { code ->
+            val store = FakeStore().apply { assignments += assignment("a1"); reviews += review("r1") }
+            val gateway = FakeGateway(refuse = mapOf("a1" to WorkerApiException(403, "Подтвердите вход", code = code)))
+            assertEquals(code, PassResult.RETRY, StaffCommandProcessor(store, gateway, key, 7).runPass())
+            assertNull(store.assignments.single().error)
+            assertNull(store.reviews.single().error)
+        }
+    }
+
     @Test fun aReviewIsSentWithTheVersionThePersonSaw() = runBlocking {
         val seen = mutableListOf<Int?>()
         val reviews = mutableListOf(review("r1"), review("r2", app = 3))

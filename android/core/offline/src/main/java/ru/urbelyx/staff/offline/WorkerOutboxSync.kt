@@ -77,9 +77,15 @@ class WorkerOutboxProcessor(
             val details = try {
                 gateway.application(operation.applicationId)
             } catch (failure: WorkerApiException) {
+                if (failure.signInClosed) return PassResult.RETRY
                 when (failure.status) {
                     426 -> return PassResult.RETRY
-                    401, 403 -> {
+                    // Вход проверен в начале прохода: 403 здесь — отказ в этой заявке. Остальные отчёты уходят дальше.
+                    403 -> {
+                        repository.updateState(operation, WorkerOfflineRepository.STATE_BLOCKED, "Не выполнено. ${failure.message}")
+                        continue
+                    }
+                    401 -> {
                         repository.updateState(operation, WorkerOfflineRepository.STATE_BLOCKED_AUTH, "Сессия отозвана или доступ изменён")
                         repository.blockProfile(profileKey, "Сессия отозвана или доступ изменён")
                         return PassResult.AUTH_BLOCKED
@@ -147,13 +153,17 @@ class WorkerOutboxProcessor(
                 }
             } catch (failure: WorkerApiException) {
                 when {
-                    failure.status == 426 -> {
+                    failure.status == 426 || failure.signInClosed -> {
                         // Core rejected the request before accepting this command. Restore
                         // the captured state and attempt count so the same UUID can retry.
                         repository.updateState(operation, operation.state, operation.error)
                         return PassResult.RETRY
                     }
-                    failure.status == 401 || failure.status == 403 -> {
+                    failure.status == 403 -> {
+                        repository.updateState(claimed, WorkerOfflineRepository.STATE_BLOCKED, "Не выполнено. ${failure.message}")
+                        continue
+                    }
+                    failure.status == 401 -> {
                         repository.updateState(claimed, WorkerOfflineRepository.STATE_BLOCKED_AUTH, "Сессия отозвана или доступ изменён")
                         repository.blockProfile(profileKey, "Сессия отозвана или доступ изменён")
                         return PassResult.AUTH_BLOCKED
@@ -213,8 +223,8 @@ class WorkerOutboxProcessor(
             } else gateway.sendReport(operation.applicationId, operation.operationId, QueuedReport.decode(operation.payload)!!)
             repository.acknowledgeReport(claimed)
         } catch (failure: WorkerApiException) {
-            when (failure.status) {
-                // Вход закончился или приложение пора обновить: отчёт ждёт как есть, причину разберёт начало следующего прохода.
+            when (if (failure.signInClosed) 401 else failure.status) {
+                // Вход закончился, ждёт подтверждения или приложение пора обновить: отчёт ждёт как есть, причину разберёт начало следующего прохода.
                 401, 426 -> { repository.updateState(operation, operation.state, operation.error); return false }
                 408, 429, in 500..599 -> {
                     repository.updateState(claimed, WorkerOfflineRepository.STATE_UNKNOWN, "Сервер не подтвердил отчёт, отправим ещё раз")
@@ -276,7 +286,10 @@ class WorkerOutboxSyncWorker(context: Context, params: WorkerParameters) : Corou
         val token = vault.read() ?: return Result.success()
         val baseUrl = vault.readBaseUrl()
         val login = inputData.getString(KEY_LOGIN) ?: return Result.failure()
-        if (vault.readProfileKey() != profileKey || WorkerOfflineRepository(applicationContext).profileKey(baseUrl, login) != profileKey) return Result.success()
+        // Мастер отправляет отчёты о своей работе этой же очередью: у входа сотрудника отдельного ключа работника нет,
+        // а чей вход на самом деле, перед отправкой сверяет сам проход (runPass).
+        val signedInHere = vault.readAccountType() == "staff" || vault.readProfileKey() == profileKey
+        if (!signedInHere || WorkerOfflineRepository(applicationContext).profileKey(baseUrl, login) != profileKey) return Result.success()
         val api = runCatching { WorkerApi(baseUrl) }.getOrNull() ?: return Result.success()
         val repository = WorkerOfflineRepository(applicationContext)
         val profile = repository.profile(profileKey) ?: return Result.success()

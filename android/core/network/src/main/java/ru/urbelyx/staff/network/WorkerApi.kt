@@ -168,6 +168,12 @@ class WorkerApiException(val status: Int, override val message: String, val code
     /** Заявку передали другому исполнителю или в другую службу; [message] говорит, кому и кто решил. */
     val isApplicationTransferred: Boolean get() = status == 404 && code in setOf(APPLICATION_TRANSFERRED, TASK_TRANSFERRED)
 
+    /**
+     * Закрыт сам вход, а не это действие: телефон ждёт подтверждения начальника, нужен второй шаг или новый пароль.
+     * `/me` при этом отвечает, поэтому отличить можно только по коду. Сохранённое на телефоне ждёт, отказанным не считается.
+     */
+    val signInClosed: Boolean get() = status == 403 && code in SIGN_IN_CLOSED
+
     /** Что ядро сказало о словах про опасность. Свой текст вместо [message] обязан это повторить: людей позвали или, наоборот, нужно написать ещё раз. */
     val aboutDanger: String? get() = when { dangerHeard -> HEARD; HEARD_BEFORE in message -> "$HEARD_BEFORE."; else -> null }
 
@@ -178,6 +184,7 @@ class WorkerApiException(val status: Int, override val message: String, val code
         const val APPLICATION_TRANSFERRED = "application_transferred"
         /** Тот же случай в договоре нового ядра. */
         const val TASK_TRANSFERRED = "task_transferred"
+        private val SIGN_IN_CLOSED = setOf("password_change_required", "device_approval_required", "second_factor_required")
     }
 }
 

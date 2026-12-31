@@ -46,9 +46,9 @@ internal class CoreHandovers(private val http: CoreHttp, private val tasks: Core
         http.json("GET", "/handovers/services", token).optJSONArray("items").objects().map { HandoverService(it.getString("id"), it.optString("title")) }
 
     /** Просьба уходит с версией заявки, которую человек видел: изменённую за это время ядро передать не даст (409). */
-    fun request(token: String, number: Long, serviceId: String, reason: String, operationId: String): StaffHandover {
+    fun request(token: String, number: Long, serviceId: String, reason: String, operationId: String, seenVersion: Int? = null): StaffHandover {
         val ref = tasks.ref(token, number)
-        val body = JSONObject().put("serviceId", serviceId).put("reason", reason).put("expectedVersion", ref.version)
+        val body = JSONObject().put("serviceId", serviceId).put("reason", reason).put("expectedVersion", seenVersion ?: ref.version)
         return handover(http.json("POST", "/tasks/${ref.id}/handovers", token, body, operationId))
     }
 

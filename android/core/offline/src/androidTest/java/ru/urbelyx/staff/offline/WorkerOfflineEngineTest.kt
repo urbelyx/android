@@ -52,7 +52,9 @@ class WorkerOfflineEngineTest {
 
         OfflineDatabase.clearInstanceForTests()
         repository = WorkerOfflineRepository(context)
-        assertEquals(text, repository.draft(profileKey, app.id)?.progressText)
+        assertEquals("запись уже в очереди, в поле её нет", "", repository.draft(profileKey, app.id)?.progressText)
+        assertEquals("Черновик результата", repository.draft(profileKey, app.id)?.completionText)
+        assertEquals(text, repository.operation(operation.operationId)?.payload)
         assertEquals(operation.operationId, repository.nextReadyOperation(profileKey)?.operationId)
         val restored = repository.attachment(attachment.attachmentId)!!
         assertArrayEquals(photo, repository.attachmentStore.read(profileKey, restored.attachmentId, restored.encryptedPath))

@@ -141,6 +141,21 @@ class JournalScreenTest {
         assertEquals("Пётр Образцов · Отпуск · было по 09.01, стало по 14.01", JournalTexts.detail(row, source.people().toMap(), emptyMap(), zone))
         assertEquals("2030-01-01T19:00:00Z", JournalTexts.start("2030-01-02", after = false, zone))
         assertEquals("2030-01-02T19:00:00Z", JournalTexts.start("2030-01-02", after = true, zone))
-        assertEquals("что-то.новое", JournalTexts.action("что-то.новое"))
+    }
+
+    @Test fun codesAreNeverShown() {
+        assertEquals("Другое действие: заявки", JournalTexts.action("tasks.something_new"))
+        assertEquals("Другое действие: звонки СТЭК", JournalTexts.action("integration.something_new"))
+        assertEquals("Другое действие", JournalTexts.action("something.new"))
+        fun detail(action: String, reason: String, until: String? = null) =
+            JournalTexts.detail(JournalRow("j", "2030-01-02T06:30:00Z", null, action, "task", "t", 41, JournalDetails(reason = reason, until = until)), emptyMap(), emptyMap())
+        assertEquals("ждёт материал до 05.01.2030", detail("tasks.wait", "material", "2030-01-05"))
+        assertEquals("отложена", detail("tasks.wait", "brand_new"))
+        assertEquals("не его работа", detail("tasks.offer_declined", "not_mine"))
+        assertEquals("другая причина", detail("tasks.offer_declined", "brand_new"))
+        assertEquals("нет дежурного", detail("tasks.dispatch_alerted", "no_one_on_duty"))
+        assertEquals("нужен человек", detail("tasks.dispatch_alerted", "brand_new"))
+        assertEquals("", detail("tasks.wait_ended", "returned"))
+        assertEquals("Нет доступа в подвал", detail("tasks.return", "Нет доступа в подвал"))
     }
 }
