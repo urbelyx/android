@@ -161,6 +161,7 @@ class StaffMobileApi(
     private val handovers = CoreHandovers(http, tasks)
     private val newTask = CoreNewTask(http)
     private val accounts = CoreAccounts(http)
+    private val houseNow = CoreHouseNow(http, tasks)
     private val outages = CoreOutages(http)
     private val journal = CoreJournal(http)
     private val standIns = CoreStandIns(http)
@@ -351,6 +352,10 @@ class StaffMobileApi(
     fun houseCard(token: String, id: String): HouseCard = accounts.house(token, id)
     fun findHouseCards(token: String, query: String): List<HouseChoice> = accounts.houses(token, query)
     fun accountLinks(token: String, status: LinkStatus): AccountLinks = accounts.links(token, status)
+    /** «По этому адресу»: что сейчас происходит в доме. */
+    fun houseNow(token: String, houseId: String): HouseNow = houseNow.now(token, houseId)
+    /** Дом заявки; null — адреса нет в реестре. */
+    fun taskHouse(token: String, number: Long): TaskHouse? = houseNow.ofTask(token, number)
     fun houseRecords(token: String, id: String): List<HouseRecordLine> = houseInfo.records(token, id)
     fun houseChats(token: String, id: String): List<HouseChatInfo> = houseInfo.chats(token, id)
     fun decideAccountLink(token: String, linkId: String, decision: LinkDecision) = accounts.decide(token, linkId, decision)

@@ -106,6 +106,7 @@ internal fun SignalCard(signal: StaffSignal, busy: Boolean, actions: SignalActio
         if (signal.state != "ended") SignalTexts.dangers(signal).takeIf { it.isNotBlank() }?.let { Text(it, color = p.danger, fontSize = 14.sp, lineHeight = 20.sp) }
         SignalTexts.where(signal).takeIf { it.isNotBlank() }?.let { Text(it, color = p.ink, fontSize = 14.sp, lineHeight = 20.sp) }
         SignalStateLines(signal)
+        SignalWorks(signal)
         if (signal.recipients.isNotEmpty()) Text(if (who) "Скрыть, кому сообщили" else "Кому сообщили: ${signal.recipients.size}",
             Modifier.clickable { who = !who }.heightIn(min = 44.dp).padding(vertical = 12.dp).testTag("signal_who_${signal.id}"), color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         if (who) signal.recipients.forEach { person ->
