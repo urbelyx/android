@@ -1,6 +1,7 @@
 package ru.urbelyx.staff.offline
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import java.io.IOException
@@ -17,6 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import ru.urbelyx.staff.network.ApplicationDetails
 import ru.urbelyx.staff.network.NewTaskReport
 import ru.urbelyx.staff.network.WorkerApiException
@@ -46,6 +48,23 @@ class OfflineReportTest {
     private suspend fun photo(vararg bytes: Byte) = repository.addDraftAttachment(profile, app.id, "image/jpeg", bytes).attachmentId
     private suspend fun run(core: FakeCore) = WorkerOutboxProcessor(repository, core, profile, "worker").runPass()
     private suspend fun states() = database.dao().allOperations().sortedBy { it.createdAt }.map { it.kind to it.state }
+
+    /** Прежняя сборка сохранила снимок не тем видом, приложение обновили: отчёт не должен остаться без фото. */
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun photoSavedByAnOlderBuildLeavesAsJpeg() = runBlocking {
+        val webp = java.io.ByteArrayOutputStream().also {
+            Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.WEBP_LOSSY, 90, it)
+        }.toByteArray()
+        val id = "22222222-2222-4222-8222-222222222222"
+        val stored = repository.attachmentStore.write(profile, id, webp)
+        database.dao().insertAttachment(WorkerAttachmentEntity(id, profile, app.id, stored.path, "image/webp", stored.sha256, stored.byteCount, "DRAFT", null, null, null, 1))
+        repository.enqueueCompletion(profile, app, "Заменил кран", performedAt = 1_000L)
+        val core = FakeCore(app)
+        assertEquals(PassResult.COMPLETE, run(core))
+        val (type, bytes) = core.photoFiles.single()
+        assertEquals("image/jpeg", type)
+        assertEquals(listOf(0xFF, 0xD8, 0xFF), bytes.take(3).map { it.toInt() and 0xFF })
+    }
 
     @Test fun reportGoesFirstAndPhotosFollow() = runBlocking {
         val photos = listOf(photo(1), photo(2))
@@ -326,6 +345,7 @@ class OfflineReportTest {
         var refuse: String? = null
         val log = mutableListOf<String>()
         val reports = mutableListOf<NewTaskReport>()
+        val photoFiles = mutableListOf<Pair<String, ByteArray>>()
         val operations = mutableListOf<String>()
         val notes = mutableListOf<String>()
         var refuseStart = false
@@ -355,7 +375,7 @@ class OfflineReportTest {
         }
         override fun sendReportPhoto(reportId: String, photoId: String, mimeType: String, bytes: ByteArray) {
             check(reports.any { it.id == reportId && photoId in it.photoIds })
-            log += "photo:$photoId"
+            log += "photo:$photoId"; photoFiles += mimeType to bytes
             answer()
         }
     }

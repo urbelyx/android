@@ -136,7 +136,6 @@ fun WorkApp(
     offlineRepository: WorkerOfflineRepository,
     appVersionName: String = "—",
     readUri: (Uri) -> ByteArray?,
-    mimeType: (Uri) -> String?,
     createCameraCaptureUri: (Long) -> Uri?,
     cleanupCameraCapture: (Uri) -> Unit,
     takePendingCameraCapture: (Long) -> Uri? = { null },
@@ -1924,14 +1923,18 @@ fun WorkApp(
                             val key = profileKey
                             if (key != null && uris.isNotEmpty()) scope.launch {
                                 storingPhotos = true
+                                var unreadable = false
                                 try {
                                     uris.take(8).forEach { uri ->
                                         val bytes = withContext(Dispatchers.IO) { readUri(uri) } ?: error(appContext.getString(R.string.staff_error_photo_read))
-                                        val mime = mimeType(uri) ?: error(appContext.getString(R.string.staff_error_photo_type))
-                                        withContext(Dispatchers.IO) { offlineRepository.addDraftAttachment(key, id, mime, bytes) }
-                                        cleanupCameraCapture(uri)
+                                        // Один негодный файл не отменяет остальные снимки.
+                                        try {
+                                            withContext(Dispatchers.IO) { offlineRepository.importPhoto(key, id, bytes) }
+                                            cleanupCameraCapture(uri)
+                                        } catch (_: ru.urbelyx.staff.offline.UnreadablePhotoException) { unreadable = true }
                                     }
-                                    notice = appContext.getString(R.string.staff_saved_photos_on_phone)
+                                    if (unreadable) error = appContext.getString(R.string.staff_error_photo_type)
+                                    else notice = appContext.getString(R.string.staff_saved_photos_on_phone)
                                 } catch (failure: Exception) {
                                     error = StaffLanguage.error(appContext, cause = failure)
                                 } finally {

@@ -240,6 +240,8 @@ class WorkerOutboxProcessor(
         val attachment = repository.attachment(attachmentId) ?: throw IllegalStateException("Файл очереди не найден")
         val bytes = repository.attachmentStore.read(profileKey, attachmentId, attachment.encryptedPath)
         if (sha256(bytes) != attachment.sha256) throw IllegalStateException("Контрольная сумма фотографии не совпала")
+        // Прежние сборки сохраняли HEIC и WebP как есть, ядро их не примет.
+        if (attachment.mimeType !in WorkerOfflineRepository.SUPPORTED_IMAGE_TYPES) return attachment.copy(mimeType = PhotoPrep.JPEG) to PhotoPrep.toJpeg(bytes)
         return attachment to bytes
     }
 
