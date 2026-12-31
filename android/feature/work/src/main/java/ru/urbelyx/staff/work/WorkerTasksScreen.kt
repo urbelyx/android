@@ -141,6 +141,14 @@ fun WorkerTasksScreen(
     }}}
 }
 
+/**
+ * Копия на телефоне хранит не всё, а карточку она обновляет сразу после ответа ядра. Чего в копии не бывает, оставляем показанным,
+ * иначе «Почему передали», другая организация и переписка с жителем пропадали бы, едва появившись. Заявки у работника больше нет — не оставляем.
+ */
+internal fun withShown(saved: WorkerApplication, shown: WorkerApplication, active: Boolean): WorkerApplication =
+    if (!active || saved.id != shown.id) saved
+    else saved.copy(residentReachable = shown.residentReachable, partner = shown.partner, transferReason = shown.transferReason)
+
 /** «Вернули: нет фото». В списке — коротко, целиком причина в карточке. */
 internal fun returnNote(task: WorkerApplication): String {
     val reason = task.completionReviewNote.trim().replace(Regex("\\s+"), " ")

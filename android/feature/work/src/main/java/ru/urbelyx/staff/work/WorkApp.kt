@@ -1403,7 +1403,8 @@ fun WorkApp(
             withContext(Dispatchers.Main.immediate) {
                 traceRoomUiCollector(appContext, "application")
                 if (cached != null && selected?.application?.id == id) {
-                    selected = selected?.copy(application = offlineRepository.withPhone(cached))
+                    val saved = offlineRepository.withPhone(cached)
+                    selected = selected?.let { it.copy(application = withShown(saved, it.application, active = cached.assignmentState == "ACTIVE")) }
                     selectedAssignmentState = cached.assignmentState
                 }
             }
