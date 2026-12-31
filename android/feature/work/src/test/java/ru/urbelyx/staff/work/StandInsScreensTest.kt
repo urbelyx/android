@@ -1,8 +1,10 @@
 package ru.urbelyx.staff.work
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.Modifier
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.IOException
 import java.time.Instant
@@ -94,7 +97,8 @@ class StandInsScreensTest {
     private fun show(dark: Boolean = false, fontScale: Float = 1f) = compose.setContent {
         val rights = if (source.power == StandInPower.FULL) setOf("standins.read", "standins.all") else setOf("standins.read")
         val modules = listOf(StaffModule("standins", 1, rights, title = "Замещения", icon = "people", order = 44, screen = "panel"))
-        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+        // Вопрос рядом с карточкой, без окна: с полем ввода окно под Robolectric не успокаивается. Само окно проверяется на эмуляторе.
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale), LocalQuestionWindow provides { q -> Column { q.title(); Box(Modifier.height(300.dp)) { q.text() }; q.confirm(); q.dismiss() } }) {
             StaffUiTheme(dark = dark) {
                 Column(Modifier.fillMaxSize().background(staffPalette.canvas)) {
                     PanelTopBar(panel, modules, "Иван Примеров", HeaderNetwork(false, false, 0, 0), {}, {})
@@ -180,7 +184,7 @@ class StandInsScreensTest {
         assertEquals(1, count("standin_end_r1")); assertEquals(0, count("standin_end_r2") + count("standin_order"))
         compose.onNodeWithTag("standin_end_r1").performScrollTo().performClick(); ready("standin_end_yes")
         compose.onNodeWithTag("standin_end_yes").assertIsNotEnabled()
-        compose.onNodeWithTag("standin_reason").performTextInput("Вышел"); press("standin_end_yes")
+        compose.onNodeWithTag("standin_reason").performTextInput("Вышел"); compose.onNodeWithTag("standin_end_yes").performScrollTo().performClick()
         until { "end r1 Вышел" in source.asked && count("standin_end_yes") == 0 }
     }
 

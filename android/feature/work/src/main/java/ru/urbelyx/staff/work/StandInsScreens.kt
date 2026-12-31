@@ -16,10 +16,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -199,16 +200,18 @@ private fun EndDialog(row: StandInRow, state: StandInsState, onClose: () -> Unit
     val p = staffPalette
     val scope = rememberCoroutineScope()
     var reason by rememberSaveable(row.id) { mutableStateOf("") }
-    AlertDialog(onDismissRequest = { if (!state.busy) onClose() }, containerColor = p.surface, title = { Text("Прекратить?", color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold) },
+    LocalQuestionWindow.current(Question(
+        close = { if (!state.busy) onClose() },
+        title = { Text("Прекратить?", color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("${row.personName}, ${StandInTexts.kind(row.kind).lowercase()}. Права снимутся сразу.", color = p.ink, fontSize = 16.sp, lineHeight = 22.sp)
                 ReasonField(reason, !state.busy) { reason = it }
                 state.error?.let { ErrorMessage(it) }
             }
         },
-        confirmButton = { TextButton(onClick = { scope.launch { if (onEnd(reason)) onClose() } }, enabled = reason.isNotBlank() && !state.busy, modifier = Modifier.testTag("standin_end_yes")) { Text(if (state.busy) "Отправляем…" else "Прекратить", fontWeight = FontWeight.SemiBold) } },
-        dismissButton = { TextButton(onClick = onClose, enabled = !state.busy) { Text("Оставить") } })
+        confirm = { TextButton(onClick = { scope.launch { if (onEnd(reason)) onClose() } }, enabled = reason.isNotBlank() && !state.busy, modifier = Modifier.testTag("standin_end_yes")) { Text(if (state.busy) "Отправляем…" else "Прекратить", fontWeight = FontWeight.SemiBold) } },
+        dismiss = { TextButton(onClick = onClose, enabled = !state.busy) { Text("Оставить") } }))
 }
 
 /** Основание попадает в журнал, поэтому без личных подробностей. */
