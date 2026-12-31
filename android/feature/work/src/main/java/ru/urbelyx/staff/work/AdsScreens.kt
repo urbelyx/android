@@ -77,7 +77,8 @@ fun AdsReviewScreen(
     val p = staffPalette
     // Авария поднимается над отчётом сама: нажатие, которое метило в «Вернуть», не должно принять сигнал.
     val places = listOf(alarm, application.status, application.priority, reports.map { it.id to it.state }, pending != null, error, notice, aiSuggestions.map { it.id })
-    LazyColumn(Modifier.fillMaxSize().settledTaps(application.id, places).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 14.dp)) {
+    Column(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.weight(1f).fillMaxWidth().settledTaps(application.id, places).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 14.dp)) {
         item { ForemanApplicationHeader(application) }
         aiSuggestions.forEach { suggestion -> item(key = "ai-${suggestion.id}") {
             AiSuggestionCard(suggestion, pending = suggestion.id in pendingAiIds, enabled = !loading,
@@ -89,11 +90,9 @@ fun AdsReviewScreen(
                 if (application.description.isNotBlank()) InfoField(stringResource(R.string.staff_description), application.description)
                 AssigneeLine(application)
                 if (application.dueAt.isNotBlank()) InfoField(stringResource(R.string.staff_due_date), formatStaffDate(application.dueAt, context))
+                if (application.residentAnswer.isNotBlank()) InfoField("Что ответили жителю", application.residentAnswer)
             }
         }
-        // Ответ на нажатие — выше сигналов: под ними его не видно.
-        if (error != null) item { ErrorMessage(error) }
-        if (notice != null) item { SuccessMessage(notice) }
         // Работа сдана: главное — решить по отчёту, сигналы и остальное под ним. Пока идёт авария, она выше: сначала её.
         val reportFirst = application.status == "awaiting_review" && !alarm && !ru.urbelyx.staff.network.StaffPriority.isEmergency(application.priority)
         if (extraActions != null && !reportFirst) item(key = "extra") { extraActions() }
@@ -172,6 +171,8 @@ fun AdsReviewScreen(
             }
         }
         if (loading) item { androidx.compose.material3.CircularProgressIndicator(Modifier.padding(16.dp)) }
+    }
+    PinnedMessages(error, notice)
     }
     if (showReturn) AlertDialog(
         onDismissRequest = { showReturn = false }, containerColor = p.surface, shape = RoundedCornerShape(24.dp),

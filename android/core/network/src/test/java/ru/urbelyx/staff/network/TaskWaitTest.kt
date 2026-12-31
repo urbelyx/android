@@ -24,7 +24,7 @@ class TaskWaitTest {
         val api = StaffMobileApi(ROOT) { stub.open(it) }
         val fresh = api.waitTask("n-w1", 41, WaitReason.MATERIAL, "2030-12-30", " насос ", "key-w", 4)
         assertEquals(shown, fresh.wait)
-        assertEquals("Ждёт материал до 30.12", fresh.wait!!.text)
+        assertEquals("Ждёт материал до 30.12.2030", fresh.wait!!.text())
         val sent = JSONObject(stub.calls.last().text())
         assertEquals(listOf<Any>("material", "2030-12-30", "насос", 4), listOf("reason", "until", "note", "expectedVersion").map { sent.get(it) })
         assertEquals("key-w", stub.calls.last().getRequestProperty("Idempotency-Key"))
@@ -55,10 +55,11 @@ class TaskWaitTest {
 
     @Test
     fun wordsAndSavedCopy() {
-        assertEquals("Отложена до 02.01", TaskWait("no_time", "2031-01-02").text)
-        assertEquals("неизвестную причину не выдумываем", "Отложена до 02.01", TaskWait("новая", "2031-01-02").text)
+        assertEquals("Отложена до 02.01.2031", TaskWait("no_time", "2031-01-02").text())
+        assertEquals("в этом году год не нужен", "Отложена до 02.01", TaskWait("no_time", "2031-01-02").text(java.time.LocalDate.of(2031, 1, 1)))
+        assertEquals("неизвестную причину не выдумываем", "Отложена до 02.01.2031", TaskWait("новая", "2031-01-02").text())
         assertEquals(shown, TaskWait.fromJson(JSONObject(shown.toJson().toString())))
-        assertEquals("Отложена: ждёт материал до 30.12", CoreReports.label("wait", JSONObject("""{"reason":"material","waitUntil":"2030-12-30"}""")))
+        assertEquals("Отложена: ждёт материал до 30.12.2030", CoreReports.label("wait", JSONObject("""{"reason":"material","waitUntil":"2030-12-30"}""")))
         assertEquals(listOf("Больше не ждёт", "Пришёл день возврата", "Больше не ждёт: началась авария"),
             listOf("returned", "expired", "danger").map { CoreReports.label("wait_ended", JSONObject().put("reason", it)) })
     }

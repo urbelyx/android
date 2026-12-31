@@ -82,7 +82,7 @@ class MinorFixesScreensTest {
 
     @Composable private fun WorkerHome() {
         TopBar("Мои заявки", "Иванов И. · ЖЭУ-1", onMenu = {}) { NetworkChip(offline = true, pending = 1) }
-        WorkerTasksScreen(tasks = listOf(task(1401, "Замена крана", "2026-12-24T12:00:00+05:00", status = "in_progress"), task(1405, "Засор канализации", "2026-12-25T18:00:00+05:00"), gas),
+        WorkerTasksScreen(tasks = listOf(task(1401, "Замена крана", "2026-12-24T12:00:00+05:00", status = "in_progress"), task(1405, "Засор канализации", "2026-12-25T18:00:00+05:00"), gas).map { it.copy(description = "") },
             staleTasks = emptyList(), unsentApplicationIds = setOf(1412), busy = false, error = null, onSelect = {})
     }
 
