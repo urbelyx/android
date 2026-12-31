@@ -51,7 +51,9 @@ class PanelStateTest {
         panel.show(PanelCard(PanelPage.ACCOUNT, "a1"))
         panel.slot<Any>("account", "a1").load(noSignOut) { source.account("a1") }
         val saved = with(PanelState.Saver) { SaverScope { true }.save(panel) }!!
-        assertFalse(saved.contains("Образцов") || saved.contains("999") || saved.contains("100200"))
+        // Случайные ключи повтора убираем: «999» в них встречается само по себе и личными данными не является.
+        val words = saved.replace(Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"), "")
+        assertFalse(words.contains("Образцов") || words.contains("999") || words.contains("100200"))
         val restored = PanelState.Saver.restore(saved)!!
         assertTrue(restored.shownTo("1"))
         assertEquals("учебная 15", restored.residents.query)
