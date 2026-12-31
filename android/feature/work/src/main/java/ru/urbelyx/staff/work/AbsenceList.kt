@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -71,6 +72,7 @@ internal fun absenceMove(absence: WorkerAbsence, text: String, zone: ZoneId = Zo
 }
 
 /** Идущие и будущие отсутствия человека: продлить, закончить раньше или убрать отметку. null — не загрузились. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AbsenceList(absences: List<WorkerAbsence>?, enabled: Boolean, onEnd: (WorkerAbsence, to: String) -> Unit, onRemove: (WorkerAbsence) -> Unit) {
     val p = staffPalette
