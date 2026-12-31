@@ -281,6 +281,8 @@ internal fun SyncPanel(all: List<WorkerOutboxEntity>) {
                 "PROGRESS" -> R.string.staff_sync_action_progress
                 "PHOTO" -> R.string.staff_sync_action_photo
                 "COMPLETE" -> R.string.staff_sync_action_report
+                "WAIT" -> R.string.staff_sync_action_wait
+                "RESUME" -> R.string.staff_sync_action_resume
                 else -> R.string.staff_sync_action_report
             })
             Text("${if (operation.state == "ACKED") "✓" else "⏳"} $action · $label", Modifier.padding(bottom = 6.dp), color = if (operation.state == "ACKED") p.success else p.warning, fontSize = 13.sp)

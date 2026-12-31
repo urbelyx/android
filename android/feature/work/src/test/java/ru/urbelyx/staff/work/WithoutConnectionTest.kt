@@ -199,4 +199,25 @@ class WithoutConnectionTest {
         compose.onNodeWithTag("worker_submit_report").assertExists()
         compose.onNodeWithText("⏳ Отчёт", substring = true).assertDoesNotExist()
     }
+
+    @Test fun refusedWaitIsNotCalledReport() {
+        val task = WorkerApplication(41, "№41", "Течь", "normal", "in_progress", "ул. Учебная, 1", "", "", "", "", "", "", "", "")
+        show {
+            DetailScreen(details = ApplicationDetails(task, emptyList()), busy = false, error = null, notice = null, onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _ -> },
+                queued = listOf(queued("WAIT", "CONFLICT", "Заявку изменили")), draft = null, attachmentCount = 0, offline = false,
+                onDraftChanged = { _, _ -> }, onPhotosSelected = { _, _ -> }, createCameraCaptureUri = { null }, cleanupCameraCapture = {})
+        }
+        compose.onNodeWithText("⏳ Отложить", substring = true).assertExists()
+        compose.onNodeWithText("⏳ Отчёт", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun signOutWarningGoesAwayWhenEverythingIsSent() {
+        var left by mutableStateOf(2)
+        var asked by mutableStateOf(true)
+        show { SignOutWarning(asked, waiting = { left }, onStay = { asked = false }, onSignOut = {}) }
+        compose.onNodeWithText("На телефоне осталось: 2", substring = true).assertExists()
+        compose.runOnIdle { left = 0 }
+        compose.onNodeWithText("Не всё отправлено").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(false, asked) }
+    }
 }

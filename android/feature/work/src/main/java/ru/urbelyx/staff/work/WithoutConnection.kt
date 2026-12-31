@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -112,4 +114,18 @@ internal fun DecisionWaiting(item: PendingItem) {
     Text("${item.label}. Ждёт отправки.",
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.muted.copy(alpha = .12f)).padding(14.dp).testTag("decision_waiting"),
         color = p.ink, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+}
+
+/** Выход, когда на телефоне осталось неотправленное. [waiting] читает очередь только здесь; пока спрашивали, всё ушло — окно закрывается само. */
+@Composable
+internal fun SignOutWarning(asked: Boolean, waiting: () -> Int, onStay: () -> Unit, onSignOut: () -> Unit) {
+    val left = waiting()
+    LaunchedEffect(asked, left) { if (asked && left == 0) onStay() }
+    if (asked && left > 0) AlertDialog(
+        onDismissRequest = onStay,
+        title = { Text("Не всё отправлено") },
+        text = { Text("На телефоне осталось: $left. После выхода это уйдёт, только когда вы снова войдёте на этом телефоне. Если там об опасности, позвоните 112.") },
+        confirmButton = { TextButton(onClick = onSignOut, modifier = Modifier.testTag("logout_anyway")) { Text("Выйти") } },
+        dismissButton = { TextButton(onClick = onStay) { Text("Остаться") } },
+    )
 }
