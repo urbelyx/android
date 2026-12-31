@@ -66,6 +66,7 @@ import ru.urbelyx.staff.design.StaffSectionHeader
 import ru.urbelyx.staff.design.StaffLanguage
 import ru.urbelyx.staff.design.R
 import ru.urbelyx.staff.network.ForemanApplication
+import ru.urbelyx.staff.network.gist
 import ru.urbelyx.staff.network.StaffPriority
 import ru.urbelyx.staff.network.StaffAssignee
 import ru.urbelyx.staff.offline.PendingCompletionReviewEntity
@@ -276,13 +277,13 @@ fun ForemanApplicationScreen(
                     AssigneeLine(application)
                     if (application.dueAt.isNotBlank()) InfoField(stringResource(R.string.staff_due_date), StaffLanguage.dateTime(context, application.dueAt))
                     if (application.departmentName.isNotBlank()) InfoField(stringResource(R.string.staff_department), application.departmentName)
+                    if (application.residentAnswer.isNotBlank()) InfoField("Что ответили жителю", application.residentAnswer)
                 }
             }
             if (extraActions != null) item { extraActions() }
-            if (error != null) item { ErrorMessage(error) }
-            if (notice != null) item { SuccessMessage(notice) }
             if (loading) item { CircularProgressIndicator(Modifier.padding(16.dp), color = p.accent) }
         }
+        PinnedMessages(error, notice)
         if (assignable) ActionBar(
             primary = if (application.assigneeUserId == null) stringResource(R.string.staff_assign_worker) else stringResource(R.string.staff_change_assignee),
             primaryTag = "foreman_assign", primaryEnabled = !loading, onPrimary = { onAssigneePickerOpen(); onLoadAssignees() },
@@ -399,13 +400,13 @@ private fun ForemanApplicationCard(application: ForemanApplication, showService:
     val overdue = StaffLanguage.isOverdue(application.dueAt) && foremanTone(application) !in setOf(Tone.DONE, Tone.REVIEW)
     RequestCard(
         Req(
-            number = application.publicNumber, topic = application.topic, address = application.address,
+            number = application.publicNumber, topic = application.gist, address = application.address,
             due = StaffLanguage.deadline(application.dueAt),
             dueSoon = !overdue && foremanTone(application) !in setOf(Tone.DONE, Tone.REVIEW) && StaffLanguage.isDueToday(application.dueAt),
             status = StaffLanguage.status(context, application.status), tone = foremanTone(application), overdue = overdue,
             assignee = application.assigneeName.ifBlank { dispatchLabel(application)?.let { stringResource(it) } ?: "Не назначен" },
             urgent = urgencyWord(application.priority),
-            work = if (showService) application.departmentName else "", waiting = application.wait?.text,
+            work = if (showService) application.departmentName else "", waiting = application.wait?.shown,
         ),
         modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clickable(onClick = onClick).testTag("foreman_application_${application.id}"),
         assigneeTag = "foreman_assignee_${application.id}",

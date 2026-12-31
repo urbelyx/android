@@ -38,6 +38,7 @@ import ru.urbelyx.staff.design.ui.staffPalette
 import ru.urbelyx.staff.network.StaffPriority
 import ru.urbelyx.staff.network.WorkerApplication
 import ru.urbelyx.staff.network.WorkerOffer
+import ru.urbelyx.staff.network.gist
 
 /** Status of a worker application in the shared vocabulary of the new look. */
 internal fun workerTone(task: WorkerApplication): Tone = when {
@@ -47,6 +48,8 @@ internal fun workerTone(task: WorkerApplication): Tone = when {
     task.status in setOf("in_progress", "working") -> Tone.ACTIVE
     else -> Tone.NEW
 }
+
+internal const val GONE_TITLE = "Этих заявок у вас больше нет. На телефоне остались ваши записи, которые не отправлены."
 
 private enum class WorkerFilter { ALL, URGENT, RETURNED, REVIEW }
 
@@ -70,6 +73,8 @@ fun WorkerTasksScreen(
     notice: String? = null,
     /** Свои отчёты, по которым нужно действие или идёт разбор; null — таких нет. */
     reports: (@Composable () -> Unit)? = null,
+    /** Заявки больше нет у работника, но на телефоне осталось неотправленное: текст, фото или отчёт. */
+    goneTasks: List<WorkerApplication> = emptyList(),
 ) {
     val p = staffPalette
     var filter by rememberSaveable { mutableIntStateOf(WorkerFilter.ALL.ordinal) }
@@ -85,7 +90,7 @@ fun WorkerTasksScreen(
         WorkerFilter.REVIEW -> review
     }.sortedWith(workerUrgencyOrder)
     val (free, offered) = offers.sortedBy { !it.emergency }.partition { it.free }
-    val places = listOf(error, notice, reports != null, offered.map { it.key }, shown.rows(), free.map { it.key }, staleTasks.rows())
+    val places = listOf(error, notice, reports != null, offered.map { it.key }, shown.rows(), free.map { it.key }, staleTasks.rows(), goneTasks.rows())
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().settledTaps(filter, places).testTag("worker_home")) { Column(Modifier.fillMaxSize()) {
     FilterTabs(listOf("Все" to tasks.size, "Срочно" to urgent.size, "Вернули" to returned.size, "Проверка" to review.size), filter,
         tags = listOf("worker_filter_all", "worker_filter_urgent", "worker_filter_returned", "worker_filter_review")) { filter = it }
@@ -106,7 +111,7 @@ fun WorkerTasksScreen(
         }
         if (reports != null) item(key = "reports") { Column(Modifier.padding(horizontal = 16.dp)) { reports() } }
         if (offered.isNotEmpty() && shown.isNotEmpty()) item(key = "mine-title") { SectionTitle("Мои заявки", Modifier.padding(horizontal = 16.dp)) }
-        if (shown.isEmpty() && staleTasks.isEmpty() && (offers.isEmpty() || filter != WorkerFilter.ALL.ordinal && offered.isEmpty()) && !busy) item {
+        if (shown.isEmpty() && staleTasks.isEmpty() && goneTasks.isEmpty() && (offers.isEmpty() || filter != WorkerFilter.ALL.ordinal && offered.isEmpty()) && !busy) item {
             ru.urbelyx.staff.design.ui.EmptyState(if (tasks.isEmpty()) "Назначенных заявок нет" else "По этому фильтру заявок нет",
                 if (tasks.isEmpty()) "Новые заявки появятся здесь, как только мастер их назначит." else "Выберите «Все», чтобы увидеть остальные.",
                 Modifier.padding(horizontal = 16.dp))
@@ -127,6 +132,12 @@ fun WorkerTasksScreen(
                 WorkerTaskCard(task, unsent = task.id in unsentApplicationIds, stale = true, onClick = { onSelect(task) })
             }
         }
+        if (goneTasks.isNotEmpty()) {
+            item(key = "gone-title") { Column(Modifier.padding(horizontal = 16.dp)) { ru.urbelyx.staff.design.StaffMessage(GONE_TITLE, ru.urbelyx.staff.design.StatusTone.WARNING) } }
+            items(goneTasks, key = { "gone-${it.id}" }) { task ->
+                WorkerTaskCard(task, unsent = task.id in unsentApplicationIds, stale = false, onClick = { onSelect(task) })
+            }
+        }
     }}}
 }
 
@@ -138,10 +149,10 @@ private fun WorkerTaskCard(task: WorkerApplication, unsent: Boolean, stale: Bool
     val dueSoon = !overdue && workerTone(task) !in setOf(Tone.DONE, Tone.REVIEW) && StaffLanguage.isDueToday(task.dueAt)
     RequestCard(
         Req(
-            number = task.publicNumber, topic = task.topic,
+            number = task.publicNumber, topic = task.gist,
             address = task.address.ifBlank { "Адрес не указан" } + if (stale) " · не сверено" else "",
             due = due, status = StaffLanguage.status(context, task.status), tone = workerTone(task),
-            overdue = overdue, urgent = urgencyWord(task.priority), unsent = unsent, dueSoon = dueSoon, waiting = task.wait?.text,
+            overdue = overdue, urgent = urgencyWord(task.priority), unsent = unsent, dueSoon = dueSoon, waiting = task.wait?.shown,
         ),
         modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clickable(onClick = onClick).testTag("task_${task.id}"),
     )

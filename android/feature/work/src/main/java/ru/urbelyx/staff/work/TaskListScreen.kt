@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.urbelyx.staff.network.WorkerApplication
+import ru.urbelyx.staff.network.gist
 import ru.urbelyx.staff.network.WorkerSession
 import ru.urbelyx.staff.design.R
 import ru.urbelyx.staff.design.StaffLanguage
@@ -89,11 +90,11 @@ fun TaskCard(task: WorkerApplication, onClick: () -> Unit, tag: String = "task_$
     val context = LocalContext.current
     RequestCard(
         Req(
-            number = task.publicNumber, topic = task.topic,
+            number = task.publicNumber, topic = task.gist,
             address = task.address.ifBlank { stringResource(R.string.staff_address_unavailable) } + if (stale) " · не сверено" else "",
             due = StaffLanguage.deadline(task.dueAt),
             status = StaffLanguage.status(context, task.status), tone = workerTone(task),
-            urgent = urgencyWord(task.priority), waiting = task.wait?.text,
+            urgent = urgencyWord(task.priority), waiting = task.wait?.shown,
         ),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).testTag(tag),
     )

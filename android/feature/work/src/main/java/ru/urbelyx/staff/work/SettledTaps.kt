@@ -19,6 +19,8 @@ import ru.urbelyx.staff.network.WorkerApplication
 internal const val SETTLE_MS = 800L
 /** Экран открыл сам человек, и он это видит: пережидаем только второе касание двойного нажатия по строке списка. */
 internal const val OPENED_MS = 500L
+/** Человек продолжает быстро стучать по строке, которая уже открылась: касания той же серии идут чаще этого. */
+internal const val SERIES_MS = 300L
 
 /** Часы нажатий; в проверках подменяются. */
 internal val LocalUptime = staticCompositionLocalOf<() -> Long> { SystemClock::uptimeMillis }
@@ -27,10 +29,14 @@ internal val LocalUptime = staticCompositionLocalOf<() -> Long> { SystemClock::u
 internal class ScreenShift(private val movedAtOnce: Boolean = false) {
     private var shown: Pair<Any?, Any?>? = null
     private var until: Long? = null
+    private var opened = false
 
     fun shown(screen: Any?, content: Any?, now: Long) {
         val before = shown
         shown = screen to content
+        // Карточка догружается сразу после открытия: серия касаний от этого не прерывается.
+        if (before != null && before.first != screen) opened = true
+        else if (before != null && before.second != content && now >= (until ?: 0)) opened = false
         when {
             before == null -> if (movedAtOnce) until = now + SETTLE_MS
             before.first != screen -> until = now + OPENED_MS
@@ -39,7 +45,13 @@ internal class ScreenShift(private val movedAtOnce: Boolean = false) {
     }
 
     /** Палец опустили до сдвига или сразу после него: это нажатие предназначалось прежней кнопке. */
-    fun meantForOther(pressedAt: Long): Boolean = until?.let { pressedAt < it } ?: false
+    fun meantForOther(pressedAt: Long): Boolean {
+        val end = until ?: return false
+        if (pressedAt >= end) return false
+        // Серия касаний, которой открыли экран, ещё идёт: ждём паузу, а не истечения полсекунды. Первое же нажатие после паузы работает.
+        if (opened) until = maxOf(end, pressedAt + SERIES_MS)
+        return true
+    }
 }
 
 /**
