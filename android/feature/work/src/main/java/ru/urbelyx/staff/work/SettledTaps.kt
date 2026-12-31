@@ -78,8 +78,11 @@ internal fun Modifier.settledTaps(screen: Any?, content: Any?, appeared: Boolean
     }
 }
 
-/** От чего зависит место и набор кнопок сигнала. Время следующего вызова и число получателей сюда не входят. */
-internal fun List<StaffSignal>.look(): List<Any> = map { listOf(it.id, it.state, it.canAccept, it.canRelease, it.canConfirm, it.confirmed, it.dangers.size) }
+/** От чего зависит место и набор кнопок сигнала: «Кто делает» стоит над кнопками, и новая строка их сдвигает. Время следующего вызова и число получателей сюда не входят. */
+internal fun List<StaffSignal>.look(): List<Any> = map { signal ->
+    listOf(signal.id, signal.state, signal.canAccept, signal.canRelease, signal.canConfirm, signal.confirmed, signal.dangers.size,
+        signal.works.map { listOf(it.taskId, it.status, it.assigned, it.assigneeName, it.away, it.lastActionAt != null) })
+}
 
 /** Строки списка в том порядке, в каком они на экране: авария и просрочка двигают заявку, не меняя её статуса. */
 internal fun List<WorkerApplication>.rows(): List<Any> = map { Triple(it.id, it.status, it.priority) }

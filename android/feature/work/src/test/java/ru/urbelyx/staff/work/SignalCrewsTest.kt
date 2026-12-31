@@ -3,11 +3,16 @@ package ru.urbelyx.staff.work
 import java.time.Instant
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
+import ru.urbelyx.staff.network.HouseNow
 import ru.urbelyx.staff.network.SignalDanger
 import ru.urbelyx.staff.network.SignalWork
 import ru.urbelyx.staff.network.StaffSignal
+import ru.urbelyx.staff.network.TaskHouse
 
 class SignalCrewsTest {
     private fun work(id: String, status: String, service: String = "ЖЭУ-1", away: Boolean = false, started: String? = null) = SignalWork(id, id.toLong(), service, status, status != "new", null, away, started, null)
@@ -39,5 +44,24 @@ class SignalCrewsTest {
         assertEquals("в работе с 13:30", crewState(work("1", "in_progress", started = "2030-01-02T08:30:00Z"), now, zone))
         assertEquals("работа начата 13:30", crewState(work("1", "in_progress", away = true, started = "2030-01-02T08:30:00Z"), now, zone))
         assertEquals("работа не начата", crewState(work("1", "assigned"), now, zone))
+    }
+
+    /** «Кто делает» стоит над кнопками сигнала: пока строки меняются, нажатие не должно попасть в соседнюю кнопку. */
+    @Test fun changedCrewMovesTheButtons() {
+        val before = listOf(signal(listOf(work("1", "new"))))
+        assertNotEquals(before.look(), listOf(signal(listOf(work("1", "assigned")))).look())
+        assertNotEquals(listOf(signal(listOf(work("1", "assigned")))).look(), listOf(signal(listOf(work("1", "assigned", away = true)))).look())
+        assertEquals(before.look(), listOf(signal(listOf(work("1", "new")))).look())
+    }
+
+    /** Адреса нет в реестре: блок «Загружаем…» исчезает и поднимает кнопки. */
+    @Test fun houseBlockThatDisappearsMovesTheButtons() {
+        val state = HouseNowState(); var loading: Any? = null
+        val source = object : HouseNowSource {
+            override fun house(taskNumber: Long): TaskHouse? { loading = state.look(); return null }
+            override fun now(houseId: String): HouseNow = error("дома нет")
+        }
+        runBlocking { state.read(HousePlace(task = 41), source) {} }
+        assertNotNull(loading); assertNotEquals(loading, state.look())
     }
 }

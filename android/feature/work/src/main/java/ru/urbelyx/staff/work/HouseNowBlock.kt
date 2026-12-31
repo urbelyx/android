@@ -72,8 +72,8 @@ internal class HouseNowState {
 
     fun retry() { again++ }
     fun clear() { place = null; load.clear() }
-    /** От чего зависит высота блока: он обновляется сам и двигает кнопки под собой. */
-    fun look(): Any = listOf(place, load.error != null, load.value?.now?.let { now -> listOf(now.outages, now.tasks, now.total, now.today) })
+    /** От чего зависит высота блока: он обновляется сам и двигает кнопки под собой. Ответ без дома тоже ответ: «Загружаем…» исчезает. */
+    fun look(): Any = listOf(place, load.error != null, load.value != null, load.value?.now)
 
     /** Готовый ответ — для проверок экрана. */
     fun put(known: HousePlace, answer: HouseNowAnswer) { place = known; load.put(answer) }
