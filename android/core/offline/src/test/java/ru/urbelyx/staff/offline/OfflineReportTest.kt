@@ -21,6 +21,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import ru.urbelyx.staff.network.ApplicationDetails
 import ru.urbelyx.staff.network.NewTaskReport
+import ru.urbelyx.staff.network.TaskWait
+import ru.urbelyx.staff.network.WaitReason
 import ru.urbelyx.staff.network.WorkerApiException
 import ru.urbelyx.staff.network.WorkerApplication
 import ru.urbelyx.staff.network.WorkerPhotoUploadResult
@@ -64,6 +66,36 @@ class OfflineReportTest {
         val (type, bytes) = core.photoFiles.single()
         assertEquals("image/jpeg", type)
         assertEquals(listOf(0xFF, 0xD8, 0xFF), bytes.take(3).map { it.toInt() and 0xFF })
+    }
+
+    private suspend fun postpone(note: String = "Жду кран") = repository.enqueueWait(profile, app, WaitReason.MATERIAL, "2030-01-05", note, "Отложить №41 до 5 января")
+
+    @Test fun postponedWithoutConnectionReachesCoreOnce() = runBlocking {
+        val first = postpone()
+        assertEquals("вторая не добавляется", first.operationId, postpone("Другое").operationId)
+        val item = repository.observePendingSummary(profile).first().decisionFor(41)!!
+        assertEquals(PendingItem.Kind.TASK_WAIT to "Отложить №41 до 5 января", item.kind to item.label)
+        assertTrue("в пояснении могла быть опасность", item.saidWords)
+        val core = FakeCore(app).apply { loseAnswers = 1 }
+        assertEquals(PassResult.RETRY, run(core))
+        assertEquals(PassResult.COMPLETE, run(core))
+        assertEquals(listOf(first.operationId, first.operationId), core.operations)
+        assertEquals("2030-01-05", repository.cachedApplication(profile, 41)?.wait?.until)
+    }
+
+    /** Пока связи не было, заявку отложил мастер: чужое решение не перезаписываем, а «Начать» за отказом не застревает. */
+    @Test fun changedWaitIsNotOverwrittenAndDoesNotHoldTheWork() = runBlocking {
+        postpone()
+        kotlinx.coroutines.delay(5)
+        repository.enqueueStart(profile, app)
+        val core = FakeCore(app.copy(wait = TaskWait("resident", "2030-02-01")))
+        assertEquals(PassResult.COMPLETE, run(core))
+        assertTrue(core.operations.isEmpty())
+        assertEquals(listOf("WAIT" to "CONFLICT", "START" to "ACKED"), states())
+        val refused = repository.observePendingSummary(profile).first().items.single()
+        assertEquals("Жду кран", refused.text)
+        repository.removeRefused(refused.operationId)
+        assertTrue(repository.observePendingSummary(profile).first().isEmpty)
     }
 
     @Test fun reportGoesFirstAndPhotosFollow() = runBlocking {
@@ -385,6 +417,11 @@ class OfflineReportTest {
             log += "note:$text"; notes += taskId; operations += operationId
             answer()
             return if (taskGone) null else app
+        }
+        override fun wait(id: Long, operationId: String, reason: WaitReason?, until: String, note: String): WorkerApplication {
+            operations += operationId
+            answer()
+            return app.copy(wait = reason?.let { TaskWait(it.code, until, note) })
         }
         override fun uploadPhoto(id: Long, operationId: String, mimeType: String, bytes: ByteArray): WorkerPhotoUploadResult = error("фото отчёта идёт в отчёт")
         override fun complete(id: Long, operationId: String, text: String): WorkerApplication = error("прежний способ не используется")

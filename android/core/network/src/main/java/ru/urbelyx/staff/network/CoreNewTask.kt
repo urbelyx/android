@@ -1,6 +1,7 @@
 package ru.urbelyx.staff.network
 
 import org.json.JSONObject
+import java.time.Instant
 
 /** Дом из справочника. [serviceId] — участок (ЖЭУ), за которым он закреплён; null — участка нет. */
 data class HouseChoice(val id: String, val address: String, val serviceId: String? = null)
@@ -37,6 +38,32 @@ fun newTaskBody(workType: WorkTypeChoice, house: HouseChoice?, address: String, 
         phone.trim().takeIf { it.isNotEmpty() }?.let { put("applicantPhone", it) }
         serviceId?.let { put("serviceId", it) }
     }.toString()
+}
+
+/** Адрес новой заявки: этим же путём она лежит в очереди телефона. */
+const val NEW_TASK_PATH = "/tasks"
+
+/**
+ * Новая заявка, которая ждёт связи. [request] — тело запроса; [draft] — набранное в форме, чтобы после отказа поправить, а не набирать заново.
+ * [sent] — запрос уже уходил, ответа не было: менять его нельзя, другое содержимое с тем же ключом ядро не примет.
+ */
+data class SavedNewTask(
+    val request: String, val draft: String, val sent: Boolean,
+    /** Когда заявку набрали впервые, по часам телефона: после «Исправить» житель не становится сообщившим позже. null — когда легла в очередь. */
+    val typedAt: Long? = null,
+) {
+    /** Что показать в списке неотправленного: адрес и слова жителя. */
+    val address: String get() = JSONObject(request).optJSONObject("address")?.optString("text").orEmpty()
+    val words: String get() = JSONObject(request).optString("description")
+
+    /** Житель сообщил не сейчас, а когда заявку набрали: от этого времени ядро считает срок. */
+    fun received(at: Instant): SavedNewTask = copy(request = JSONObject(request).put("receivedAt", at.toString()).toString())
+
+    fun encode(): String = JSONObject().put("request", request).put("draft", draft).put("sent", sent).put("typedAt", typedAt ?: JSONObject.NULL).toString()
+
+    companion object {
+        fun decode(text: String): SavedNewTask = JSONObject(text).let { SavedNewTask(it.getString("request"), it.getString("draft"), it.getBoolean("sent"), if (it.isNull("typedAt")) null else it.getLong("typedAt")) }
+    }
 }
 
 /** Новая заявка по звонку или обращению лично (право `tasks.create`): договор ядра `/houses`, `/work-types`, `POST /tasks`. */

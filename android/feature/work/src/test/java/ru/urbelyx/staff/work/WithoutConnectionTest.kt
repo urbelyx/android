@@ -7,11 +7,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.ZoneId
@@ -22,7 +25,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import ru.urbelyx.staff.design.ui.StaffUiTheme
+import ru.urbelyx.staff.design.ui.SyncSheet
 import ru.urbelyx.staff.network.ApplicationDetails
 import ru.urbelyx.staff.network.ForemanApplication
 import ru.urbelyx.staff.network.WorkerApplication
@@ -120,15 +125,52 @@ class WithoutConnectionTest {
         compose.onNodeWithText("Не выполнено. Нет права").assertExists()
     }
 
-    /** Связь пропала, пока человек выбирал причину: форма не исчезает, а говорит, почему сейчас нельзя. */
+    /** Связь пропала, пока человек выбирал причину: форма не исчезает, а отложить можно и без связи. */
     @Test fun waitFormStaysWhenConnectionIsLost() {
         var offline by mutableStateOf(false)
-        show { WaitActions(41, null, enabled = !offline, onWait = { _, _, _ -> }, onResume = {}, offline = offline) }
+        show { WaitActions(41, null, enabled = true, onWait = { _, _, _ -> }, onResume = {}, offline = offline) }
         compose.onNodeWithTag("wait_open").performClick()
         compose.onNodeWithTag("wait_note").assertExists()
         compose.runOnIdle { offline = true }
         compose.onNodeWithTag("wait_note").assertExists()
-        compose.onNodeWithText(WAIT_NEEDS_NETWORK).assertExists()
+        compose.onNodeWithTag("wait_send").assertExists()
+    }
+
+    /** Пока решение ждёт отправки, второго поверх него не предлагаем; отказали — набранное на месте. */
+    @Test fun waitingDecisionHidesTheFormButKeepsWhatWasTyped() {
+        var pending by mutableStateOf(false)
+        show { WaitActions(41, null, enabled = true, onWait = { _, _, _ -> }, onResume = {}, offline = true, pending = pending) }
+        compose.onNodeWithTag("wait_open").performClick()
+        compose.onNodeWithTag("wait_note").performTextInput("Жду кран")
+        compose.runOnIdle { pending = true }
+        compose.onNodeWithTag("wait_note").assertDoesNotExist()
+        compose.runOnIdle { pending = false }
+        compose.onNodeWithTag("wait_note").assertTextContains("Жду кран")
+    }
+
+    @Test fun cardNamesTheDecisionThatWaits() {
+        assertEquals("Отложить №41 до 5 января", waitLabel("№41", "2027-01-05"))
+        show { DecisionWaiting(PendingItem("w", 41, PendingItem.Kind.TASK_WAIT, 1, null, label = "Отложить №41 до 5 января")) }
+        compose.onNodeWithText("Отложить №41 до 5 января. Ждёт отправки.").assertExists()
+    }
+
+    /** Телефон не подтверждён: сервер ответил, поэтому «не отвечает» было бы неправдой. */
+    @Test fun queueSaysWhySignInIsClosed() {
+        show { SyncSheet(offline = false, rows = emptyList(), stale = true, refusal = "Подтвердите этот телефон.", onDismiss = {}) {} }
+        compose.onNodeWithText("Вход не подтверждён").assertExists()
+        compose.onNodeWithText("Подтвердите этот телефон.").assertExists()
+    }
+
+    /** Давно набранную заявку человек отправляет сам, отклонённую возвращает в форму. */
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE) fun heldAndRefusedNewTasksHaveTheirOwnButtons() {
+        var acted = 0
+        fun row(held: Boolean, problem: String?) = syncRow(PendingItem("n", 0, PendingItem.Kind.NEW_TASK, 1, problem, removable = problem != null, label = "Новая заявка: Учебная 1", held = held), null, onAct = { acted++ })
+        assertEquals(listOf("Отправить", "Исправить", null), listOf(row(true, "Ждала").action?.first, row(false, "Отказ").action?.first, row(false, null).action?.first))
+        show { SyncSheet(offline = false, rows = listOf(row(true, "Ждала")), onDismiss = {}) {} }
+        compose.onNodeWithText("Нужно проверить").assertExists()
+        compose.onNodeWithTag("sync_send").assertIsNotEnabled()
+        compose.onNodeWithTag("sync_action_0").performScrollTo().performClick()
+        assertEquals(1, acted)
     }
 
     /** Крупный шрифт: предупреждение на экране у мастера сразу после отправки, а «Сохранено» его не заслоняет. */

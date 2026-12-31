@@ -10,10 +10,13 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import ru.urbelyx.staff.network.NEW_TASK_PATH
+import ru.urbelyx.staff.network.SavedNewTask
 import ru.urbelyx.staff.network.SessionVault
 import ru.urbelyx.staff.network.StaffMobileApi
 import ru.urbelyx.staff.network.WorkerApiException
 import java.io.IOException
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /*
@@ -36,6 +39,8 @@ interface StaffSyncGateway {
     fun decideAi(suggestionId: Long, accept: Boolean) {}
     /** Команда раздела модуля с её ключом повтора. */
     fun command(method: String, path: String, body: String, operationId: String) {}
+    /** На сколько часы телефона спешат против ядра. */
+    fun clockAheadMs(): Long = 0
 }
 
 /** Storage seen by the processor; implemented by [WorkerOfflineRepository], faked in JVM tests. */
@@ -53,6 +58,9 @@ interface StaffPendingStore {
     suspend fun failCommand(command: PendingStaffCommandEntity, reason: String) {}
     /** Версия заявки на момент, когда человек сделал назначение или решил по отчёту (без сети); null — неизвестна. */
     suspend fun seenVersion(operationId: String): Int? = null
+    /** Человек подтвердил давно набранную заявку. */
+    suspend fun confirmed(operationId: String): Boolean = false
+    suspend fun saveCommandBody(command: PendingStaffCommandEntity, body: String) {}
 }
 
 class StaffCommandProcessor(
@@ -60,6 +68,7 @@ class StaffCommandProcessor(
     private val gateway: StaffSyncGateway,
     private val profileKey: String,
     private val expectedUserId: Long,
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     suspend fun runPass(): PassResult {
         try {
@@ -94,7 +103,8 @@ class StaffCommandProcessor(
             }
         }
         for (command in store.pendingCommands(profileKey).filter { it.error == null }) {
-            when (val outcome = send { gateway.command(command.method, command.path, command.body, command.operationId) }) {
+            val body = if (command.path == NEW_TASK_PATH) newTaskBody(command) ?: continue else command.body
+            when (val outcome = send { gateway.command(command.method, command.path, body, command.operationId) }) {
                 Outcome.Done -> store.clearCommand(command)
                 is Outcome.Refused -> store.failCommand(command, outcome.reason)
                 Outcome.Retry -> return PassResult.RETRY
@@ -102,6 +112,26 @@ class StaffCommandProcessor(
             }
         }
         return PassResult.COMPLETE
+    }
+
+    /**
+     * Тело новой заявки перед первой отправкой: когда житель сообщил. Записываем до отправки: повтор обязан уйти тем же содержимым.
+     * Ждала больше суток и не подтверждена — null: за это время её могли завести без нас или всё починить.
+     */
+    private suspend fun newTaskBody(command: PendingStaffCommandEntity): String? {
+        val waited = now() - command.createdAt
+        if (waited > NEW_TASK_FRESH_MS && !store.confirmed(command.operationId)) { store.failCommand(command, PendingSummary.NEW_TASK_HELD); return null }
+        val saved = SavedNewTask.decode(command.body)
+        if (saved.sent) return command.body
+        // Время пишем всегда: эта отправка может сорваться, а менять тело потом нельзя.
+        // Часы телефона могут врать: набрана столько-то назад, считая от времени ядра. Старше месяца ядро не примет.
+        val ago = (now() - (saved.typedAt ?: command.createdAt)).coerceIn(0, NEW_TASK_LONGEST_MS)
+        return saved.received(Instant.ofEpochMilli(now() - gateway.clockAheadMs() - ago)).copy(sent = true).encode().also { store.saveCommandBody(command, it) }
+    }
+
+    private companion object {
+        const val NEW_TASK_FRESH_MS = 24 * 60 * 60 * 1000L
+        const val NEW_TASK_LONGEST_MS = 30 * 24 * 60 * 60 * 1000L
     }
 
     private sealed interface Outcome {
@@ -158,6 +188,7 @@ class StaffCommandSyncWorker(context: Context, params: WorkerParameters) : Corou
             override fun reviewSeen(applicationId: Long, reportId: Long, decision: String, note: String, operationId: String, seenVersion: Int?) {
                 api.reviewCompletion(token, applicationId, reportId, decision, note, operationId, seenVersion)
             }
+            override fun clockAheadMs() = api.clockAheadMs
             override fun decideAi(suggestionId: Long, accept: Boolean) { api.decideAiSuggestion(token, suggestionId, accept) }
             override fun command(method: String, path: String, body: String, operationId: String) {
                 api.command(token, method, path, body.takeIf { it.isNotBlank() }?.let { org.json.JSONObject(it) }, operationId)

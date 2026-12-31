@@ -1,9 +1,14 @@
 package ru.urbelyx.staff.network
 
 import org.json.JSONObject
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /** История и отчёты задачи ядра в виде, который показывает карточка заявки. */
 internal object CoreReports {
+    private val WRITTEN = DateTimeFormatter.ofPattern("dd.MM в HH:mm")
+
 
     fun label(action: String, row: JSONObject): String = when (action) {
         "created" -> "Заявка создана"
@@ -67,7 +72,8 @@ internal object CoreReports {
             "danger" -> "Больше не ждёт: началась авария"
             else -> "Больше не ждёт"
         }
-        "note" -> "Промежуточный отчёт"
+        "note" -> "Промежуточный отчёт" + row.coreText("writtenAt")?.let { at -> runCatching { WRITTEN.format(Instant.parse(at).atZone(ZoneId.systemDefault())) }.getOrNull() }
+            ?.let { ". Записан без связи $it" }.orEmpty()
         "photo_added" -> "Добавлено фото"
         "photo_removed" -> "Убрано фото"
         "resident_reply" -> "Ответ жителю"

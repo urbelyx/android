@@ -42,6 +42,23 @@ class CoreHandoversTest {
         assertEquals("declined", list[1].cause)
     }
 
+    /** Из очереди телефона уходит версия, которую человек видел, а не нынешняя: чужое изменение молча не перезаписать. */
+    @Test
+    fun queuedTaskCommandsCarryTheSeenVersion() {
+        val core = core("POST /tasks/$TASK/handovers" to (201 to handover("h1")), "POST /tasks/$TASK/wait" to (200 to CoreStub.task("new")),
+            "DELETE /tasks/$TASK/wait?expectedVersion=2" to (200 to CoreStub.task("new")), "POST /tasks" to (201 to CoreStub.task("new")))
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        api.command("h-q", "POST", "/tasks/41/handovers", JSONObject("""{"serviceId":"$other","reason":"Стояк в подвале","expectedVersion":2}"""), "k1")
+        assertEquals(2, JSONObject(core.calls.last().text()).getInt("expectedVersion"))
+        api.command("h-q", "POST", "/tasks/41/wait", JSONObject("""{"reason":"material","until":"2030-01-05","expectedVersion":2}"""), "k2")
+        assertEquals(listOf("material", 2), JSONObject(core.calls.last().text()).let { listOf(it.getString("reason"), it.getInt("expectedVersion")) })
+        api.command("h-q", "DELETE", "/tasks/41/wait", JSONObject("""{"expectedVersion":2}"""), "k3")
+        assertEquals("k3", core.calls.last().getRequestProperty("Idempotency-Key"))
+        val request = """{"title":"Течь","description":"Капает"}"""
+        api.command("h-q", "POST", NEW_TASK_PATH, JSONObject(SavedNewTask(request, "{}", sent = true).encode()), "k4")
+        assertEquals("черновик ядру не уходит", request, core.calls.last().text())
+    }
+
     @Test
     fun oldCoreHasNoHandovers() {
         val api = StaffMobileApi(ROOT) { core().open(it) }

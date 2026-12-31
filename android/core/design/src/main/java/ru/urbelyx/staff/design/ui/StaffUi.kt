@@ -811,19 +811,27 @@ private fun DrawerRow(item: NavItem, on: Boolean, onClick: () -> Unit) {
 
 /** Строка шторки синхронизации: что ждёт отправки и в каком оно состоянии. [text] — отклонённые слова, [onRemove] — строку можно убрать;
  * [id] отличает строки с одинаковыми словами: вопрос «Точно убрать?» не переходит с убранной строки на следующую. */
-data class SyncRow(val icon: ImageVector, val title: String, val problem: String?, val text: String = "", val id: String = "", val onRemove: (() -> Unit)? = null)
+data class SyncRow(val icon: ImageVector, val title: String, val problem: String?, val text: String = "", val id: String = "", val onRemove: (() -> Unit)? = null,
+    /** Что с ним сделать кроме «Убрать»: «Отправить» давно набранное или «Исправить» отклонённое. */
+    val action: Pair<String, () -> Unit>? = null,
+    /** Сервер не отказывал: ждём подтверждения человека. */
+    val held: Boolean = false)
 
 /**
  * Шторка по нажатию на метку сети: нет сети / отправка / не отправлено / всё отправлено, список ожидающего
  * и кнопка «Отправить». Затемнение — на весь экран, шторка — снизу. [dataTime] — «14:05», на какое время заявки на экране.
  */
 @Composable
-fun SyncSheet(offline: Boolean, rows: List<SyncRow>, stale: Boolean = false, dataTime: String? = null, onDismiss: () -> Unit, onSend: () -> Unit) {
+fun SyncSheet(offline: Boolean, rows: List<SyncRow>, stale: Boolean = false, dataTime: String? = null, /** Сервер ответил отказом во входе, и вот почему. */ refusal: String? = null, onDismiss: () -> Unit, onSend: () -> Unit) {
+    // При крупном шрифте слова не рвём: состояние встаёт под заголовок строки, кнопки — одна под другой.
+    val large = LocalDensity.current.fontScale > 1.5f
     val problems = rows.count { it.problem != null }
     val (title, text) = when {
+        problems > 0 && rows.all { it.problem == null || it.held } -> "Нужно проверить" to "Заявка долго ждала связи. Если она ещё нужна, отправьте её."
         rows.any { it.onRemove != null } -> "Не отправлено" to "Сервер не принял часть действий. Проверьте заявку, а лишнее уберите."
         problems > 0 -> "Не отправлено" to "Сервер не принял часть действий. Откройте заявку и проверьте."
         offline -> "Нет сети" to "Всё сохранено на телефоне и уйдёт само, когда появится связь."
+        refusal != null -> "Вход не подтверждён" to refusal.trimEnd('.') + "." + if (rows.isNotEmpty()) " Действия сохранены на телефоне и уйдут сами после подтверждения." else ""
         stale -> "Данные старые" to "Сервер не отвечает, новых заявок может быть не видно. Обновим сами, когда он ответит." + if (rows.isNotEmpty()) " Действия сохранены на телефоне и уйдут сами." else ""
         rows.isNotEmpty() -> "Отправка" to "Отправляем сохранённое на телефоне."
         else -> "Всё отправлено" to "Связь есть, все действия дошли до сервера."
@@ -846,8 +854,14 @@ fun SyncSheet(offline: Boolean, rows: List<SyncRow>, stale: Boolean = false, dat
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                             Text(row.title, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp)
+                            if (large) SyncRowState(row, offline)
                             if (row.text.isNotBlank()) Text("«${row.text}»", color = p.ink, fontSize = 14.sp, lineHeight = 20.sp)
                             if (row.problem != null) Text(row.problem, color = p.danger, fontSize = 12.sp, lineHeight = 16.sp)
+                            row.action?.let { (label, run) ->
+                                TextButton(onClick = run, Modifier.heightIn(min = 48.dp).testTag("sync_action_$index"), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                                    Text(label, color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                             row.onRemove?.let { remove ->
                                 // Второе нажатие вместо окна поверх шторки: набранные слова не должны пропасть от случайного касания.
                                 var sure by remember(row.id) { mutableStateOf(false) }
@@ -856,25 +870,34 @@ fun SyncSheet(offline: Boolean, rows: List<SyncRow>, stale: Boolean = false, dat
                                 }
                             }
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Text(when { row.problem != null -> "не отправлено"; offline -> "ждёт сеть"; else -> "отправляется" },
-                            color = if (row.problem != null) p.danger else p.warning, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
+                        if (!large) { Spacer(Modifier.width(8.dp)); SyncRowState(row, offline) }
                     }
                     if (index < rows.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
                 } }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onDismiss, Modifier.weight(1f).heightIn(min = 48.dp).testTag("sync_close"), shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, p.line)) {
+            val close: @Composable (Modifier) -> Unit = { place ->
+                OutlinedButton(onClick = onDismiss, place.heightIn(min = 48.dp).testTag("sync_close"), shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, p.line)) {
                     Text("Закрыть", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
-                Button(onClick = onSend, Modifier.weight(1f).heightIn(min = 48.dp).testTag("sync_send"), enabled = rows.isNotEmpty(), shape = RoundedCornerShape(12.dp),
+            }
+            // Заявка, которая ждёт решения человека, уходит только своей кнопкой в строке: общая её не отправит.
+            val send: @Composable (Modifier) -> Unit = { place ->
+                Button(onClick = onSend, place.heightIn(min = 48.dp).testTag("sync_send"), enabled = rows.any { !it.held }, shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent, disabledContainerColor = p.line, disabledContentColor = p.muted)) {
                     Icon(Icons.Filled.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                     Text("Отправить", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
+            if (large) Column(Modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { send(Modifier.fillMaxWidth()); close(Modifier.fillMaxWidth()) }
+            else Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { close(Modifier.weight(1f)); send(Modifier.weight(1f)) }
         }
     }
+}
+
+@Composable
+private fun SyncRowState(row: SyncRow, offline: Boolean) {
+    Text(when { row.held -> "ждёт вас"; row.problem != null -> "не отправлено"; offline -> "ждёт сеть"; else -> "отправляется" },
+        color = if (row.problem != null) p.danger else p.warning, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
 }
 
 /** Экран проявляется за 160 мс при появлении. Одна копия содержимого: теги и состояние не дублируются. */

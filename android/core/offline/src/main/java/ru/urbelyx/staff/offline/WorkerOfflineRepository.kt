@@ -6,8 +6,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import org.json.JSONObject
 import ru.urbelyx.staff.network.FieldResult
+import ru.urbelyx.staff.network.NEW_TASK_PATH
 import ru.urbelyx.staff.network.NewTaskReport
+import ru.urbelyx.staff.network.SavedNewTask
 import ru.urbelyx.staff.network.TaskWait
+import ru.urbelyx.staff.network.WaitReason
 import ru.urbelyx.staff.network.WorkerApplication
 import java.net.URI
 import java.security.MessageDigest
@@ -31,20 +34,38 @@ class WorkerOfflineRepository(
     override suspend fun clearReview(operation: PendingCompletionReviewEntity) = confirmCompletionReview(operation)
     override suspend fun pendingAiDecisions(profileKey: String) = dao.pendingAiDecisions(profileKey)
     override suspend fun pendingCommands(profileKey: String) = dao.pendingStaffCommands(profileKey)
-    override suspend fun clearCommand(command: PendingStaffCommandEntity) { dao.clearPendingStaffCommand(command.operationId) }
+    override suspend fun clearCommand(command: PendingStaffCommandEntity) = dropStaffCommand(command)
     override suspend fun failCommand(command: PendingStaffCommandEntity, reason: String) { dao.updatePendingStaffCommandError(command.operationId, reason.take(500)) }
     override suspend fun seenVersion(operationId: String): Int? = dao.metadata(SEEN_VERSION + operationId)?.toIntOrNull()
 
     /** Сохранить команду раздела до отправки; ключ повтора создаётся здесь и не меняется при повторах. */
-    suspend fun queueStaffCommand(profileKey: String, method: String, path: String, body: String, label: String): PendingStaffCommandEntity {
+    suspend fun queueStaffCommand(profileKey: String, method: String, path: String, body: String, label: String, operationId: String = UUID.randomUUID().toString()): PendingStaffCommandEntity {
         require(profileKey.isNotBlank() && method in setOf("POST", "PUT", "DELETE") && path.startsWith("/"))
-        val command = PendingStaffCommandEntity(UUID.randomUUID().toString(), profileKey, method, path, body, label.take(200), System.currentTimeMillis())
+        val command = PendingStaffCommandEntity(operationId, profileKey, method, path, body, label.take(200), System.currentTimeMillis())
         dao.insertPendingStaffCommand(command)
         return command
     }
 
     fun observePendingStaffCommands(profileKey: String) = dao.observePendingStaffCommands(profileKey)
-    suspend fun dropStaffCommand(command: PendingStaffCommandEntity) { dao.clearPendingStaffCommand(command.operationId) }
+    suspend fun dropStaffCommand(command: PendingStaffCommandEntity) {
+        dao.deleteMetadata(CONFIRMED + command.operationId)
+        dao.clearPendingStaffCommand(command.operationId)
+    }
+
+    override suspend fun confirmed(operationId: String): Boolean = dao.metadata(CONFIRMED + operationId) != null
+    override suspend fun saveCommandBody(command: PendingStaffCommandEntity, body: String) = dao.updatePendingStaffCommandBody(command.operationId, body)
+
+    /** Человек посмотрел на давно набранную заявку и подтвердил, что она ещё нужна. */
+    suspend fun confirmNewTask(operationId: String) = database.withTransaction {
+        dao.saveMetadata(OfflineMetadataEntity(CONFIRMED + operationId, "1"))
+        dao.updatePendingStaffCommandError(operationId, null)
+    }
+
+    /** Забрать отклонённую заявку обратно в форму: из очереди она уходит. null — её там уже нет или она ещё может уйти сама. */
+    suspend fun takeBackNewTask(profileKey: String, operationId: String): SavedNewTask? = database.withTransaction {
+        val command = dao.pendingStaffCommands(profileKey).firstOrNull { it.operationId == operationId && it.path == NEW_TASK_PATH && it.error != null && it.error != PendingSummary.NEW_TASK_HELD }
+        command?.let { dropStaffCommand(it); runCatching { SavedNewTask.decode(it.body) }.getOrNull() }
+    }
     override suspend fun clearAiDecision(decision: PendingAiDecisionEntity) { dao.clearPendingAiDecision(decision.profileKey, decision.suggestionId) }
 
     /** Сохранить ответ на подсказку ИИ до отправки; повторный ответ на ту же подсказку не меняет первый. */
@@ -381,6 +402,23 @@ class WorkerOfflineRepository(
     }
 
     /**
+     * «Отложить» ([reason] указана) или «Продолжить» без связи. [label] — чем это показать в списке и в карточке.
+     * Прежний отказ по той же заявке заменяется; ждущее действие второй раз не добавляется.
+     */
+    suspend fun enqueueWait(
+        profileKey: String, application: WorkerApplication, reason: WaitReason?, until: String, note: String, label: String, operationId: String = UUID.randomUUID().toString(),
+    ): WorkerOutboxEntity = database.withTransaction {
+        for (kind in listOf(KIND_WAIT, KIND_RESUME)) {
+            val old = dao.unresolvedOperation(profileKey, application.id, kind) ?: continue
+            if (!PendingSummary.isRemovable(old)) return@withTransaction old
+            dao.updateOperation(old.operationId, STATE_CANCELLED, old.attempts, null)
+        }
+        val payload = QueuedWait(reason?.code.orEmpty(), until, note.trim(), label, application.wait?.let { "${it.reason}:${it.until}" }.orEmpty()).encode()
+        WorkerOutboxEntity(operationId, profileKey, application.id, if (reason != null) KIND_WAIT else KIND_RESUME, payload, application.status, null, STATE_PENDING,
+            System.currentTimeMillis(), 0, null).also { dao.insertOperation(it) }
+    }
+
+    /**
      * Отчёт о выполнении. Уходит первым, его фото — следом: сервер сохранит отчёт, даже если заявку изменили, передали или
      * отменили. «Начать работу» перед отчётом не нужно: ядро принимает отчёт и по назначенной заявке. [performedAt] — «Когда выполнено», указывает работник. [keepPhotoIds] — фото прежней, отклонённой версии,
      * они уже на сервере.
@@ -492,6 +530,7 @@ class WorkerOfflineRepository(
      */
     suspend fun forgetSignedOut() {
         staffLists.clearAll()
+        dao.forgetSentWords()
         dao.cachedProfiles().forEach { saveApplications(it, emptyList()) }
     }
 
@@ -530,6 +569,8 @@ class WorkerOfflineRepository(
     companion object {
         /** Ключ в offline_metadata: версия заявки, которую видел человек при назначении (по ключу операции). */
         private const val SEEN_VERSION = "seen_version:"
+        /** Ключ в offline_metadata: давно набранную заявку человек подтвердил. */
+        private const val CONFIRMED = "confirmed:"
         /** Ключ в offline_metadata: что работник видел в заявке. */
         private const val SEEN_CONTENT = "seen_content:"
         /** Ключ в offline_metadata: чего ждёт отложенная заявка. */
@@ -541,6 +582,8 @@ class WorkerOfflineRepository(
         const val KIND_PROGRESS = "PROGRESS"
         const val KIND_PHOTO = "PHOTO"
         const val KIND_COMPLETE = "COMPLETE"
+        const val KIND_WAIT = "WAIT"
+        const val KIND_RESUME = "RESUME"
         const val STATE_PENDING = "PENDING"
         const val STATE_SENDING = "SENDING"
         const val STATE_UNKNOWN = "UNKNOWN"

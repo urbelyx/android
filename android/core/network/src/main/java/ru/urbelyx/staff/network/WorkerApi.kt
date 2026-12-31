@@ -3,6 +3,7 @@ package ru.urbelyx.staff.network
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
 import java.io.IOException
 import java.util.UUID
 
@@ -155,9 +156,12 @@ class WorkerApi(
      * и по номеру прежний исполнитель её уже не найдёт, а дописать вправе. Ответ — свежая карточка; null — запись принята, но
      * карточку прочитать не вышло: это не повод считать запись неотправленной.
      */
-    fun reportProgress(token: String, id: Long, operationId: String, report: String, taskId: String = ""): WorkerApplication? {
+    fun reportProgress(token: String, id: Long, operationId: String, report: String, taskId: String = "", composedAt: Long? = null): WorkerApplication? {
         val task = taskId.ifBlank { tasks.ref(token, id).id }
-        http.json("POST", "/tasks/$task/notes", token, JSONObject().put("text", report), operationId)
+        val body = JSONObject().put("text", report)
+        // Запись могла ждать связи: по двум временам одних и тех же часов ядро узнает, когда её сделали на самом деле.
+        composedAt?.let { body.put("composedAt", Instant.ofEpochMilli(it).toString()).put("sentAt", Instant.ofEpochMilli(maxOf(it, System.currentTimeMillis())).toString()) }
+        http.json("POST", "/tasks/$task/notes", token, body, operationId)
         return try {
             CoreTasks.toWorker(tasks.get(token, id))
         } catch (_: WorkerApiException) { null } catch (_: IOException) { null }

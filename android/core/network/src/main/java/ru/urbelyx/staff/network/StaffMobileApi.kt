@@ -227,8 +227,22 @@ class StaffMobileApi(
      */
     fun command(token: String, method: String, path: String, body: JSONObject?, idempotencyKey: String): JSONObject {
         require(method in setOf("POST", "PUT", "DELETE") && path.startsWith("/")) { "Unsupported staff command" }
-        return people.command(token, method, path, body ?: JSONObject(), idempotencyKey)
+        val input = body ?: JSONObject()
+        if (path == NEW_TASK_PATH) return newTask.create(token, SavedNewTask.decode(input.toString()).request, idempotencyKey)
+        val (number, action) = TASK_COMMAND.find(path)?.destructured ?: return people.command(token, method, path, input, idempotencyKey)
+        val seen = input.optInt("expectedVersion").takeIf { it > 0 }
+        return when {
+            action == "handovers" -> handovers.requestRaw(token, number.toLong(), input.getString("serviceId"), input.getString("reason"), idempotencyKey, seen)
+            method == "DELETE" -> tasks.resume(token, number.toLong(), idempotencyKey, seen)
+            else -> tasks.act(token, number.toLong(), "wait", input, idempotencyKey, seen)
+        }
     }
+
+    /** На сколько часы телефона спешат против ядра: время, набранное без связи, ядро сверяет со своим. */
+    val clockAheadMs: Long get() = http.clockAheadMs ?: 0L
+
+    /** Время телефона по часам ядра; null — ядро ещё не отвечало, и насколько врут часы, неизвестно. */
+    fun coreTime(phoneMs: Long): java.time.Instant? = http.clockAheadMs?.let { java.time.Instant.ofEpochMilli(phoneMs - it) }
 
     /** Открытые подсказки помощника по задачам сотрудника. */
     fun aiSuggestions(token: String): List<AiSuggestion> = http.json("GET", "/ai/suggestions", token).toSuggestions()
@@ -561,6 +575,8 @@ class StaffMobileApi(
 /** Работник прислал новый отчёт: решение относилось к прежнему. */
 private const val STALE_REPORT = "stale_report"
 private const val FIRST_VERSION = 1
+/** Действия по заявке из очереди телефона: «отложить», «продолжить», просьба о передаче. */
+private val TASK_COMMAND = Regex("^/tasks/(\\d+)/(wait|handovers)$")
 /** Не ответ по существу: вход закончился, приложение пора обновить, ядро просит подождать. Запрос надо повторить. */
 private val NOT_ANSWERED = setOf(401, 408, 426, 429)
 /** Отложенные с причиной и днём возврата. Вкладка видна, только когда такие есть, поэтому в общий список вкладок не входит. */
