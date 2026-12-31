@@ -46,10 +46,13 @@ internal class CoreHandovers(private val http: CoreHttp, private val tasks: Core
         http.json("GET", "/handovers/services", token).optJSONArray("items").objects().map { HandoverService(it.getString("id"), it.optString("title")) }
 
     /** Просьба уходит с версией заявки, которую человек видел: изменённую за это время ядро передать не даст (409). */
-    fun request(token: String, number: Long, serviceId: String, reason: String, operationId: String, seenVersion: Int? = null): StaffHandover {
+    fun request(token: String, number: Long, serviceId: String, reason: String, operationId: String, seenVersion: Int? = null): StaffHandover =
+        handover(requestRaw(token, number, serviceId, reason, operationId, seenVersion))
+
+    fun requestRaw(token: String, number: Long, serviceId: String, reason: String, operationId: String, seenVersion: Int?): JSONObject {
         val ref = tasks.ref(token, number)
         val body = JSONObject().put("serviceId", serviceId).put("reason", reason).put("expectedVersion", seenVersion ?: ref.version)
-        return handover(http.json("POST", "/tasks/${ref.id}/handovers", token, body, operationId))
+        return http.json("POST", "/tasks/${ref.id}/handovers", token, body, operationId)
     }
 
     fun accept(token: String, id: String, operationId: String) = act(token, id, "accept", null, operationId)
@@ -74,7 +77,7 @@ internal class CoreHandovers(private val http: CoreHttp, private val tasks: Core
             ApplicationHandover(it.getString("id"), it.optString("state") == "dispute", it.optString("toServiceName"), it.coreText("respondBy").orEmpty())
         }
 
-        private fun handover(row: JSONObject): StaffHandover {
+        internal fun handover(row: JSONObject): StaffHandover {
             val task = row.getJSONObject("task")
             return StaffHandover(
                 id = row.getString("id"), state = row.optString("state"), cause = row.coreText("cause").orEmpty(),
@@ -89,3 +92,6 @@ internal class CoreHandovers(private val http: CoreHttp, private val tasks: Core
         }
     }
 }
+
+/** Ответ ядра на просьбу о передаче. */
+fun readHandover(row: JSONObject): StaffHandover = CoreHandovers.handover(row)

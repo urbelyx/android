@@ -112,7 +112,7 @@ fun NewTaskScreen(
         if (noAnswer) DangerByPhone(stuck = true, departmentPhone = servicePhone, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         // Причина рядом с кнопкой, а не в конце формы: её видно, не листая.
         (state.error ?: check.stop?.takeIf { enabled })?.let { text -> Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("new_task_error")) { ErrorMessage(text) } }
-        ActionBar(primary = when { state.busy -> "Отправляем…"; draft.sent != null -> "Повторить"; else -> "Создать заявку" }, onPrimary = onSend,
+        ActionBar(primary = when { state.busy -> "Отправляем…"; draft.sent != null -> "Повторить"; offline -> "Сохранить на телефоне"; else -> "Создать заявку" }, onPrimary = onSend,
             primaryEnabled = !state.busy && (draft.sent != null || check.ready), primaryTag = "new_task_send")
     }
     if (clearing) AlertDialog(

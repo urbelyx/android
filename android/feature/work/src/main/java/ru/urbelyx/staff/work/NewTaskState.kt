@@ -9,6 +9,7 @@ import org.json.JSONObject
 import ru.urbelyx.staff.network.HouseChoice
 import ru.urbelyx.staff.network.NewTaskOptions
 import ru.urbelyx.staff.network.NewTaskTarget
+import ru.urbelyx.staff.network.SavedNewTask
 import ru.urbelyx.staff.network.WorkTypeChoice
 import ru.urbelyx.staff.network.WorkerApiException
 import ru.urbelyx.staff.network.newTaskBody
@@ -18,6 +19,8 @@ import java.util.UUID
 
 const val CREATE_CAPABILITY = "application.create"
 internal const val NEW_TASK_UNKNOWN = "Сервер не ответил. Заявка могла уже появиться. Нажмите «Повторить»: вторая не появится."
+/** Заявка ждёт связи на телефоне. Об опасности говорим сразу: до отправки по ней никто не приедет. */
+internal const val NEW_TASK_KEPT = "Заявка сохранена на телефоне и уйдёт сама, когда появится связь. Опасно? Звоните 112."
 private const val NO_SERVICE = "Вы не прикреплены ни к одной службе. Сообщите диспетчеру: заявку заведёт он."
 
 /** Набранное в новой заявке. [key] — один на черновик: сколько бы раз ни нажали «Создать», ядро заведёт одну заявку. */
@@ -26,6 +29,8 @@ data class NewTaskDraft(
     val workType: WorkTypeChoice? = null, val serviceId: String = "", val key: String = UUID.randomUUID().toString(),
     /** Отправлено, а точного ответа нет: заявка могла уже появиться. Повторяем ровно это: другое с тем же ключом ядро не примет. */
     val sent: String? = null,
+    /** Когда набрали впервые, по часам телефона. Есть только у заявки, вернувшейся из очереди: срок у жителя идёт с первого раза. */
+    val typedAt: Long? = null,
 ) {
     val isBlank: Boolean get() = house == null && workType == null && sent == null && listOf(address, premise, phone, text, serviceId).all { it.isBlank() }
 }
@@ -49,7 +54,7 @@ internal fun checkNewTask(draft: NewTaskDraft, options: NewTaskOptions?): NewTas
 
 /**
  * Новая заявка: форма и её черновик. Живёт дольше экрана: «Назад», поворот, открытая по уведомлению карточка и обрыв связи
- * набранное не стирают. В очередь отправки и в базу телефона не пишется: в черновике телефон и слова жителя.
+ * набранное не стирают. Без связи готовая заявка уходит в зашифрованную очередь телефона и отправляется сама.
  * Чужой черновик не виден: он привязан к вошедшему ([owner]) и стирается при выходе.
  */
 @Stable
@@ -68,6 +73,16 @@ class NewTaskState internal constructor(owner: String = "", open: Boolean = fals
     }
 
     fun shownTo(person: String?): Boolean = open && person != null && owner == person
+
+    /** Форма свободна: набранное в ней сейчас не затрём. */
+    fun canTakeBack(person: String): Boolean = !busy && (owner != person || draft.isBlank)
+
+    /** Отклонённую заявку вернуть в форму: ядро её не завело, поэтому ключ новый. [reason] — почему не приняло. */
+    fun takeBack(person: String, saved: String, reason: String?, typedAt: Long? = null) {
+        openFor(person)
+        draft = runCatching { draftFrom(JSONObject(saved)) }.getOrDefault(NewTaskDraft()).copy(key = UUID.randomUUID().toString(), sent = null, typedAt = typedAt)
+        error = reason
+    }
 
     /** Экран закрыт, набранное остаётся. */
     fun close() { open = false }
@@ -98,29 +113,44 @@ class NewTaskState internal constructor(owner: String = "", open: Boolean = fals
      * Отправить. Ответ — номер новой заявки; null — не вышло, причина в [error], черновик цел.
      * Второе нажатие, пока идёт первое, ничего не отправляет.
      */
-    suspend fun send(call: suspend (body: String, key: String) -> Long, onSignedOut: (WorkerApiException) -> Unit): Long? {
+    suspend fun send(
+        call: suspend (body: String, key: String) -> Long, onSignedOut: (WorkerApiException) -> Unit, offline: Boolean = false,
+        /** Время набора по часам ядра. Уходит и со связью: ответ может потеряться, а повтор обязан быть тем же и с верным временем. */
+        saidAt: (typedAt: Long?) -> java.time.Instant? = { null },
+        /** Сохранить в очередь телефона: связи нет или ядро не ответило. Черновик после этого чист. */
+        keep: (suspend (saved: SavedNewTask, key: String, address: String) -> Unit)? = null,
+    ): Long? {
         if (busy) return null
         val before = draft
         val check = checkNewTask(before, options)
         val type = before.workType
-        val body = before.sent ?: if (check.ready && type != null) newTaskBody(type, before.house, before.address, before.premise, before.phone, before.text,
+        val built = before.sent ?: if (check.ready && type != null) newTaskBody(type, before.house, before.address, before.premise, before.phone, before.text,
             check.target.serviceId ?: before.serviceId.takeIf { check.target.choose }) else return null
+        val body = if (before.sent != null || offline) built else saidAt(before.typedAt)?.let { SavedNewTask(built, "", false).received(it).request } ?: built
         // Запоминаем до отправки: если экран пересоздадут посреди запроса, повтор уйдёт с тем же ключом и содержимым.
         draft = before.copy(sent = body); busy = true; error = null
         // Пока ждали ответа, могли выйти: чужому человеку этот черновик не возвращаем.
         fun mine() = draft.key == before.key
+        suspend fun put(sent: Boolean): Boolean {
+            if (keep == null || !mine()) return false
+            keep(SavedNewTask(body, before.toJson().toString(), sent, before.typedAt), before.key, before.house?.address ?: before.address.trim())
+            reset()
+            return true
+        }
         try {
+            if (offline && put(sent = before.sent != null)) return null
             val number = call(body, before.key)
             if (mine()) reset()
             return number
         } catch (failure: WorkerApiException) {
             if (!mine()) return null
             val unknown = unsure(failure, before.sent != null)
+            if (unknown && !aboutAccess(failure) && put(sent = true)) return null
             if (!unknown) draft = before.copy(sent = null)
             error = if (unknown && !aboutAccess(failure)) NEW_TASK_UNKNOWN else failure.message
             if (failure.status == 401) onSignedOut(failure)
         } catch (_: IOException) {
-            if (mine()) error = NEW_TASK_UNKNOWN
+            if (mine() && !put(sent = true)) error = NEW_TASK_UNKNOWN
         } finally {
             if (mine() || draft.isBlank) busy = false
         }
@@ -144,7 +174,7 @@ class NewTaskState internal constructor(owner: String = "", open: Boolean = fals
         )
 
         private fun NewTaskDraft.toJson() = JSONObject().put("address", address).put("premise", premise).put("phone", phone).put("text", text)
-            .put("serviceId", serviceId).put("key", key).put("sent", sent ?: JSONObject.NULL)
+            .put("serviceId", serviceId).put("key", key).put("sent", sent ?: JSONObject.NULL).put("typedAt", typedAt ?: JSONObject.NULL)
             .put("house", house?.let { JSONObject().put("id", it.id).put("address", it.address).put("serviceId", it.serviceId ?: JSONObject.NULL) } ?: JSONObject.NULL)
             .put("workType", workType?.let { JSONObject().put("id", it.id).put("title", it.title).put("serviceId", it.serviceId ?: JSONObject.NULL).put("overHouse", it.overHouse) } ?: JSONObject.NULL)
 
@@ -153,6 +183,7 @@ class NewTaskState internal constructor(owner: String = "", open: Boolean = fals
             return NewTaskDraft(
                 address = json.getString("address"), premise = json.getString("premise"), phone = json.getString("phone"), text = json.getString("text"),
                 serviceId = json.getString("serviceId"), key = json.getString("key"), sent = json.text("sent"),
+                typedAt = if (json.isNull("typedAt")) null else json.getLong("typedAt"),
                 house = json.optJSONObject("house")?.let { HouseChoice(it.getString("id"), it.getString("address"), it.text("serviceId")) },
                 workType = json.optJSONObject("workType")?.let { WorkTypeChoice(it.getString("id"), it.getString("title"), it.text("serviceId"), it.getBoolean("overHouse")) },
             )

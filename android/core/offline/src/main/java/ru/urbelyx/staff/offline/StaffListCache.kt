@@ -7,7 +7,10 @@ import ru.urbelyx.staff.network.ForemanApplication
 import ru.urbelyx.staff.network.StaffAssignee
 import ru.urbelyx.staff.network.StaffCompletionReport
 import ru.urbelyx.staff.network.StaffDepartment
+import ru.urbelyx.staff.network.HandoverService
+import ru.urbelyx.staff.network.NewTaskOptions
 import ru.urbelyx.staff.network.StaffHistoryEvent
+import ru.urbelyx.staff.network.WorkTypeChoice
 import ru.urbelyx.staff.network.StaffMobileSession
 import ru.urbelyx.staff.network.StaffModule
 import ru.urbelyx.staff.network.StaffPriority
@@ -58,9 +61,34 @@ class StaffListCache(private val dao: OfflineDao, private val now: () -> Long = 
         } }
     }.getOrNull() }
 
+    /** Службы для выбора ([kind] — для чего): без связи просьбу о передаче можно набрать по последнему списку. */
+    suspend fun saveServices(profileKey: String, kind: String, items: List<HandoverService>) =
+        dao.saveStaffList(StaffListCacheEntity(profileKey, "$SERVICES$kind", servicesJson(items).toString(), now()))
+
+    suspend fun services(profileKey: String, kind: String): List<HandoverService>? =
+        dao.staffList(profileKey, "$SERVICES$kind")?.let { entry -> runCatching { parseServices(JSONArray(entry.json)) }.getOrNull() }
+
+    /** Виды работ и свои службы для новой заявки. */
+    suspend fun saveNewTaskOptions(profileKey: String, options: NewTaskOptions) =
+        dao.saveStaffList(StaffListCacheEntity(profileKey, NEW_TASK, JSONObject().put("everywhere", options.everywhere).put("own", servicesJson(options.own))
+            .put("types", JSONArray(options.workTypes.map { JSONObject().put("id", it.id).put("title", it.title).put("serviceId", it.serviceId ?: JSONObject.NULL).put("overHouse", it.overHouse) })).toString(), now()))
+
+    suspend fun newTaskOptions(profileKey: String): NewTaskOptions? = dao.staffList(profileKey, NEW_TASK)?.let { entry -> runCatching {
+        val row = JSONObject(entry.json)
+        val types = row.getJSONArray("types")
+        NewTaskOptions((0 until types.length()).map { types.getJSONObject(it) }.map { WorkTypeChoice(it.getString("id"), it.getString("title"), if (it.isNull("serviceId")) null else it.getString("serviceId"), it.getBoolean("overHouse")) },
+            parseServices(row.getJSONArray("own")), row.getBoolean("everywhere"))
+    }.getOrNull() }
+
     /** Список людей старше [maxAgeMs] или его нет: пора загрузить, пока связь есть. */
     suspend fun assigneesOutdated(profileKey: String, departmentId: Long, maxAgeMs: Long = 60 * 60 * 1000L): Boolean =
-        (dao.staffList(profileKey, "$ASSIGNEES$departmentId")?.savedAt ?: 0) < now() - maxAgeMs
+        outdated(profileKey, "$ASSIGNEES$departmentId", maxAgeMs)
+
+    /** То же для справочников новой заявки и передачи: без связи форма открывается и у того, кто её ещё не открывал. */
+    suspend fun newTaskOptionsOutdated(profileKey: String): Boolean = outdated(profileKey, NEW_TASK, HOUR_MS)
+    suspend fun servicesOutdated(profileKey: String, kind: String): Boolean = outdated(profileKey, "$SERVICES$kind", HOUR_MS)
+
+    private suspend fun outdated(profileKey: String, name: String, maxAgeMs: Long) = (dao.staffList(profileKey, name)?.savedAt ?: 0) < now() - maxAgeMs
 
     /**
      * Кто вошёл и что ему видно: чтобы без связи открыть приложение с сохранённым списком, а не выбрасывать на экран входа.
@@ -112,6 +140,13 @@ class StaffListCache(private val dao: OfflineDao, private val now: () -> Long = 
         private const val DEPARTMENTS = "departments"
         private const val ASSIGNEES = "assignees:"
         private const val SESSION = "session"
+        private const val SERVICES = "services:"
+        private const val NEW_TASK = "new_task"
+        private const val HOUR_MS = 60 * 60 * 1000L
+
+        private fun servicesJson(items: List<HandoverService>) = JSONArray(items.map { JSONObject().put("id", it.id).put("title", it.title) })
+        private fun parseServices(rows: JSONArray) = (0 until rows.length()).map { rows.getJSONObject(it) }.map { HandoverService(it.getString("id"), it.getString("title")) }
+
         /** Дольше недели карточка не хранится: решать по ней уже нельзя, а данные жителя лежать не должны. */
         const val CARD_TTL_MS = 7 * 24 * 60 * 60 * 1000L
 
