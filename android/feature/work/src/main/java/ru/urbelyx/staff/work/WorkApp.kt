@@ -444,6 +444,15 @@ fun WorkApp(
         val key = staffProfileKey ?: return
         ru.urbelyx.staff.offline.StaffCommandSyncWorker.enqueue(appContext, key, profile.id, appVersionName)
     }
+    /** «Убрать» в шторке очереди. Открытая карточка тоже забывает отказанное действие, иначе предложила бы повторить его. */
+    suspend fun removePending(operationId: String) {
+        val staffKey = staffProfileKey?.takeIf { staffSession != null }
+        if (staffKey == null) { withContext(Dispatchers.IO) { offlineRepository.removeRefused(operationId) }; return }
+        if (!withContext(Dispatchers.IO) { offlineRepository.removeRefusedStaff(staffKey, operationId) }) return
+        if (pendingAssignmentId == operationId) { pendingAssignmentId = null; pendingAssignmentApplicationId = null; pendingAssigneeId = null }
+        if (pendingReview?.operationId == operationId) pendingReview = null
+        pendingReviewOperations = pendingReviewOperations.filterNot { it.operationId == operationId }
+    }
     suspend fun executeReview(operation: PendingCompletionReviewEntity) {
         val activeApi = staffApi ?: throw IllegalStateException(appContext.getString(R.string.staff_no_server_profile))
         val activeToken = token ?: throw IllegalStateException(appContext.getString(R.string.staff_error_session))
@@ -478,7 +487,11 @@ fun WorkApp(
                     else error = appContext.getString(R.string.staff_report_changed) + heard(failure)
                 } catch (refreshFailure: Exception) { error = StaffLanguage.error(appContext, (refreshFailure as? WorkerApiException)?.status, refreshFailure) }
             } else {
-                withContext(Dispatchers.IO) { offlineRepository.failCompletionReview(operation, "review-failed") }
+                withContext(Dispatchers.IO) {
+                    // Отказ в правах окончательный: в очереди стоит причина, и строку можно убрать. Остальное можно повторить из карточки.
+                    offlineRepository.failCompletionReview(operation, (failure as? WorkerApiException)?.takeIf { it.status == 403 }
+                        ?.let { "Не выполнено. ${it.message}" } ?: ru.urbelyx.staff.offline.PendingSummary.REVIEW_FAILED)
+                }
                 pendingReviewOperations = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReviews(operation.profileKey) }
                 error = if (failure is WorkerApiException && failure.status == 403) appContext.getString(R.string.staff_sync_access_ended)
                     else StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure, resultMayBeUnknown = true)
@@ -1984,7 +1997,7 @@ fun WorkApp(
             val numbers = (applications.map { it.id to it.publicNumber } + foremanApplications.map { it.id to it.publicNumber }).toMap()
             ru.urbelyx.staff.design.ui.SyncSheet(
                 offline = offlineMode, stale = listStale,
-                rows = summary.items.map { item -> syncRow(item, numbers[item.applicationId]) { scope.launch(Dispatchers.IO) { offlineRepository.removeRefused(item.operationId) } } },
+                rows = summary.items.map { item -> syncRow(item, numbers[item.applicationId]) { scope.launch { removePending(item.operationId) } } },
                 onDismiss = { syncSheetOpen = false },
                 onSend = {
                     // Сразу, а не после паузы, которую очередь выжидает после неудачных попыток (ManualSync.kt).
