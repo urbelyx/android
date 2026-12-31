@@ -129,7 +129,7 @@ class CoreStaffTest {
         api.me("c-4")
         val people = api.assignees("c-4", CoreIds.number(SERVICE))
         assertEquals("Пётр", people.single().name)
-        assertEquals("Занят: 2 в работе, на смене", people.single().statusLabel)
+        assertEquals("2 заявки, на смене", people.single().statusLabel)
         val assigned = api.assign("c-4", 41, people.single().id, "k")
         assertEquals("Пётр", assigned.assigneeName)
         assertEquals(PERSON, JSONObject(core.calls.last().text()).getString("assigneeId"))
@@ -170,11 +170,11 @@ class CoreStaffTest {
         val api = StaffMobileApi(ROOT) { core.open(it) }
         api.me("c-load")
         val (petr, anna) = api.workers("c-load", null)
-        assertEquals("Занят: 3 в работе", petr.statusLabel)
+        assertEquals("3 заявки", petr.statusLabel)
         assertEquals(1, petr.load.overdue)
         assertEquals("Отсутствует", anna.statusLabel)
         assertEquals("одной службы хватило на обоих", 1, core.calls.count { it.url.path == "/tasks/workload" })
-        assertEquals("чужая служба не мешает карточке", "Занят: 3 в работе", api.worker("c-load", petr.id).worker.statusLabel)
+        assertEquals("чужая служба не мешает карточке", "3 заявки", api.worker("c-load", petr.id).worker.statusLabel)
     }
 
     @Test
@@ -229,7 +229,7 @@ class CoreStaffTest {
         val core = CoreStub(mapOf(
             "GET /tasks?sort=due$open&limit=200" to (200 to """{"items":[${CoreStub.task("new")}],"total":2,"nextCursor":"next"}"""),
             "GET /tasks?sort=due$open&limit=200&cursor=next" to (200 to """{"items":[${CoreStub.task("new")},$second],"total":2,"nextCursor":null}"""),
-            "GET /tasks/counts" to (200 to """{"open":2,"awaitingConfirm":0,"new":2,"escalated":0}"""),
+            "GET /tasks/counts" to (200 to """{"open":2,"awaitingConfirm":0,"new":2,"escalated":0,"waiting":3}"""),
         ))
         val api = StaffMobileApi(ROOT) { core.open(it) }
         val queue = api.wholeQueue("all-1", ALL_SERVICES)
@@ -237,6 +237,7 @@ class CoreStaffTest {
         assertEquals(StaffPriority.EMERGENCY, queue.items.last().priority)
         assertEquals(null, queue.cutFrom)
         assertEquals(2, api.queueCountsAtOnce("all-1", ALL_SERVICES)!!["active"])
+        assertEquals(3, api.queueCountsAtOnce("all-1", ALL_SERVICES)!![WAITING_FILTER])
         assertTrue(core.paths().none { "serviceId" in it })
     }
 

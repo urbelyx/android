@@ -144,6 +144,7 @@
     <string name="staff_queue_empty_filter">По выбранному фильтру заявок нет.</string>
     <string name="staff_ads_queue">Очередь АДС</string>
     <string name="staff_filter_new">Новые</string>
+    <string name="staff_filter_waiting">Ждут</string>
     <string name="staff_filter_urgent">Срочные</string>
     <string name="staff_assignee">Исполнитель</string>
     <string name="staff_assignee_none">Не назначен</string>

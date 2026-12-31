@@ -991,8 +991,18 @@ fun WorkApp(
             } finally { busy = false }
         }
     }
+    // «По этому адресу»: дом открытой заявки или выбранный в новой. Кому дом виден, решает ядро, здесь только право смотреть заявки службы.
+    val houseNow = remember { HouseNowState() }
+    val housePlace = when (val opened = foremanSelected) {
+        null -> newTask.draft.house?.takeIf { newTask.shownTo(staffSession?.id?.toString()) && "queue.read" in staffSession?.capabilities.orEmpty() }?.let { HousePlace(houseId = it.id) }
+        else -> HousePlace(task = opened.id).takeIf { opened.status !in setOf("closed", "cancelled") && "queue.read" in staffSession?.capabilitiesIn(opened.departmentId).orEmpty() }
+    }
+    // Без связи остаётся то, что успели узнать; не успели — блока нет, вместо ошибки уже сказано «Нет связи».
+    val houseNowShown = !offlineMode || houseNow.load.value != null && houseNow.place == housePlace
+    KeepHouseNow(houseNow, housePlace?.takeIf { staffApi != null && token != null && !offlineMode }, { CoreHouseNowSource(staffApi!!, token!!) }, ::applyUnauthorized)
+    LaunchedEffect(staffSession?.id, housePlace == null) { if (housePlace == null) houseNow.clear() }
     val cardExtraActions: (@Composable () -> Unit)? = foremanSelected?.takeIf { opened ->
-        signals.ofTask.isNotEmpty() || cardTalk.visible || reports.ofTask.isNotEmpty() || opened.handover != null ||
+        signals.ofTask.isNotEmpty() || (housePlace?.task == opened.id && houseNowShown) || cardTalk.visible || reports.ofTask.isNotEmpty() || opened.handover != null ||
             opened.residentPhone.isNotBlank() || canWorkOn(opened, staffSession) || canWait(opened, staffSession) ||
             staffSession?.capabilitiesIn(opened.departmentId).orEmpty().let { canRequestHandover(opened, it) || canTransfer(opened, it) || canCancel(opened, it) } || staffSession?.let { extraActionsFor(opened, it.capabilitiesIn(opened.departmentId)).let { (close, reply) -> close || reply } } == true
     }?.let { opened -> @Composable { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1000,6 +1010,7 @@ fun WorkApp(
         // Права в службе этой заявки: в соседней службе тот же человек может быть просто работником.
         val rightsHere = profile?.capabilitiesIn(opened.departmentId).orEmpty()
         SignalBlock("Сигналы по заявке", signals.ofTask, signals, signalActions, inCard = true)
+        housePlace?.takeIf { it.task == opened.id && houseNowShown }?.let { HouseNowBlock(houseNow, it, ::openSignalTask) }
         CallResidentButton(opened.residentPhone)
         if (canWorkOn(opened, profile)) OwnWorkActions(opened, enabled = !busy && !loading && !storingPhotos,
             onStart = { saveOwnWork { key, task -> offlineRepository.enqueueStart(key, task) } },
@@ -1077,6 +1088,16 @@ fun WorkApp(
         val activeApi = staffApi ?: return
         val activeToken = token ?: return
         workerCard = withContext(Dispatchers.IO) { activeApi.worker(activeToken, id) }
+    }
+    // Вернулись из заявки в карточку человека: заявку могли передать или закрыть, список перечитываем. Без связи остаётся прежний.
+    LaunchedEffect(foremanSelected == null) {
+        val opened = workerCard?.worker?.id
+        if (foremanSelected != null || opened == null) return@LaunchedEffect
+        val activeApi = staffApi ?: return@LaunchedEffect
+        val activeToken = token ?: return@LaunchedEffect
+        val fresh = try { withContext(Dispatchers.IO) { activeApi.worker(activeToken, opened) } }
+        catch (failure: Exception) { if (failure is CancellationException) throw failure; return@LaunchedEffect }
+        if (workerCard?.worker?.id == opened) workerCard = fresh
     }
     /**
      * Команда раздела «Исполнители»: сначала сохраняется на телефоне с ключом повтора, потом отправляется сразу;
@@ -1382,7 +1403,8 @@ fun WorkApp(
             withContext(Dispatchers.Main.immediate) {
                 traceRoomUiCollector(appContext, "application")
                 if (cached != null && selected?.application?.id == id) {
-                    selected = selected?.copy(application = offlineRepository.withPhone(cached))
+                    val saved = offlineRepository.withPhone(cached)
+                    selected = selected?.let { it.copy(application = withShown(saved, it.application, active = cached.assignmentState == "ACTIVE")) }
                     selectedAssignmentState = cached.assignmentState
                 }
             }
@@ -1839,7 +1861,7 @@ fun WorkApp(
             val places = listOf(signals.mine.look(), signals.ofTask.look(), signals.list?.look(), signals.stale, signals.error, signals.notice,
                 offers.items.map { it.key }, queueRows, handoverInbox.map { it.id to it.state }, workersList.map { it.id },
                 reports.waiting.map { it.id }, reports.ofTask.map { it.id }, selected?.application?.status, foremanSelected?.let { it.status to it.priority },
-                error, notice, handoverNotice, offlineMode, wordsStuck, panel.look())
+                error, notice, handoverNotice, offlineMode, wordsStuck, panel.look(), houseNow.look())
             Box(Modifier.fillMaxSize().padding(insets).settledTaps(screenKey, places)) {
                 androidx.compose.runtime.key(screenKey) { ru.urbelyx.staff.design.ui.FadeIn {
                 if (pendingAppUpdate != null) {
@@ -1997,6 +2019,7 @@ fun WorkApp(
                         state = newTask, loadOptions = { staffApi!!.newTaskOptions(token!!) }, findHouses = { query -> staffApi!!.findHouses(token!!, query) },
                         offline = offlineMode, noAnswer = newTask.draft.sent != null && newTask.error != null,
                         servicePhone = foremanApplications.map { it.departmentPhone }.filter { it.isNotBlank() }.distinct().singleOrNull().orEmpty(), onSend = ::sendNewTask,
+                        houseNow = housePlace?.takeIf { it.houseId != null && houseNowShown }?.let { place -> @Composable { HouseNowBlock(houseNow, place, ::openSignalTask, premise = newTask.draft.premise, inForm = true) } },
                     )
                     foremanSelected == null && staffSession != null && signals.tab != null -> SignalsScreen(
                         state = signals, actions = signalActions, onOpenTask = ::openSignalTask,
@@ -2081,6 +2104,8 @@ fun WorkApp(
                         ) else WorkerCardScreen(
                             card = card, canManage = canManage, peers = workersList, specialtiesCatalog = workerSpecialties,
                             pending = workerPending.filter { it.path.startsWith("/workers/${card.worker.id}/") }, busy = busy || loading, error = error, notice = notice,
+                            canHandOut = staffSession!!.canAnywhere("application.update", card.worker.departments.map { it.id }),
+                            onOpenApplication = { number -> openSignalTask(number) },
                             onBack = { workerCard = null; error = null; notice = null },
                             onAvailability = { value -> scope.launch { runWorkerCommand("Доступность: ${card.worker.name}", "POST", "/workers/${card.worker.id}/availability",
                                 org.json.JSONObject().put("availability", value)) { "Доступность сохранена." } } },

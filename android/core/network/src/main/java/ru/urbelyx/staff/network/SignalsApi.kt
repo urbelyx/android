@@ -10,16 +10,26 @@ import java.time.OffsetDateTime
 data class SignalRecipient(val personId: String, val name: String, val reason: String, val notifiedAt: String, val sentAt: String)
 
 /** Одна опасность (договор 0.44.0): у каждой свой номер. Название присылает ядро — новый вид появляется без новой сборки приложения. */
-data class SignalDanger(val id: String, val title: String, val places: List<String> = emptyList()) {
+data class SignalDanger(val id: String, val title: String, val places: List<String> = emptyList(), /** Обращения об этой опасности. */ val taskIds: List<String> = emptyList()) {
     val text: String get() = if (places.isEmpty()) title else "$title (${places.joinToString("; ")})"
 
     companion object {
         fun fromJson(json: JSONObject): SignalDanger {
             val places = json.optJSONArray("places")
-            return SignalDanger(json.optString("id"), json.optString("title"), (0 until (places?.length() ?: 0)).map { places!!.getString(it) })
+            return SignalDanger(json.optString("id"), json.optString("title"), (0 until (places?.length() ?: 0)).map { places!!.getString(it) },
+                json.optJSONArray("reports").objects().mapNotNull { it.coreText("taskId") })
         }
     }
 }
+
+/**
+ * Заявка идущего сигнала: принявший сигнал организует, а работу делает исполнитель. [assigned] без [assigneeName] — назначен, но заявка сотруднику не видна.
+ * [away] — исполнитель сейчас отсутствует; причину ядро не сообщает.
+ */
+data class SignalWork(
+    val taskId: String, val taskNumber: Long, val serviceName: String, val status: String, val assigned: Boolean, val assigneeName: String?,
+    val away: Boolean, val startedAt: String?, val lastActionAt: String?,
+)
 
 /** Решение человека: какие опасности закончились и на каком основании. */
 data class SignalVerdict(val dangers: List<String> = emptyList(), val basis: String = "")
@@ -55,6 +65,8 @@ data class StaffSignal(
     val dangersVersion: String = "",
     /** Опасности, которые назвали и ещё не закончили, от самой опасной. */
     val dangers: List<SignalDanger> = emptyList(),
+    /** Кто делает работу по сигналу; у закончившегося и у видов без заявки пусто. */
+    val works: List<SignalWork> = emptyList(),
 ) {
     /**
      * Ключ последнего обращения к человеку: повтор того же сигнала — новый ключ, поэтому он звонит снова.
@@ -100,6 +112,10 @@ data class StaffSignal(
                 },
                 dangersVersion = json.coreText("dangersVersion").orEmpty(),
                 dangers = json.optJSONArray("dangers").objects().map(SignalDanger::fromJson),
+                works = json.optJSONArray("works").objects().map {
+                    SignalWork(it.optString("taskId"), it.optLong("taskNumber"), it.optString("serviceName"), it.optString("status"), it.optBoolean("assigned"),
+                        it.optJSONObject("assignee")?.coreText("name"), it.optBoolean("away"), it.coreText("startedAt"), it.coreText("lastActionAt"))
+                },
             )
         }
     }

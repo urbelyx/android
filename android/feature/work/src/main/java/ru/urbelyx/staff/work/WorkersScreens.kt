@@ -200,7 +200,7 @@ fun WorkersListScreen(
     }
 }
 
-/** Карточка исполнителя: состояние, нагрузка, каналы, открытые заявки и действия (при праве workers.manage). Шапку с «Назад» рисует оболочка. */
+/** Карточка исполнителя: состояние, нагрузка, каналы, открытые заявки и действия (управление человеком и передача заявок: у каждого своё право). Шапку с «Назад» рисует оболочка. */
 @Composable
 fun WorkerCardScreen(
     card: StaffWorkerCard, canManage: Boolean, peers: List<StaffWorker>, specialtiesCatalog: List<StaffSpecialty>,
@@ -209,6 +209,7 @@ fun WorkerCardScreen(
     onSpecialties: (List<String>) -> Unit, onTransfer: (targetWorkerId: Long, applicationIds: List<Long>?) -> Unit,
     onTestChannel: (String) -> Unit, onUnlinkChannel: (String) -> Unit, onDropPending: (PendingStaffCommandEntity) -> Unit,
     loginCode: ru.urbelyx.staff.network.StaffWorkerLoginCode? = null, onLoginCode: () -> Unit = {}, onCloseLoginCode: () -> Unit = {},
+    canHandOut: Boolean = canManage, onOpenApplication: ((Long) -> Unit)? = null,
 ) {
     val p = staffPalette
     val worker = card.worker
@@ -261,10 +262,10 @@ fun WorkerCardScreen(
         }
         if (canManage) item {
             Column(padded, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionTitle("Доступность")
+                SectionTitle("Связь")
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(14.dp)).padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("available" to "Свободен", "offline" to "Не на связи").forEach { (code, label) ->
+                    listOf("available" to "На связи", "offline" to "Не на связи").forEach { (code, label) ->
                         val on = worker.manualAvailability == code
                         Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).background(if (on) p.ink else Color.Transparent)
                             .clickable(enabled = !busy && !on) { onAvailability(code) }.testTag("worker_availability_$code"), contentAlignment = Alignment.Center) {
@@ -304,13 +305,14 @@ fun WorkerCardScreen(
         }
         if (!worker.tasksHidden) item {
             SectionTitle("Заявки · ${card.applications.size}", padded) {
-                if (canManage && card.applications.any { it.transferable }) TextButton(onClick = { transfer = true }, enabled = !busy && peers.isNotEmpty(),
+                if (canHandOut && card.applications.any { it.transferable }) TextButton(onClick = { transfer = true }, enabled = !busy && peers.isNotEmpty(),
                     modifier = Modifier.testTag("worker_transfer")) { Text("Передать…", fontWeight = FontWeight.SemiBold) }
             }
         }
         if (!worker.tasksHidden && card.applications.isEmpty()) item { EmptyNote("Открытых заявок нет.") }
         items(card.applications, key = { "app-${it.id}" }) { application ->
-            Column(padded.staffCard().padding(14.dp).testTag("worker_application_${application.id}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(padded.staffCard().clip(CardShape).then(if (onOpenApplication == null) Modifier else Modifier.clickable(enabled = !busy) { onOpenApplication(application.id) })
+                .padding(14.dp).testTag("worker_application_${application.id}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(application.publicNumber, color = p.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     if (application.overdue) { Spacer(Modifier.width(8.dp)); Text("Срок истёк", color = p.danger, fontSize = 12.sp, fontWeight = FontWeight.Bold) }

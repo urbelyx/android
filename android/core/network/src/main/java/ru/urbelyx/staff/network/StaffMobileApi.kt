@@ -24,6 +24,10 @@ data class StaffMobileSession(
     fun canEverywhere(capability: String, departmentIds: List<Long>): Boolean =
         capability in capabilities && departmentIds.all { capability in capabilitiesIn(it) }
 
+    /** Право хватает в одной из служб сотрудника: где нельзя, ядро ответит по каждой заявке отдельно. */
+    fun canAnywhere(capability: String, departmentIds: List<Long>): Boolean =
+        capability in capabilities && departmentIds.any { capability in capabilitiesIn(it) }
+
     fun hasModule(id: String): Boolean = modules.any { it.id == id }
 }
 
@@ -65,7 +69,7 @@ data class StaffAssignee(
     val id: Long, val name: String, val departmentId: Long, val available: Boolean, val availabilityLabel: String,
     /** available | busy | leave | sick | travel | offline — тот же workerState, что в модуле workers (Core #363); null у старого Core. */
     val state: String? = null,
-    /** Готовая подпись сервера: «Свободен», «Занят: 3 в работе», «В отпуске до 25.11». */
+    /** Готовая подпись сервера: «Свободен», «3 заявки», «В отпуске до 25.11». */
     val statusLabel: String? = null,
     /** Последний день записи календаря, YYYY-MM-DD; null — без срока. */
     val statusUntil: String? = null,
@@ -115,6 +119,8 @@ data class ForemanApplication(
     val departmentPhone: String = "",
     /** Содержание заявки, каким его видит человек ([CoreTasks.seen]): уходит с отчётом о своей работе. В списке не хранится. */
     val seenContent: String = "",
+    /** Почему заявку передали в эту службу. Пусто — не передавали. Есть в карточке, в сохранённом списке нет. */
+    val transferReason: String = "",
 )
 
 /** Своя заявка мастера в том виде, в каком отчёты без связи хранит и отправляет очередь работника. */
@@ -161,6 +167,7 @@ class StaffMobileApi(
     private val handovers = CoreHandovers(http, tasks)
     private val newTask = CoreNewTask(http)
     private val accounts = CoreAccounts(http)
+    private val houseNow = CoreHouseNow(http, tasks)
     private val outages = CoreOutages(http)
     private val journal = CoreJournal(http)
     private val standIns = CoreStandIns(http)
@@ -289,7 +296,8 @@ class StaffMobileApi(
         val c = http.json("GET", "/tasks/counts" + CoreHttp.query("serviceId" to serviceParam(token, departmentId)), token)
         if (!c.has("new") || !c.has("escalated")) return null
         val done = c.optInt("awaitingConfirm")
-        return mapOf("active" to c.optInt("open") + done, "new" to c.optInt("new"), "urgent" to c.optInt("escalated"), "awaiting_review" to done)
+        return mapOf("active" to c.optInt("open") + done, "new" to c.optInt("new"), "urgent" to c.optInt("escalated"), "awaiting_review" to done) +
+            (if (c.has("waiting")) mapOf(WAITING_FILTER to c.optInt("waiting")) else emptyMap())
     }
 
     /**
@@ -323,6 +331,7 @@ class StaffMobileApi(
             "new" -> "&status=new"
             "urgent" -> "$open&escalated=true"
             "awaiting_review" -> "&status=done"
+            WAITING_FILTER -> "$open&waiting=true"
             else -> open
         }
     }
@@ -351,6 +360,10 @@ class StaffMobileApi(
     fun houseCard(token: String, id: String): HouseCard = accounts.house(token, id)
     fun findHouseCards(token: String, query: String): List<HouseChoice> = accounts.houses(token, query)
     fun accountLinks(token: String, status: LinkStatus): AccountLinks = accounts.links(token, status)
+    /** «По этому адресу»: что сейчас происходит в доме. */
+    fun houseNow(token: String, houseId: String): HouseNow = houseNow.now(token, houseId)
+    /** Дом заявки; null — адреса нет в реестре. */
+    fun taskHouse(token: String, number: Long): TaskHouse? = houseNow.ofTask(token, number)
     fun houseRecords(token: String, id: String): List<HouseRecordLine> = houseInfo.records(token, id)
     fun houseChats(token: String, id: String): List<HouseChatInfo> = houseInfo.chats(token, id)
     fun decideAccountLink(token: String, linkId: String, decision: LinkDecision) = accounts.decide(token, linkId, decision)
@@ -541,6 +554,8 @@ private const val STALE_REPORT = "stale_report"
 private const val FIRST_VERSION = 1
 /** Не ответ по существу: вход закончился, приложение пора обновить, ядро просит подождать. Запрос надо повторить. */
 private val NOT_ANSWERED = setOf(401, 408, 426, 429)
+/** Отложенные с причиной и днём возврата. Вкладка видна, только когда такие есть, поэтому в общий список вкладок не входит. */
+const val WAITING_FILTER = "waiting"
 private val QUEUE_FILTERS = listOf("active", "new", "urgent", "awaiting_review")
 private val LOGIN_REQUEST_ID = Regex("^[A-Za-z0-9_-]{1,64}$")
 

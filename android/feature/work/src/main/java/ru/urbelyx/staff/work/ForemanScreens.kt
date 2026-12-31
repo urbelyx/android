@@ -119,6 +119,7 @@ internal fun foremanTone(application: ForemanApplication): Tone = when {
 }
 
 private val queueFilters = listOf("active" to R.string.staff_active, "new" to R.string.staff_filter_new, "urgent" to R.string.staff_filter_urgent, "awaiting_review" to R.string.staff_under_review)
+private val waitingFilter = ru.urbelyx.staff.network.WAITING_FILTER to R.string.staff_filter_waiting
 
 /**
  * Department queue in the new look: summary tiles (also the former dashboard, tag foreman_summary),
@@ -163,6 +164,8 @@ fun ForemanQueueScreen(
     val loadedCount = cutFrom ?: applications.size
     if (!loading && listKnown) androidx.compose.runtime.SideEffect { knownCounts[filter] = loadedCount }
     fun countFor(key: String): Int? = if (key == filter && !loading && listKnown) loadedCount else filterCounts[key] ?: knownCounts[key]
+    // Отложенные отбираются отдельно, как в панели: вкладка есть, пока есть что показать или пока она открыта.
+    val tabs = if (filter == waitingFilter.first || (filterCounts[waitingFilter.first] ?: 0) > 0) queueFilters + waitingFilter else queueFilters
     val reviewing = if (showDispatchFilters) filter == "awaiting_review" else localTab == 3
     // Порядок разбирает даты каждой заявки: при всех службах их сотни, на каждую перерисовку это заметно.
     val shown = remember(applications, showDispatchFilters, localTab, reviewing) {
@@ -176,9 +179,9 @@ fun ForemanQueueScreen(
     LazyColumn(Modifier.fillMaxSize().settledTaps(listOf(filter, localTab, selectedDepartmentId), shown.rows()).testTag("foreman_queue"), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.testTag("foreman_summary")) {
-                if (showDispatchFilters) FilterTabs(queueFilters.map { (key, label) -> context.getString(label) to countFor(key) },
-                    queueFilters.indexOfFirst { it.first == filter }.coerceAtLeast(0), tags = queueFilters.map { "ads_filter_${it.first}" }, reserveCounts = true) { onFilter(queueFilters[it].first) }
-                else FilterTabs(listOf("Все" to applications.size, "Ждут" to unassigned.size, "Срочно" to urgent.size, "Проверка" to review.size), localTab,
+                if (showDispatchFilters) FilterTabs(tabs.map { (key, label) -> context.getString(label) to countFor(key) },
+                    tabs.indexOfFirst { it.first == filter }.coerceAtLeast(0), tags = tabs.map { "ads_filter_${it.first}" }, reserveCounts = true) { onFilter(tabs[it].first) }
+                else FilterTabs(listOf("Все" to applications.size, "Новые" to unassigned.size, "Срочно" to urgent.size, "Проверка" to review.size), localTab,
                     tags = listOf("foreman_tab_all", "foreman_tab_unassigned", "foreman_tab_urgent", "foreman_tab_review")) { localTab = it }
                 if (loading && applications.isEmpty()) {
                     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
@@ -284,6 +287,7 @@ fun ForemanApplicationScreen(
                 Panel {
                     InfoField(stringResource(R.string.staff_address), application.address)
                     if (application.description.isNotBlank()) InfoField(stringResource(R.string.staff_description), application.description)
+                    if (application.transferReason.isNotBlank()) InfoField("Почему передали", application.transferReason)
                     AssigneeLine(application, pendingAssignee)
                     if (application.dueAt.isNotBlank()) InfoField(stringResource(R.string.staff_due_date), StaffLanguage.dateTime(context, application.dueAt))
                     if (application.departmentName.isNotBlank()) InfoField(stringResource(R.string.staff_department), application.departmentName)

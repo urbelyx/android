@@ -97,6 +97,7 @@ fun AdsReviewScreen(
             Panel {
                 InfoField(stringResource(R.string.staff_address), application.address)
                 if (application.description.isNotBlank()) InfoField(stringResource(R.string.staff_description), application.description)
+                if (application.transferReason.isNotBlank()) InfoField("Почему передали", application.transferReason)
                 AssigneeLine(application, pendingAssignee)
                 if (application.dueAt.isNotBlank()) InfoField(stringResource(R.string.staff_due_date), formatStaffDate(application.dueAt, context))
                 if (application.residentAnswer.isNotBlank()) InfoField("Что ответили жителю", application.residentAnswer)

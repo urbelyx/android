@@ -64,14 +64,16 @@ class CoreWorkerTest {
     @Test
     fun returnedTaskShowsWhatToFix() {
         val stub = CoreStub(mapOf(
-            "GET /tasks" to (200 to """{"items":[${CoreStub.task("assigned", ""","returnReason":"Нет фото"""")}]}"""),
-            "GET /tasks/$TASK" to (200 to CoreStub.task("assigned", ""","returnReason":"Нет фото"""")),
+            "GET /tasks" to (200 to """{"items":[${CoreStub.task("assigned", ""","returnReason":"Нет фото","transferReason":"Нужна замена трубы"""")}]}"""),
+            "GET /tasks/$TASK" to (200 to CoreStub.task("assigned", ""","returnReason":"Нет фото","transferReason":"Нужна замена трубы"""")),
             "GET /tasks/$TASK/photos" to (200 to """{"items":[]}"""),
         ))
         val details = WorkerApi(ROOT) { stub.open(it) }.application("w-2", 41).application
         assertEquals("needs_clarification", details.status)
         assertEquals("returned", details.completionReportState)
         assertEquals("Нет фото", details.completionReviewNote)
+        assertEquals("Нужна замена трубы", details.transferReason)
+        assertEquals("Нужна замена трубы", CoreTasks.toForeman(JSONObject(CoreStub.task("new", ""","transferReason":"Нужна замена трубы""""))).transferReason)
     }
 
     @Test

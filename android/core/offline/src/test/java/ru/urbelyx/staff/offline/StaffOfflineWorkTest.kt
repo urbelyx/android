@@ -38,7 +38,7 @@ class StaffOfflineWorkTest {
     private val key = "staff-1"
     private val server = "https://core.example.test"
     private val app = ForemanApplication(41, "№41", "in_progress", "high", "Течь", "ул. Учебная, 1", "Капает", "", "", "", 3, "ЖЭУ-1", 7, "Анна", "",
-        residentPhone = "+70000000001", version = 4, departmentPhone = "+70000000002", seenContent = """{"taskId":"t-41"}""", residentAnswer = "Слесарь придёт завтра",
+        residentPhone = "+70000000001", version = 4, departmentPhone = "+70000000002", seenContent = """{"taskId":"t-41"}""", residentAnswer = "Слесарь придёт завтра", transferReason = "Нужна замена трубы",
         handover = ApplicationHandover("h1", false, "Аварийная", ""), dangerEnds = listOf(DangerEnd(true, listOf("Запах газа"), "Пётр", "2030-01-01T01:00:00Z")))
     private val reports = listOf(StaffCompletionReport(9, "Заменил кран", "awaiting_review", "2030-01-01T01:00:00Z", "Иван", null, null, null,
         listOf(StaffReportAttachment(5, "2030-01-01T01:00:00Z", 10, 20, 30, true))))

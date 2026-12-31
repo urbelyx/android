@@ -190,7 +190,7 @@ class RoleScreensBaselineTest {
         channels = listOf(ru.urbelyx.staff.network.StaffWorkerChannel("max", "MAX", true, true, null, null), ru.urbelyx.staff.network.StaffWorkerChannel("app", "Приложение", true, true, null, null)))
 
     private val sampleWorkers = listOf(
-        staffWorker(31, "Иванов Иван Иванович", "busy", "Занят: 3 в работе", true, 3, overdue = 1),
+        staffWorker(31, "Иванов Иван Иванович", "busy", "3 заявки", true, 3, overdue = 1),
         staffWorker(32, "Петров Пётр Петрович", "leave", "В отпуске до 25.11", false, 0),
         staffWorker(33, "Сидоров Сидор Сидорович", "available", "Свободен", true, 0),
     )

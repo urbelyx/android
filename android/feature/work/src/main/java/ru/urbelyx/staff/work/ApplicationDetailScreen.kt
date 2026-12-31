@@ -153,6 +153,14 @@ fun DetailScreen(
                 color = p.danger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
         if (details.dangerEnds.isNotEmpty()) item(key = "danger_ends") { DangerEndNote(details.dangerEnds) }
+        // Отчёт вернули: исполнитель должен видеть, что именно переделать (раньше видел только «Возвращён на доработку»). Наверху: с этого начинается работа.
+        if (task.completionReviewNote.isNotBlank()) item {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.warning.copy(alpha = .12f)).padding(14.dp).testTag("worker_return_reason")) {
+                Text(stringResource(R.string.staff_return_what_to_fix), color = p.warning, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(4.dp))
+                Text(task.completionReviewNote, color = p.ink, fontSize = 16.sp, lineHeight = 22.sp)
+            }
+        }
         task.fieldWork?.let { work -> item { FieldWorkInfo(work) } }
         if (overdue) item {
             Text("Срок истёк: ${formatWorkDeadline(task.dueAt)}", Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.danger.copy(alpha = .1f)).padding(14.dp), color = p.danger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -168,6 +176,7 @@ fun DetailScreen(
             Panel {
                 InfoField(stringResource(R.string.staff_address), task.address.ifBlank { stringResource(R.string.staff_address_unavailable) })
                 if (task.description.isNotBlank()) InfoField(stringResource(R.string.staff_description), task.description)
+                if (task.transferReason.isNotBlank()) InfoField("Почему передали", task.transferReason)
                 if (task.dueAt.isNotBlank() && !overdue) InfoField(stringResource(R.string.staff_due_date), formatWorkDeadline(task.dueAt))
                 if (task.departmentName.isNotBlank()) InfoField(stringResource(R.string.staff_department), task.departmentName)
                 if (details.attachments.isNotEmpty()) InfoField("Фото", stringResource(R.string.staff_photos_in_application, details.attachments.size))
@@ -185,14 +194,6 @@ fun DetailScreen(
         if (task.completionReportState.isNotBlank()) item {
             Text(stringResource(R.string.staff_report_state_line, StaffLanguage.reportState(context, task.completionReportState)),
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.accentSoft).padding(14.dp), color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        }
-        // Отчёт вернули: исполнитель должен видеть, что именно переделать (раньше видел только «Возвращён на доработку»).
-        if (task.completionReviewNote.isNotBlank()) item {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.warning.copy(alpha = .12f)).padding(14.dp).testTag("worker_return_reason")) {
-                Text(stringResource(R.string.staff_return_what_to_fix), color = p.warning, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(4.dp))
-                Text(task.completionReviewNote, color = p.ink, fontSize = 16.sp, lineHeight = 22.sp)
-            }
         }
         // One item on purpose: E2E tests use performScrollTo(), which needs both fields composed together.
         if (canReport) item {

@@ -91,6 +91,6 @@ class TaskWaitTest {
         ))
         val api = StaffMobileApi(ROOT) { stub.open(it) }
         api.me("n-w3")
-        assertEquals(listOf("Свободен, ждут 2", "Занят: 1 в работе"), api.assignees("n-w3", CoreIds.number(SERVICE)).map { it.availabilityLabel })
+        assertEquals(listOf("Свободен, ждут 2", "1 заявка"), api.assignees("n-w3", CoreIds.number(SERVICE)).map { it.availabilityLabel })
     }
 }
