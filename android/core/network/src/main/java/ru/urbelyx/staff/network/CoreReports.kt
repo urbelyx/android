@@ -19,6 +19,13 @@ internal object CoreReports {
         "classify" -> "Изменён вид работ"
         "escalate" -> "Не взяли вовремя, поднята выше"
         "referral" -> "Отдана другой организации"
+        "partner_work" -> "Работу отдали другой организации" + (row.coreText("reason")?.let { ": $it" } ?: "")
+        "partner_work_ended" -> when (row.coreText("reason")) {
+            "finished" -> "Другая организация закончила"
+            "refused" -> "Другая организация отказалась"
+            "silent" -> "Другая организация не отвечает"
+            else -> "Другая организация больше не работает"
+        }
         "edit" -> "Исправлено: " + edited(row)
         "complexity" -> "Поправлена сложность"
         "handover_request" -> "Просьба передать" + service(row)

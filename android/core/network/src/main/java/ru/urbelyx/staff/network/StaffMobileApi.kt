@@ -103,6 +103,8 @@ data class ForemanApplication(
     val doneAt: String = "",
     /** Отложена с причиной и днём возврата; null — не ждёт. */
     val wait: TaskWait? = null,
+    /** Работу делает другая организация, заявка при этом открыта: результат проверяем мы. Пусто — делаем сами. */
+    val partner: String = "",
     /** Чем закончилась авария; пусто — её не было или она идёт. Есть только в карточке, не в очереди. */
     val dangerEnds: List<DangerEnd> = emptyList(),
 )

@@ -136,6 +136,7 @@ internal class CoreTasks(private val http: CoreHttp) {
             seenContent = seen(task),
             residentPhone = task.coreText("applicantPhone").orEmpty(),
             wait = TaskWait.fromJson(task.optJSONObject("wait")),
+            partner = task.optJSONObject("partnerWork")?.coreText("partnerTitle").orEmpty(),
         )
 
         /**
@@ -179,6 +180,7 @@ internal class CoreTasks(private val http: CoreHttp) {
             version = task.optInt("version", 0).takeIf { it > 0 },
             doneAt = task.coreText("doneAt").orEmpty(),
             wait = TaskWait.fromJson(task.optJSONObject("wait")),
+            partner = task.optJSONObject("partnerWork")?.coreText("partnerTitle").orEmpty(),
         )
     }
 }
