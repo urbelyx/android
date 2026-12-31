@@ -100,7 +100,9 @@ class StaffOfflineWorkTest {
         repository.staffLists.saveCard(key, app, reports, history, mine = true)
         repository.forgetStaff()
         assertNull(repository.staffLists.card(key, 41))
-        assertEquals("REVOKED", repository.cachedApplicationEntry(own, 41)?.assignmentState)
+        // Не «передана другому», а «устарела»: при следующем входе заявка снова станет своей.
+        assertEquals("STALE", repository.cachedApplicationEntry(own, 41)?.assignmentState)
+        assertEquals("описание жителя стёрто", "", repository.cachedApplicationEntry(own, 41)?.description)
         assertEquals(1, repository.syncableCount(own))
         assertEquals("тот же человек находит свою очередь", own, repository.openOwnWork(server, "anna", "Анна"))
     }
