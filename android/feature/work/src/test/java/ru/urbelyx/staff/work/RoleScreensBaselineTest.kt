@@ -145,7 +145,7 @@ class RoleScreensBaselineTest {
     }
 
     @Test fun foremanDashboard() = shot("foreman_dashboard") {
-        ForemanDashboard(applications = listOf(foreman(201, "new", null), foreman(202, "in_progress", "QA Исполнитель"), foreman(203, "awaiting_review", "QA Исполнитель", "pending")),
+        ForemanDashboard(applications = listOf(foreman(201, "new", null), foreman(202, "in_progress", "QA Исполнитель"), foreman(203, "awaiting_review", "QA Исполнитель", "pending")).map { it.copy(description = "") },
             departmentName = "ЖЭУ №1", loading = false, error = null, onOpenQueue = {}, onSelect = {})
     }
 
