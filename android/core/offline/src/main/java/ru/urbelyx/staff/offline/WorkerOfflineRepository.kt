@@ -439,6 +439,15 @@ class WorkerOfflineRepository(
         if (PendingSummary.isRemovable(operation)) dao.updateOperation(operationId, STATE_CANCELLED, operation.attempts, null)
     }
 
+    /** То же для назначения или решения по отчёту. Строку, которая ещё может уйти, не трогаем. true — убрали. */
+    suspend fun removeRefusedStaff(profileKey: String, operationId: String): Boolean = database.withTransaction {
+        val assignment = dao.pendingStaffAssignments(profileKey).firstOrNull { it.operationId == operationId && PendingSummary.isRemovable(it.error) }
+        val review = dao.pendingCompletionReviews(profileKey).firstOrNull { it.operationId == operationId && PendingSummary.isRemovable(it.error) }
+        assignment?.let { confirmStaffAssignment(it) }
+        review?.let { confirmCompletionReview(it) }
+        assignment != null || review != null
+    }
+
     suspend fun updateState(operation: WorkerOutboxEntity, state: String, error: String?) =
         dao.updateOperation(operation.operationId, state, operation.attempts, error)
 

@@ -159,6 +159,56 @@ class StaffCommandProcessorTest {
         assertEquals(1, store.assignments.size)
     }
 
+    /** Мастер решал без сети, а право на одно из действий закончилось: отказ касается только этого действия. */
+    @Test fun refusedRightStopsOnlyItsOwnCommand() = runBlocking {
+        val store = FakeStore().apply {
+            assignments += assignment("a1", 1); assignments += assignment("a2", 3)
+            reviews += review("r1", app = 4); reviews += review("r2", app = 5, decision = "return")
+            aiDecisions += PendingAiDecisionEntity(key, 11, 50, accept = true, createdAt = 1)
+            aiDecisions += PendingAiDecisionEntity(key, 12, 51, accept = true, createdAt = 2)
+            commands += PendingStaffCommandEntity("c1", key, "POST", "/workers/12/absence", "{}", "Отпуск", createdAt = 1)
+            commands += PendingStaffCommandEntity("c2", key, "POST", "/workers/13/absence", "{}", "Отпуск", createdAt = 2)
+        }
+        val denied = WorkerApiException(403, "Нет права на действие", "forbidden")
+        val gateway = FakeGateway(refuse = mapOf(
+            "a1" to denied, "r1" to WorkerApiException(403, "Свою работу принять нельзя: её должен принять другой ответственный", "own_work"),
+            "ai11" to denied, "c1" to denied,
+        ))
+        assertEquals(PassResult.COMPLETE, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        assertEquals(listOf("a2", "r2", "ai12:yes", "POST /workers/13/absence c2"), gateway.sent)
+        assertEquals("Не выполнено. Нет права на действие", store.assignments.single().error)
+        assertTrue(store.reviews.single().error!!.contains("Свою работу принять нельзя"))
+        assertEquals("c1", store.commands.single().operationId)
+        assertTrue(store.commands.single().error != null && store.aiDecisions.isEmpty())
+        // Следующий проход отказанное не повторяет.
+        gateway.sent.clear()
+        assertEquals(PassResult.COMPLETE, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        assertTrue(gateway.sent.isEmpty())
+    }
+
+    @Test fun refusedRightTellsThatDangerWordsWereHeard() = runBlocking {
+        val store = FakeStore().apply { reviews += review("r1", decision = "return") }
+        val gateway = FakeGateway(refuse = mapOf("r1" to WorkerApiException(403, "Нет права на действие. ${WorkerApiException.HEARD}", "forbidden", dangerHeard = true)))
+        assertEquals(PassResult.COMPLETE, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        assertTrue(store.reviews.single().error!!.endsWith(WorkerApiException.HEARD))
+    }
+
+    /** Закрыт сам вход: проверка в начале прохода останавливает отправку и ничего не помечает отказанным. */
+    @Test fun closedAccountStopsBeforeTheFirstCommand() = runBlocking {
+        val store = FakeStore().apply { assignments += assignment("a1") }
+        val gateway = FakeGateway(failure = WorkerApiException(403, "Доступ закрыт"))
+        assertEquals(PassResult.AUTH_BLOCKED, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        assertTrue(gateway.sent.isEmpty())
+        assertNull(store.assignments.single().error)
+    }
+
+    @Test fun onlyARefusedStaffRowCanBeRemoved() {
+        val rows = PendingSummary.of(emptyList(), listOf(assignment("wait", 1), assignment("no", 2, error = "Не выполнено. Нет права на действие")),
+            listOf(review("back", 3, "return").copy(error = "Не выполнено. Нет права на действие"), review("again", 4).copy(error = PendingSummary.REVIEW_FAILED))).items
+        assertEquals(listOf("no", "back"), rows.filter { it.removable }.map { it.operationId })
+        assertEquals("причину возврата больше прочитать негде", "нет фото", rows.first { it.operationId == "back" }.text)
+    }
+
     @Test fun revokedSessionStopsWithoutLosingCommands() = runBlocking {
         val store = FakeStore().apply { reviews += review("r1", decision = "return") }
         val gateway = FakeGateway(refuse = mapOf("r1" to WorkerApiException(401, "Сессия истекла")))

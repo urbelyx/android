@@ -34,8 +34,11 @@ data class PendingSummary(val items: List<PendingItem>) {
                 PendingItem(op.operationId, op.applicationId, workerKind(op.kind), op.createdAt,
                     if (op.state in workerProblemStates) op.error ?: "Нужно проверить заявку" else null,
                     text = if (op.state in workerProblemStates) typedText(op) else "", removable = isRemovable(op))
-            } + assignments.map { PendingItem(it.operationId, it.applicationId, PendingItem.Kind.ASSIGNMENT, it.createdAt, it.error) } +
-                reviews.map { PendingItem(it.operationId, it.applicationId, if (it.decision == "return") PendingItem.Kind.REVIEW_RETURN else PendingItem.Kind.REVIEW_ACCEPT, it.createdAt, it.error) })
+            } + assignments.map { PendingItem(it.operationId, it.applicationId, PendingItem.Kind.ASSIGNMENT, it.createdAt, it.error, removable = isRemovable(it.error)) } +
+                reviews.map {
+                    PendingItem(it.operationId, it.applicationId, if (it.decision == "return") PendingItem.Kind.REVIEW_RETURN else PendingItem.Kind.REVIEW_ACCEPT, it.createdAt, it.error,
+                        text = if (it.error != null) it.note else "", removable = isRemovable(it.error))
+                })
                 .sortedBy { it.createdAt },
         )
 
@@ -47,6 +50,15 @@ data class PendingSummary(val items: List<PendingItem>) {
 
         internal fun isRemovable(op: WorkerOutboxEntity): Boolean = op.kind in setOf(WorkerOfflineRepository.KIND_START, WorkerOfflineRepository.KIND_PROGRESS) &&
             op.state in setOf(WorkerOfflineRepository.STATE_CONFLICT, WorkerOfflineRepository.STATE_RECONCILE, WorkerOfflineRepository.STATE_BLOCKED)
+
+        /**
+         * Назначение или решение, в котором сервер отказал: сама строка уже не уйдёт, а кнопок действия у человека без прав нет.
+         * [REVIEW_FAILED] — ответа не было, решение ещё можно повторить из карточки: такую строку не убираем.
+         */
+        internal fun isRemovable(error: String?): Boolean = error != null && error != REVIEW_FAILED
+
+        /** Экран не дождался ответа на решение по отчёту (WorkApp.executeReview). */
+        const val REVIEW_FAILED = "review-failed"
 
         private fun workerKind(kind: String) = when (kind.uppercase()) {
             "START" -> PendingItem.Kind.WORKER_START
