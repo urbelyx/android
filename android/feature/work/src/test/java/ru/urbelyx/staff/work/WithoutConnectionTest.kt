@@ -199,4 +199,14 @@ class WithoutConnectionTest {
         compose.onNodeWithTag("worker_submit_report").assertExists()
         compose.onNodeWithText("⏳ Отчёт", substring = true).assertDoesNotExist()
     }
+
+    @Test fun signOutWarningGoesAwayWhenEverythingIsSent() {
+        var left by mutableStateOf(2)
+        var asked by mutableStateOf(true)
+        show { SignOutWarning(asked, waiting = { left }, onStay = { asked = false }, onSignOut = {}) }
+        compose.onNodeWithText("На телефоне осталось: 2", substring = true).assertExists()
+        compose.runOnIdle { left = 0 }
+        compose.onNodeWithText("Не всё отправлено").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(false, asked) }
+    }
 }

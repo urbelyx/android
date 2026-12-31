@@ -54,6 +54,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -1149,6 +1150,8 @@ fun WorkApp(
             } },
         )
     } } }
+    // Содержимое экрана берёт кнопки карточки отсюда, а не запоминает прежние: иначе карточка могла остаться без них.
+    val shownCardActions by rememberUpdatedState(cardExtraActions)
     val workerTalk = rememberResidentTalk(selected?.application?.takeIf { it.residentReachable }?.id, 0) { id -> token?.let { api?.residentTalk(it, id) } }
     val sectionFailure: (Exception) -> String = { failure -> StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure) }
     /** Действие универсального раздела; отозванный вход ведёт на экран входа, как везде. */
@@ -1840,16 +1843,9 @@ fun WorkApp(
                 notice = null; error = null; foremanAssignees = emptyList()
             }
         }
-        // Пока спрашивали, всё ушло: предупреждать больше не о чем.
-        val unsentAtSignOut = if (staffSession != null) staffPendingSummary.waiting else pendingSummary.waiting
-        LaunchedEffect(signOutAsked, unsentAtSignOut) { if (signOutAsked && unsentAtSignOut == 0) signOutAsked = false }
-        if (signOutAsked && unsentAtSignOut > 0) AlertDialog(
-            onDismissRequest = { signOutAsked = false },
-            title = { Text("Не всё отправлено") },
-            text = { Text("На телефоне осталось: ${if (staffSession != null) staffPendingSummary.waiting else pendingSummary.waiting}. После выхода это уйдёт, только когда вы снова войдёте на этом телефоне. Если там об опасности, позвоните 112.") },
-            confirmButton = { TextButton(onClick = { signOut(sure = true) }, modifier = Modifier.testTag("logout_anyway")) { Text("Выйти") } },
-            dismissButton = { TextButton(onClick = { signOutAsked = false }) { Text("Остаться") } },
-        )
+        // Очередь читает само окно. Прочитанная прямо здесь, она мешала содержимому экрана обновиться, и в карточке пропадали кнопки действий.
+        SignOutWarning(signOutAsked, waiting = { if (staffSession != null) staffPendingSummary.waiting else pendingSummary.waiting },
+            onStay = { signOutAsked = false }, onSignOut = { signOut(sure = true) })
         Scaffold(
             containerColor = ru.urbelyx.staff.design.ui.staffPalette.canvas,
             topBar = {
@@ -2161,7 +2157,7 @@ fun WorkApp(
                                 executeReview(operation)
                             } catch (failure: Exception) { error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure) } } },
                             onRetry = { operation -> scope.launch { executeReview(operation) } },
-                            extraActions = cardExtraActions, alarm = signals.alarmOfTask,
+                            extraActions = shownCardActions, alarm = signals.alarmOfTask,
                             offlineNotice = offlineNotice, alarmNotSent = alarmNotSent, reportsKnown = cardWhole, pendingAssignee = pendingAssigneeName.takeUnless { busy },
                             onBack = { foremanSelected = null; foremanAssigneePickerOpen = false; error = null; notice = null; reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap() },
                             canAssign = staffSession?.capabilitiesIn(foremanSelected?.departmentId)?.contains("application.update") == true && !canClassify(foremanSelected!!, staffSession, offlineMode),
@@ -2170,7 +2166,7 @@ fun WorkApp(
                         )
                     } else ForemanApplicationScreen(
                         application = foremanSelected!!,
-                        extraActions = cardExtraActions, offlineNotice = offlineNotice, alarmNotSent = alarmNotSent, pendingAssignee = pendingAssigneeName.takeUnless { busy },
+                        extraActions = shownCardActions, offlineNotice = offlineNotice, alarmNotSent = alarmNotSent, pendingAssignee = pendingAssigneeName.takeUnless { busy },
                         aiSuggestions = cardAiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(),
                         onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
                         canAssign = staffSession?.capabilitiesIn(foremanSelected?.departmentId)?.contains("application.update") == true && !canClassify(foremanSelected!!, staffSession, offlineMode),
