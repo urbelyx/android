@@ -40,6 +40,7 @@ class CoreAccountsTest {
             "tasks":[{"id":"a","number":null,"title":"Течь","status":"new","createdAt":"2030-01-01T10:00:00Z"}],"botLink":null,"dataAt":null}""")
         val card = api.account("t", id)
         assertNull(card.payerName); assertNull(card.entrance); assertNull(card.debt); assertNull(card.botLink); assertNull(card.receipt!!.charged)
+        assertEquals(false, card.debtHidden)
         assertEquals("2", card.floor)
         assertNull(card.meters.single().lastValue)
         assertNull(card.tasks.single().number)
@@ -50,6 +51,7 @@ class CoreAccountsTest {
             "debt":{"period":"2030-01","amount":null,"months":3,"powerOffSince":null},"receipt":null,"payments":[],"hidden":["debt","charges","payments","receipts"],"meters":[],"tasks":[]}""",
             "GET /houses/$id/card" to """{"id":"$id","address":"ул. Учебная, 1","accounts":10,"debtors":{"accounts":2,"amount":null},"metersOverdue":0,"openTasks":0,"tasks":[]}""")
         assertEquals(AccountDebt(null, 3, null), api.account("t", id).debt)
+        assertTrue(api.account("t", id).debtHidden)
         assertNull(api.houseCard("t", id).debtorAmount)
     }
 
