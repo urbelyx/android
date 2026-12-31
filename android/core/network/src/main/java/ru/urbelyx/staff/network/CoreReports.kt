@@ -84,10 +84,8 @@ internal object CoreReports {
         "report_rejected" -> "Отчёт не принят"
         "report_recheck" -> "Назначена повторная проверка"
         "report_replaced" -> "Отчёт заменён исправленным"
-        else -> if (action.startsWith("report_")) "Отчёт с телефона" else UNKNOWN
+        else -> if (action.startsWith("report_")) "Отчёт с телефона" else "Изменена"
     }
-
-    const val UNKNOWN = "Изменена"
 
     /** Причина словами: передача, отказ, решение диспетчера, основание снятия опасности. У остальных событий там код, он уже назван в [label]. */
     fun reason(action: String, row: JSONObject): String? =
