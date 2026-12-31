@@ -286,9 +286,14 @@ private fun RadioRow(text: String, on: Boolean, enabled: Boolean, tag: String, o
 
 /** Длинный или редкий выбор: строка с выбранным, список — в окне. */
 @Composable
-internal fun PickRow(title: String, items: List<Pair<String, String>>, chosen: String, enabled: Boolean, tag: String, other: String = "Прежняя служба", onPick: (String) -> Unit) {
+internal fun PickRow(title: String, items: List<Pair<String, String>>, chosen: String, enabled: Boolean, tag: String, other: String = "Прежняя служба", onPick: (String) -> Unit) =
+    Panel { PickLine(title, items, chosen, enabled, tag, other, onPick) }
+
+/** То же без своей плитки: строка внутри чужой. */
+@Composable
+internal fun PickLine(title: String, items: List<Pair<String, String>>, chosen: String, enabled: Boolean, tag: String, other: String, onPick: (String) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
-    Panel { ValueRow(title, items.firstOrNull { it.first == chosen }?.second ?: other, enabled, "pick_$tag") { open = true } }
+    ValueRow(title, items.firstOrNull { it.first == chosen }?.second ?: other, enabled, "pick_$tag") { open = true }
     if (open) AlertDialog(onDismissRequest = { open = false }, containerColor = staffPalette.surface, title = { Text(title, color = staffPalette.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { items.forEach { (id, text) -> RadioRow(text, id == chosen, true, "${tag}_${id.ifEmpty { "none" }}") { open = false; onPick(id) } } } },
         confirmButton = { TextButton(onClick = { open = false }) { Text("Закрыть") } })

@@ -1386,6 +1386,9 @@ fun WorkApp(
     val (openMenu, closeMenu) = rememberMenuActions(drawerState)
     // Системная «Назад»: шаг вверх по экранам, как стрелка в шапке; с главного списка — свернуть приложение (BackNavigation.kt).
     val workersOnScreen by rememberWorkersShown({ staffSession }, { workersOpen }, { area })
+    KeepAway(on = staffSession?.hasModule(AWAY_SECTION) == true && staffApi != null && token != null && !offlineMode && area in setOf(StaffArea.HOME, StaffArea.WORK) && foremanSelected == null &&
+        !workersOnScreen && signals.tab == null && !sectionState.isOpen && reports.open == null && !newTask.shownTo(staffSession?.id?.toString()) && !panel.shownTo(staffSession?.id?.toString()),
+        state = panel.away, source = { CoreAwaySource(staffApi!!, token!!) }, onSignedOut = ::applyUnauthorized)
     val backStep = backStep(
         signedIn = session != null, syncSheetOpen = syncSheetOpen, menuOpen = drawerState.isOpen, showReadiness = showReadiness, area = area,
         staffApplicationOpen = foremanSelected != null, workersOpen = workersOnScreen && !(workersAreHome(staffSession) && workerCard == null), workerCardOpen = workerCard != null,
@@ -1809,7 +1812,8 @@ fun WorkApp(
                     )
                     session != null && panel.shownTo(staffSession?.id?.toString()) -> PanelScreen(
                         panel, staffSession!!.modules, residents = remember(staffApi, token) { CoreResidents(staffApi!!, token!!) },
-                        outages = remember(staffApi, token) { CoreOutagesSource(staffApi!!, token!!) }, journal = remember(staffApi, token) { CoreJournalSource(staffApi!!, token!!) }, standIns = remember(staffApi, token) { CoreStandInsSource(staffApi!!, token!!) }, error = error, onTask = ::openSignalTask, onSignedOut = ::applyUnauthorized,
+                        outages = remember(staffApi, token) { CoreOutagesSource(staffApi!!, token!!) }, journal = remember(staffApi, token) { CoreJournalSource(staffApi!!, token!!) }, standIns = remember(staffApi, token) { CoreStandInsSource(staffApi!!, token!!) },
+                        away = remember(staffApi, token) { CoreAwaySource(staffApi!!, token!!) }, error = error, onTask = ::openSignalTask, onSignedOut = ::applyUnauthorized,
                     )
                     staffSession != null && session != null && sectionState.isOpen -> {
                         val card = sectionState.card
@@ -1879,6 +1883,7 @@ fun WorkApp(
                             allServices = seesAllServices(staffSession, foremanDepartments),
                             pendingReviews = pendingReviewOperations,
                             reports = listSlot("Отчёты ждут"),
+                            away = if (awayNoteShown(panel.away, offlineMode)) ({ AwayNote(panel.away) { panel.open(staffSession!!.id.toString(), AWAY_SECTION) } }) else null,
                             aiSuggestions = aiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(), aiEnabled = !busy,
                             onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
                             onAiOpen = { suggestion -> scope.launch { loading = true; error = null; try { openStaffApplication(suggestion.applicationId) } catch (failure: Exception) { applyUnauthorized(failure) } finally { loading = false } } },

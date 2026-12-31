@@ -62,7 +62,7 @@ class OutagesShotsTest {
             StaffUiTheme(dark = dark) {
                 Column(Modifier.fillMaxSize().background(staffPalette.canvas)) {
                     PanelTopBar(panel, modules, "Иван Примеров", HeaderNetwork(false, false, 0, 0), {}, {})
-                    PanelScreen(panel, modules, FakeResidents(), source, FakeJournal(), FakeStandIns(), null, {}, { throw AssertionError(it) })
+                    PanelScreen(panel, modules, FakeResidents(), source, FakeJournal(), FakeStandIns(), FakeAway(), null, {}, { throw AssertionError(it) })
                 }
             }
         }

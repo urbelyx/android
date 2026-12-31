@@ -139,6 +139,8 @@ fun ForemanQueueScreen(
     handovers: (@Composable () -> Unit)? = null,
     /** Отчёты с телефонов, которые ждут подтверждения или решения; null — таких нет. */
     reports: (@Composable () -> Unit)? = null,
+    /** Заявки отсутствующих, которые надо раздать; null — таких нет. */
+    away: (@Composable () -> Unit)? = null,
     /** Первым выбором — «Все службы»; тогда в карточке видно, чья заявка. */
     allServices: Boolean = false,
     /** Сколько заявок всего, если показаны не все. */
@@ -187,6 +189,7 @@ fun ForemanQueueScreen(
                 }
             }
         }
+        if (away != null) item(key = "away") { Column(Modifier.padding(horizontal = 16.dp)) { away() } }
         if (handovers != null) item(key = "handovers") { Column(Modifier.padding(horizontal = 16.dp)) { handovers() } }
         // Подсказки ИИ-инженера по заявкам подразделений: «Да / Нет» прямо из очереди.
         if (aiSuggestions.isNotEmpty()) item {

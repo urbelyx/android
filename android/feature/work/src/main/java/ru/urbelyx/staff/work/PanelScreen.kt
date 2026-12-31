@@ -53,6 +53,9 @@ internal const val JOURNAL_SECTION = "journal"
 /** Раздел «Замещения» там же. */
 internal const val STAND_INS_SECTION = "standins"
 
+/** Раздел «Заявки отсутствующих» там же. */
+internal const val AWAY_SECTION = "away"
+
 private val FORMS = setOf(PanelPage.OUTAGE_FORM, PanelPage.OUTAGE_ACT, PanelPage.STAND_IN_FORM, PanelPage.STAND_IN_ORDER, PanelPage.POWER_FORM)
 
 /** Шапка раздела: у списка — меню, у карточки — «Назад». */
@@ -75,6 +78,7 @@ internal fun PanelTopBar(panel: PanelState, modules: List<StaffModule>, name: St
         PanelPage.STAND_IN_FORM -> "Назначить"
         PanelPage.STAND_IN_ORDER -> "Порядок замещения"
         PanelPage.POWER_FORM -> "Дать полномочие"
+        PanelPage.HANDOUT -> "Раздать заявки"
         null -> modules.firstOrNull { it.id == panel.section }?.title.orEmpty()
     }
     StateTopBar(title, name.takeIf { card == null }, network, onNetwork = onNetwork, onBack = if (card != null) ({ panel.back() }) else null, backTag = "panel_back",
@@ -86,7 +90,7 @@ internal fun PanelTopBar(panel: PanelState, modules: List<StaffModule>, name: St
 
 /** Содержимое раздела. [error] — почему не открылась заявка, на которую нажали здесь. */
 @Composable
-internal fun PanelScreen(panel: PanelState, modules: List<StaffModule>, residents: ResidentsSource, outages: OutagesSource, journal: JournalSource, standIns: StandInsSource, error: String?, onTask: (Long) -> Unit, onSignedOut: (Exception) -> Unit) {
+internal fun PanelScreen(panel: PanelState, modules: List<StaffModule>, residents: ResidentsSource, outages: OutagesSource, journal: JournalSource, standIns: StandInsSource, away: AwaySource, error: String?, onTask: (Long) -> Unit, onSignedOut: (Exception) -> Unit) {
     val rights = modules.firstOrNull { it.id == panel.section }?.capabilities.orEmpty()
     Column(Modifier.fillMaxSize()) {
         error?.let { Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("panel_error")) { ErrorMessage(it) } }
@@ -101,6 +105,8 @@ internal fun PanelScreen(panel: PanelState, modules: List<StaffModule>, resident
             card?.page == PanelPage.STAND_IN_FORM -> StandInFormScreen(panel, card.id, standIns, onSignedOut)
             card?.page == PanelPage.STAND_IN_ORDER -> DeputyOrderScreen(panel, card.id, standIns, onSignedOut)
             card?.page == PanelPage.POWER_FORM -> PowerFormScreen(panel, standIns, onSignedOut)
+            card?.page == PanelPage.HANDOUT -> HandoutScreen(panel, card.id, away, onSignedOut)
+            panel.section == AWAY_SECTION -> AwayScreen(panel, away, onSignedOut)
             panel.section == STAND_INS_SECTION -> StandInsScreen(panel, standIns, givesPowers = "standins.all" in rights, onSignedOut)
             panel.section == OUTAGES_SECTION -> OutagesScreen(panel, outages, rights, onSignedOut)
             panel.section == JOURNAL_SECTION -> JournalScreen(panel, journal, wholeOrg = "journal.all" in rights, onTask, onSignedOut)
