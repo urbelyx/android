@@ -1834,8 +1834,10 @@ fun WorkApp(
             val wordsStuck = rememberWordsStuck(if (staffSession != null) staffPendingSummary else pendingSummary, selected?.application?.id ?: foremanSelected?.id, offlineMode)
             val offlineNotice: (@Composable () -> Unit)? = foremanSelected?.takeIf { offlineMode }?.let { opened -> @Composable { SavedCardNotice(cardAt, cardWhole, wordsStuck, opened.departmentPhone) } }
             val alarmNotSent: (@Composable () -> Unit)? = foremanSelected?.takeIf { wordsStuck }?.let { opened -> @Composable { DangerByPhone(stuck = true, departmentPhone = opened.departmentPhone) } }
+            // Под открытым разделом очереди не видно: её обновление кнопок здесь не двигает и нажатие отнимать не должно.
+            val queueRows = if (panel.shownTo(staffSession?.id?.toString()) && foremanSelected == null) null else applications.rows() to foremanApplications.rows()
             val places = listOf(signals.mine.look(), signals.ofTask.look(), signals.list?.look(), signals.stale, signals.error, signals.notice,
-                offers.items.map { it.key }, applications.rows(), foremanApplications.rows(), handoverInbox.map { it.id to it.state }, workersList.map { it.id },
+                offers.items.map { it.key }, queueRows, handoverInbox.map { it.id to it.state }, workersList.map { it.id },
                 reports.waiting.map { it.id }, reports.ofTask.map { it.id }, selected?.application?.status, foremanSelected?.let { it.status to it.priority },
                 error, notice, handoverNotice, offlineMode, wordsStuck, panel.look())
             Box(Modifier.fillMaxSize().padding(insets).settledTaps(screenKey, places)) {
