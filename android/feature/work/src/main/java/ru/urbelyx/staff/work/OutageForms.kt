@@ -71,7 +71,7 @@ private const val HOUSE_QUERY_MIN = 3
 
 /** Прокручиваемая форма с ошибкой и главной кнопкой внизу: причина отказа видна, не листая. */
 @Composable
-private fun FormPage(error: String?, button: String, tag: String, enabled: Boolean, onSend: () -> Unit, underError: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
+internal fun FormPage(error: String?, button: String, tag: String, enabled: Boolean, onSend: () -> Unit, underError: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.navigationBars).imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).testTag("outage_form"), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
         error?.let { Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("outage_error")) { ErrorMessage(it) } }
@@ -271,7 +271,7 @@ private fun PartFields(place: PickedPlace, enabled: Boolean, hint: String, onCha
 
 /** Короткий выбор одного из нескольких, весь на виду. */
 @Composable
-private fun Choice(title: String, items: List<Pair<String, String>>, chosen: String, enabled: Boolean, tag: String, onPick: (String) -> Unit) {
+internal fun Choice(title: String, items: List<Pair<String, String>>, chosen: String, enabled: Boolean, tag: String, onPick: (String) -> Unit) {
     SectionTitle(title)
     Panel { items.forEach { (id, text) -> RadioRow(text, id == chosen, enabled, "${tag}_$id") { onPick(id) } } }
 }

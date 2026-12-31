@@ -163,6 +163,7 @@ class StaffMobileApi(
     private val accounts = CoreAccounts(http)
     private val outages = CoreOutages(http)
     private val journal = CoreJournal(http)
+    private val standIns = CoreStandIns(http)
     private val houseInfo = CoreHouseInfo(http)
 
     fun login(login: String, password: String, totp: String, deviceLabel: String = "Urbelyx Staff Android"): StaffMobileSession {
@@ -356,6 +357,18 @@ class StaffMobileApi(
     fun journal(token: String, filter: JournalFilter, cursor: String? = null): JournalPage = journal.page(token, filter, cursor)
     /** Имена сотрудников по номеру: для отбора и подписей журнала. */
     fun staffNames(token: String): List<Pair<String, String>> = http.json("GET", "/people", token).optJSONArray("items").objects().map { it.getString("id") to it.optString("name") }
+
+    // --- Раздел «Замещения»: кто отвечает за службы, заместители, приёмка и полномочия по отключениям. ---
+
+    fun serviceDuties(token: String): List<ServiceDuty> = standIns.services(token)
+    fun serviceStandIns(token: String, serviceId: String): ServiceStandIns = standIns.card(token, serviceId)
+    fun createStandIn(token: String, serviceId: String, fields: StandInFields) = standIns.create(token, serviceId, fields)
+    fun endStandIn(token: String, serviceId: String, id: String, reason: String) = standIns.end(token, serviceId, id, reason)
+    fun setDeputyOrder(token: String, serviceId: String, personIds: List<String>, reason: String) = standIns.setOrder(token, serviceId, personIds, reason)
+    fun outagePowers(token: String): List<StandInRow> = standIns.powers(token)
+    fun staffMembers(token: String): List<StaffMember> = standIns.members(token)
+    fun giveOutagePower(token: String, fields: StandInFields, serviceId: String?, toDeputy: Boolean) = standIns.givePower(token, fields, serviceId, toDeputy)
+    fun endOutagePower(token: String, id: String, reason: String) = standIns.endPower(token, id, reason)
 
     // --- Раздел «Отключения». ---
 

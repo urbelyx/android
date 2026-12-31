@@ -112,13 +112,13 @@ private fun JournalLine(row: JournalRow, detail: String, onTask: (Long) -> Unit)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DayRow(label: String, value: String, tag: String, onChange: (String) -> Unit) {
+internal fun DayRow(label: String, value: String, tag: String, empty: String = "Не важно", enabled: Boolean = true, onChange: (String) -> Unit) {
     var picking by rememberSaveable { mutableStateOf(false) }
-    ValueRow(label, if (value.isEmpty()) "Не важно" else panelDay(value), true, tag) { picking = true }
+    ValueRow(label, if (value.isEmpty()) empty else panelDay(value), enabled, tag) { picking = true }
     if (!picking) return
     val start = runCatching { LocalDate.parse(value) }.getOrNull() ?: StaffLanguage.clock().atZone(ZoneId.systemDefault()).toLocalDate()
     val dates = rememberDatePickerState(initialSelectedDateMillis = start.toEpochDay() * DAY_MS)
     DatePickerDialog(onDismissRequest = { picking = false },
         confirmButton = { TextButton(onClick = { picking = false; dates.selectedDateMillis?.let { onChange(LocalDate.ofEpochDay(Math.floorDiv(it, DAY_MS)).toString()) } }) { Text("Готово") } },
-        dismissButton = { TextButton(onClick = { picking = false; onChange("") }) { Text("Не важно") } }) { DatePicker(dates) }
+        dismissButton = { TextButton(onClick = { picking = false; onChange("") }) { Text(empty) } }) { DatePicker(dates) }
 }

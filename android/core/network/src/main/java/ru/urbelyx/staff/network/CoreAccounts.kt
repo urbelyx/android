@@ -7,8 +7,9 @@ data class AccountRow(val id: String, val number: String, val houseId: String?, 
 data class AccountList(val items: List<AccountRow>, val total: Int)
 /** [kind]: mobile, landline, other. */
 data class AccountPhone(val number: String, val kind: String)
-data class AccountDebt(val amount: Double, val months: Int, val powerOffSince: String?)
-data class AccountReceipt(val period: String, val toPay: Double, val charged: Double?)
+/** [amount] пуст — сумма скрыта по правам, а не ноль. */
+data class AccountDebt(val amount: Double?, val months: Int, val powerOffSince: String?)
+data class AccountReceipt(val period: String, val toPay: Double?, val charged: Double?)
 data class AccountPayment(val paidOn: String, val amount: Double, val channel: String?)
 data class AccountMeter(
     val id: String, val service: String, val serialNumber: String?, val nextVerificationOn: String?, val overdue: Boolean,
@@ -27,7 +28,7 @@ data class AccountCard(
 /** Карточка дома (`GET /houses/{id}/card`): только числа и заявки, без личных данных. */
 data class HouseCard(
     val id: String, val address: String, val serviceName: String?, val floors: Int?, val entrances: Int?, val builtYear: Int?,
-    val accounts: Int, val debtorAccounts: Int, val debtorAmount: Double, val metersOverdue: Int, val openTasks: Int, val tasks: List<PlaceTask>,
+    val accounts: Int, val debtorAccounts: Int, val debtorAmount: Double?, val metersOverdue: Int, val openTasks: Int, val tasks: List<PlaceTask>,
 )
 
 /** Привязка жителя из бота к счёту: телефон не совпал, решает сотрудник (право accounts.confirm). */
@@ -57,8 +58,8 @@ internal class CoreAccounts(private val http: CoreHttp) {
             row = row(json), serviceName = json.coreText("serviceName"), entrance = json.coreText("entrance"), floor = json.coreText("floor"),
             payerName = json.coreText("payerName"), payerDeceased = json.optBoolean("payerDeceased"),
             phones = json.optJSONArray("phones").objects().map { AccountPhone(it.optString("number"), it.optString("kind")) },
-            debt = json.optJSONObject("debt")?.let { AccountDebt(it.optDouble("amount", 0.0), it.optInt("months"), it.coreText("powerOffSince")) },
-            receipt = json.optJSONObject("receipt")?.let { AccountReceipt(it.optString("period"), it.optDouble("toPay", 0.0), if (it.isNull("charged")) null else it.optDouble("charged", 0.0)) },
+            debt = json.optJSONObject("debt")?.let { AccountDebt(it.sum("amount"), it.optInt("months"), it.coreText("powerOffSince")) },
+            receipt = json.optJSONObject("receipt")?.let { AccountReceipt(it.optString("period"), it.sum("toPay"), it.sum("charged")) },
             payments = json.optJSONArray("payments").objects().map { AccountPayment(it.optString("paidOn"), it.optDouble("amount", 0.0), it.coreText("channel")) },
             meters = json.optJSONArray("meters").objects().map {
                 val last = it.optJSONObject("lastReading")
@@ -75,7 +76,7 @@ internal class CoreAccounts(private val http: CoreHttp) {
         return HouseCard(
             id = json.getString("id"), address = json.optString("address"), serviceName = json.coreText("serviceName"),
             floors = json.count("floors"), entrances = json.count("entrances"), builtYear = json.count("builtYear"), accounts = json.optInt("accounts"),
-            debtorAccounts = debtors?.optInt("accounts") ?: 0, debtorAmount = debtors?.optDouble("amount", 0.0) ?: 0.0,
+            debtorAccounts = debtors?.optInt("accounts") ?: 0, debtorAmount = debtors?.sum("amount"),
             metersOverdue = json.optInt("metersOverdue"), openTasks = json.optInt("openTasks"), tasks = tasks(json),
         )
     }
@@ -102,6 +103,8 @@ internal class CoreAccounts(private val http: CoreHttp) {
     private fun tasks(json: JSONObject) = json.optJSONArray("tasks").objects().map {
         PlaceTask(it.optString("id"), if (it.isNull("number")) null else it.optLong("number"), it.optString("title"), it.optString("status"), it.optString("createdAt"))
     }
+
+    private fun JSONObject.sum(name: String): Double? = if (isNull(name)) null else optDouble(name, 0.0)
 
     private fun JSONObject.count(name: String): Int? = if (isNull(name)) null else optInt(name)
 
