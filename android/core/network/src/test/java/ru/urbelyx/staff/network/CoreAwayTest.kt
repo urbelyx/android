@@ -15,6 +15,7 @@ import ru.urbelyx.staff.network.CoreStub.Companion.SERVICE
 class CoreAwayTest {
     private val other = "55555555-5555-4555-8555-555555555555"
     private val now = Instant.parse("2030-01-02T07:00:00Z")
+    // Свои номера: приложение помнит, какой номер у какой заявки, и общий с другими проверками 41 сбил бы их.
     private fun task(number: Int, service: String = SERVICE, extra: String = "") =
         """{"id":"11111111-1111-4111-8111-${number.toString().padStart(12, '0')}","number":$number,"version":3,"title":"Течь","serviceId":"$service","assigneeId":"$PERSON","status":"assigned","dueAt":"2030-01-01T10:00:00Z"$extra}"""
 
@@ -22,7 +23,7 @@ class CoreAwayTest {
         "GET /me" to (200 to CoreStub.me("tasks.assign" to scope, "tasks.view" to "org")),
         "GET /people" to (200 to """{"items":[{"id":"$PERSON","name":"Пётр","active":true,"availability":"$available","specialties":["plumber"]},{"id":"$ME","name":"Иван","active":true,"availability":"available","specialties":["plumber","x"]}]}"""),
         "GET /absences" to (200 to """{"items":[]}"""),
-        "GET /tasks" to (200 to """{"items":[${task(41)},${task(42, other)},${task(43, extra = ""","quiet":true""")}],"total":3,"nextCursor":null}"""),
+        "GET /tasks" to (200 to """{"items":[${task(9141)},${task(9142, other)},${task(9143, extra = ""","quiet":true""")}],"total":3,"nextCursor":null}"""),
         "GET /people/specialties" to (200 to """{"items":[{"code":"plumber","title":"Сантехник"}]}"""),
         "GET /tasks/workload" to (workload ?: (200 to """{"items":[{"personId":"$ME","name":"Иван","onDuty":true,"open":2,"waiting":1,"absent":false},{"personId":"$PERSON","name":"Пётр","open":3,"absent":false},{"personId":"$other","name":"Анна","open":0,"absent":true}]}""")),
     )).also { CoreSessions.forget(token) }
@@ -31,9 +32,9 @@ class CoreAwayTest {
         val stub = stub("a1")
         val held = StaffMobileApi(ROOT) { stub.open(it) }.awayHeld("a1").single()
         // Чужая служба и «тихая» заявка из прошлого не показаны.
-        assertEquals(listOf(41L), held.tasks.map { it.id }); assertEquals("offline", held.person.reason); assertNull(held.person.until)
+        assertEquals(listOf(9141L), held.tasks.map { it.id }); assertEquals("offline", held.person.reason); assertNull(held.person.until)
         val org = stub("a2", scope = "org")
-        assertEquals(listOf(41L, 42L), StaffMobileApi(ROOT) { org.open(it) }.awayHeld("a2").single().tasks.map { it.id })
+        assertEquals(listOf(9141L, 9142L), StaffMobileApi(ROOT) { org.open(it) }.awayHeld("a2").single().tasks.map { it.id })
     }
 
     @Test fun nobodyIsAwaySoTasksAreNotAsked() {
@@ -57,7 +58,7 @@ class CoreAwayTest {
     @Test fun takersAreThoseWhoCanWork() {
         val stub = stub("a4")
         val handout = StaffMobileApi(ROOT) { stub.open(it) }.handout("a4", PERSON)
-        assertEquals("Пётр", handout.personName); assertEquals(listOf(41L), handout.tasks.map { it.id })
+        assertEquals("Пётр", handout.personName); assertEquals(listOf(9141L), handout.tasks.map { it.id })
         val taker = handout.takers.values.single()!!.single()
         assertEquals("Иван", taker.name); assertEquals(listOf("Сантехник"), taker.skills); assertEquals(2 to 1, taker.open to taker.waiting); assertTrue(taker.onDuty)
         assertTrue(stub.paths().any { "assigneeId=$PERSON" in it && "status=in_progress" in it })
