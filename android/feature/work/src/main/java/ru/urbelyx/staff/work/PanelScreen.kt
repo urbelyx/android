@@ -79,7 +79,8 @@ internal fun PanelTopBar(panel: PanelState, modules: List<StaffModule>, name: St
         PanelPage.STAND_IN_ORDER -> "Порядок замещения"
         PanelPage.POWER_FORM -> "Дать полномочие"
         PanelPage.HANDOUT -> "Раздать заявки"
-        null -> modules.firstOrNull { it.id == panel.section }?.title.orEmpty()
+        // «Заявки отсутствующих» в шапку не помещается даже обычным шрифтом; полное название — в меню.
+        null -> if (panel.section == AWAY_SECTION) "Отсутствующие" else modules.firstOrNull { it.id == panel.section }?.title.orEmpty()
     }
     StateTopBar(title, name.takeIf { card == null }, network, onNetwork = onNetwork, onBack = if (card != null) ({ panel.back() }) else null, backTag = "panel_back",
         onMenu = onMenu.takeIf { card == null }) {

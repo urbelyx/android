@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -310,7 +311,7 @@ internal fun ValueRow(label: String, value: String, enabled: Boolean, tag: Strin
             Text(value, color = p.ink, fontSize = 16.sp, lineHeight = 22.sp)
             if (below) change()
         }
-        if (!below) change()
+        if (!below) { Spacer(Modifier.width(12.dp)); change() }
     }
 }
 

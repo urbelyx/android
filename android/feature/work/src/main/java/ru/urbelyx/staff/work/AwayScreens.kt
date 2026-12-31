@@ -50,7 +50,8 @@ internal fun AwayNote(state: AwayState, onOpen: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text("Исполнителя нет, а заявки за ним: ${AwayTexts.summary(held.flatMap { it.tasks })}", color = p.ink, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
-        Text("Сами они другому не перейдут. Раздать", color = p.ink, fontSize = 14.sp, lineHeight = 20.sp)
+        Text("Сами они другому не перейдут.", color = p.ink, fontSize = 14.sp, lineHeight = 20.sp)
+        Text("Раздать", color = p.ink, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
