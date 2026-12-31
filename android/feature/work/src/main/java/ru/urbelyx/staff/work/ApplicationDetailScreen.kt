@@ -164,6 +164,7 @@ fun DetailScreen(
             Text("Срок истёк: ${formatWorkDeadline(task.dueAt)}", Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.danger.copy(alpha = .1f)).padding(14.dp), color = p.danger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
         task.wait?.let { item(key = "wait_mark") { WaitMark(it) } }
+        if (task.partner.isNotBlank()) item(key = "partner_mark") { PartnerMark(task.partner) }
         if (attachmentCount > 0) item {
             Text(stringResource(R.string.staff_local_and_uploaded_photos, attachmentCount), Modifier.padding(horizontal = 4.dp), color = p.muted, fontSize = 13.sp)
         }

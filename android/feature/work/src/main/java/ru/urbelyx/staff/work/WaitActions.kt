@@ -91,6 +91,14 @@ internal fun WaitMark(wait: TaskWait) {
     }
 }
 
+/** Работу делает другая организация: заявка открыта и остаётся у службы. */
+@Composable
+internal fun PartnerMark(partner: String) {
+    val p = staffPalette
+    Text("Работу делает $partner. Результат проверяем мы.", Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.muted.copy(alpha = .12f)).padding(14.dp).testTag("partner_mark"),
+        color = p.ink, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+}
+
 /**
  * «Отложить», а у отложенной — «Продолжить» и «Изменить день». Форма открывается прямо в карточке, а не окном:
  * случайное касание мимо не прячет набранное. Пока ядро не ответило, форма остаётся: при отказе или обрыве всё на месте.
