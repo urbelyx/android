@@ -108,6 +108,11 @@ internal object CoreSessions {
             }, title = "Отключения", icon = "megaphone", order = 42, screen = "panel"))
             // «Журнал» (GET /journal): начальник видит записи своих служб, директор, кадры и администратор — всей организации.
             if (grants.containsKey("journal.view")) add(StaffModule(CoreJournal.ID, 1, buildSet { add("journal.read"); if ("org" in grants["journal.view"].orEmpty()) add("journal.all") }, title = "Журнал", icon = "archive", order = 80, screen = "panel"))
+            // «Замещения» (GET /services/{id}/responsible): право services.view. Исполнителю раздел не показываем: назначать ему нечего.
+            if (grants.containsKey("services.view") && !isWorker(me)) add(StaffModule(CoreStandIns.ID, 1, buildSet {
+                add("standins.read")
+                if ("org" in grants["standins.manage"].orEmpty()) add("standins.all")
+            }, title = "Замещения", icon = "people", order = 44, screen = "panel"))
             // Подсказки ИИ (GET /ai/suggestions, решение — tasks.assign): галочка организации aiSuggestions.
             if (grants.containsKey("tasks.assign") && feature(me, "aiSuggestions")) add(StaffModule("ai", 1, setOf("ai.read")))
         }

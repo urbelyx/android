@@ -76,7 +76,7 @@ class JournalScreenTest {
                 StaffUiTheme(dark = dark) {
                     Column(Modifier.fillMaxSize().background(staffPalette.canvas)) {
                         PanelTopBar(panel, modules, "Иван Примеров", HeaderNetwork(false, false, 0, 0), {}, {})
-                        PanelScreen(panel, modules, FakeResidents(), FakeOutages(), source, null, { tasks += it }, { throw AssertionError(it) })
+                        PanelScreen(panel, modules, FakeResidents(), FakeOutages(), source, FakeStandIns(), null, { tasks += it }, { throw AssertionError(it) })
                     }
                 }
             }
