@@ -43,6 +43,7 @@ import ru.urbelyx.staff.network.HandoverService
 import ru.urbelyx.staff.network.NewTaskOptions
 import ru.urbelyx.staff.network.WorkTypeChoice
 import ru.urbelyx.staff.network.WorkerAbsence
+import ru.urbelyx.staff.offline.PendingStaffCommandEntity
 
 /** Срок отсутствия в карточке человека и вид работ нераспознанной заявки. Все люди и адреса выдуманы. */
 @RunWith(RobolectricTestRunner::class)
@@ -76,6 +77,17 @@ class ScheduleAndClassifyTest {
         assertNull(absenceMove(sick, "04.01.2030", ural).day)
         assertTrue(absenceMove(sick, "31.12.2029", ural).problem!!.contains("раньше начала"))
         assertNull(absenceMove(sick, "8 января", ural).day)
+    }
+
+    /** Без связи срок меняют дважды: второе изменение сверяется с первым, отказанное не считается, убранная отметка не видна. */
+    @Test fun unsentChangesAreCounted() {
+        fun command(action: String, body: String, error: String? = null) = PendingStaffCommandEntity(action + body, "p", "POST", "/workers/31/$action", body, "", 0, error)
+        val moved = command("absenceend", """{"absenceId":"a1","to":"2030-01-08","expectedEndsAt":"x"}""")
+        val shown = withUnsent(listOf(sick, leave), listOf(command("availability", "{}"), moved))!!
+        assertEquals("2030-01-09T00:00:00+05:00", shown[0].endsAt); assertEquals(leave, shown[1])
+        assertEquals(listOf(sick, leave), withUnsent(listOf(sick, leave), listOf(moved.copy(error = "Срок уже изменили"))))
+        assertEquals(listOf(leave), withUnsent(listOf(sick, leave), listOf(moved, command("absenceremove", """{"absenceId":"a1"}"""))))
+        assertNull(withUnsent(null, listOf(moved)))
     }
 
     /** Формы листаются сами, поэтому общей прокрутки вокруг нет. */

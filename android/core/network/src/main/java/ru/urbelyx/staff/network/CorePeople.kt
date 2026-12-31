@@ -2,9 +2,6 @@ package ru.urbelyx.staff.network
 
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
 
 /** Сотрудники и службы ядра в виде исполнителей и подразделений старого приложения. */
@@ -95,7 +92,7 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
             "specialties" -> http.json("PUT", "/people/$person/specialties", token, JSONObject().put("specialties", body.optJSONArray("specialties") ?: JSONArray()), key)
             "absence" -> http.json("POST", "/absences", token, JSONObject().put("personId", person)
                 .put("kind", body.optString("kind").let { if (it == "sick") "sick" else "vacation" })
-                .put("startsAt", dayStart(body.optString("from"))).put("endsAt", dayStart(body.optString("to"), plusDays = 1))
+                .put("startsAt", coreDayStart(body.optString("from"))).put("endsAt", coreDayStart(body.optString("to"), plusDays = 1))
                 .apply { body.coreText("note")?.let { put("note", it) } }, key)
             "absenceend" -> moveAbsence(token, body, key)
             "absenceremove" -> try { http.json("DELETE", "/absences/${CoreHttp.q(body.getString("absenceId"))}", token, idempotencyKey = key) }
@@ -113,7 +110,7 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
      */
     private fun moveAbsence(token: String, body: JSONObject, key: String): JSONObject = try {
         http.json("PATCH", "/absences/${CoreHttp.q(body.getString("absenceId"))}", token,
-            JSONObject().put("endsAt", dayStart(body.getString("to"), plusDays = 1)).put("expectedEndsAt", body.getString("expectedEndsAt")), key)
+            JSONObject().put("endsAt", coreDayStart(body.getString("to"), plusDays = 1)).put("expectedEndsAt", body.getString("expectedEndsAt")), key)
     } catch (refusal: WorkerApiException) {
         when (refusal.status) {
             409 -> throw WorkerApiException(422, "Срок уже изменили, пока вы его смотрели. Проверьте новый и повторите.", "end_changed")
@@ -196,9 +193,6 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
     }.getOrDefault(emptyMap()).also { specialtiesCache[token] = it }
 
     /** Начало дня (дата YYYY-MM-DD) в поясе телефона, в виде времени для ядра. Секунды нужны: без них ядро отвечает 400, а toString их опускает. */
-    private fun dayStart(date: String, plusDays: Long = 0): String =
-        LocalDate.parse(date).plusDays(plusDays).atStartOfDay(ZoneId.systemDefault()).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
-
     private companion object {
         val servicesCache = ConcurrentHashMap<String, List<JSONObject>>()
         val specialtiesCache = ConcurrentHashMap<String, Map<String, String>>()

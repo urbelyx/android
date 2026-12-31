@@ -277,7 +277,7 @@ fun WorkerCardScreen(
                         }
                     }
                 }
-                if (canSchedule) AbsenceList(card.absences, enabled = !busy, onAbsenceEnd, onAbsenceRemove)
+                if (canSchedule) AbsenceList(withUnsent(card.absences, pending), enabled = !busy, onAbsenceEnd, onAbsenceRemove)
                 if (canSchedule) Button(onClick = { absence = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("worker_absence"), shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent)) { Text("Отпуск или больничный…", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
             }

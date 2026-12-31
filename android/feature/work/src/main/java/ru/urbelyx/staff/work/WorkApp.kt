@@ -54,6 +54,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -1099,14 +1100,23 @@ fun WorkApp(
         workerCard = withContext(Dispatchers.IO) { activeApi.worker(activeToken, id) }
     }
     // Вернулись из заявки в карточку человека: заявку могли передать или закрыть, список перечитываем. Без связи остаётся прежний.
-    LaunchedEffect(foremanSelected == null) {
-        val opened = workerCard?.worker?.id
-        if (foremanSelected != null || opened == null) return@LaunchedEffect
-        val activeApi = staffApi ?: return@LaunchedEffect
-        val activeToken = token ?: return@LaunchedEffect
+    suspend fun refreshOpenWorker() {
+        val opened = workerCard?.worker?.id ?: return
+        val activeApi = staffApi ?: return
+        val activeToken = token ?: return
         val fresh = try { withContext(Dispatchers.IO) { activeApi.worker(activeToken, opened) } }
-        catch (failure: Exception) { if (failure is CancellationException) throw failure; return@LaunchedEffect }
+        catch (failure: Exception) { if (failure is CancellationException) throw failure; return }
         if (workerCard?.worker?.id == opened) workerCard = fresh
+    }
+    LaunchedEffect(foremanSelected == null) { if (foremanSelected == null) refreshOpenWorker() }
+    // Сохранённое без связи ушло, пока карточка открыта: показываем, что стало у ядра. Отправленное сразу перечитывает runWorkerCommand.
+    LaunchedEffect(workerCard?.worker?.id) {
+        val id = workerCard?.worker?.id ?: return@LaunchedEffect
+        var before = 0
+        snapshotFlow { pendingStaffCommands.count { it.error == null && it.path.startsWith("/workers/$id/") } }.collect { now ->
+            if (now < before && !busy) refreshOpenWorker()
+            before = now
+        }
     }
     /**
      * Команда раздела «Исполнители»: сначала сохраняется на телефоне с ключом повтора, потом отправляется сразу;
@@ -1120,7 +1130,13 @@ fun WorkApp(
         busy = true; error = null; notice = null
         try {
             val key = staffProfileKey ?: offlineRepository.staffProfileKey(baseUrl, profile.id).also { staffProfileKey = it }
+            // Прежние действия с этим человеком ещё не ушли: новое встаёт за ними, вперёд них его отправлять нельзя.
+            val behind = withContext(Dispatchers.IO) { offlineRepository.pendingCommands(key).any { it.error == null && it.path.substringBeforeLast('/') == path.substringBeforeLast('/') } }
             val queued = withContext(Dispatchers.IO) { offlineRepository.queueStaffCommand(key, method, path, body?.toString().orEmpty(), label) }
+            if (behind) {
+                withContext(Dispatchers.IO) { ru.urbelyx.staff.offline.StaffCommandSyncWorker.sendNow(appContext, key, profile.id, appVersionName) }
+                notice = appContext.getString(R.string.staff_saved_offline_will_send); return
+            }
             try {
                 val result = withContext(Dispatchers.IO) { activeApi.command(activeToken, method, path, body, queued.operationId) }
                 withContext(Dispatchers.IO) { offlineRepository.dropStaffCommand(queued) }
