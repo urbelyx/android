@@ -93,10 +93,10 @@ android {
         buildConfigField("String", "PUSH_RUSTORE_PROJECT_ID", quoted(ruStoreProjectId))
     }
     buildTypes {
-        getByName("debug") { buildConfigField("String", "STAFF_SERVER_URL", serverUrlField("https://urbelyx.sky-guide.ru:8443")) }
+        getByName("debug") { buildConfigField("String", "STAFF_SERVER_URL", serverUrlField("https://yadro.sky-guide.ru:8443")) }
         getByName("release") {
             signingConfig = signingConfigs.getByName("staffRelease")
-            buildConfigField("String", "STAFF_SERVER_URL", serverUrlField("https://urbelyx.sky-guide.ru:8443"))
+            buildConfigField("String", "STAFF_SERVER_URL", serverUrlField("https://yadro.sky-guide.ru:8443"))
         }
     }
 
