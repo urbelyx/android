@@ -152,6 +152,8 @@ internal class StandInsState {
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: WorkerApiException) {
+            // 409: записи уже изменил кто-то другой, поэтому показанный список устарел.
+            if (failure.status == 409) changes++
             if (failure.status == 401) signedOut(failure) else error = failure.message
         } catch (_: IOException) {
             // Ответ мог потеряться уже после записи: список перечитываем, чтобы человек увидел, как есть.

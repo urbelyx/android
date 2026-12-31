@@ -223,6 +223,16 @@ class StandInsScreensTest {
         assertEquals("Уже было: регистрировать. Проверьте срок в списке.", panel.standIns.notice)
     }
 
+    /** Назначение уже прекратили в панели: говорим об этом и перечитываем список, а не оставляем его «действующим». */
+    @Test fun refusalBecauseSomeoneElseChangedItReloadsTheList() {
+        openService(); show(); ready("standin_end_r1"); val before = source.asked.count { it == "card s1" }
+        source.fail = WorkerApiException(409, "Это назначение уже закончилось", "already_ended")
+        compose.onNodeWithTag("standin_end_r1").performScrollTo().performClick(); ready("standin_end_yes")
+        compose.onNodeWithTag("standin_reason").performTextInput("Вышел"); compose.onNodeWithTag("standin_end_yes").performScrollTo().performClick()
+        until { source.asked.count { it == "card s1" } > before }
+        assertEquals("Это назначение уже закончилось", panel.standIns.error)
+    }
+
     @Test fun draftSurvivesRecreation() {
         openForm(); panel.standIns.edit("s1") { copy(person = "p2", to = "2030-01-10", reason = "Приказ 8") }
         val again = PanelState.Saver.restore(with(PanelState.Saver) { SaverScope { true }.save(panel) }!!)!!
