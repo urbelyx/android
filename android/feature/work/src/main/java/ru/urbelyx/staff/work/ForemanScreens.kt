@@ -287,6 +287,7 @@ fun ForemanApplicationScreen(
                 Panel {
                     InfoField(stringResource(R.string.staff_address), application.address)
                     if (application.description.isNotBlank()) InfoField(stringResource(R.string.staff_description), application.description)
+                    if (application.transferReason.isNotBlank()) InfoField("Почему передали", application.transferReason)
                     AssigneeLine(application, pendingAssignee)
                     if (application.dueAt.isNotBlank()) InfoField(stringResource(R.string.staff_due_date), StaffLanguage.dateTime(context, application.dueAt))
                     if (application.departmentName.isNotBlank()) InfoField(stringResource(R.string.staff_department), application.departmentName)

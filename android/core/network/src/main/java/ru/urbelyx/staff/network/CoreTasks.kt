@@ -139,6 +139,7 @@ internal class CoreTasks(private val http: CoreHttp) {
             residentReachable = fromChat(task),
             seenContent = seen(task),
             residentPhone = task.coreText("applicantPhone").orEmpty(),
+            transferReason = task.coreText("transferReason").orEmpty(),
             wait = TaskWait.fromJson(task.optJSONObject("wait")),
             partner = task.optJSONObject("partnerWork")?.coreText("partnerTitle").orEmpty(),
         )
@@ -180,6 +181,7 @@ internal class CoreTasks(private val http: CoreHttp) {
             handover = CoreHandovers.ofApplication(task),
             dispatch = runningDispatch(task),
             residentPhone = task.coreText("applicantPhone").orEmpty(),
+            transferReason = task.coreText("transferReason").orEmpty(),
             fieldWork = FieldWork.fromJson(task.optJSONObject("fieldWork")),
             version = task.optInt("version", 0).takeIf { it > 0 },
             doneAt = task.coreText("doneAt").orEmpty(),

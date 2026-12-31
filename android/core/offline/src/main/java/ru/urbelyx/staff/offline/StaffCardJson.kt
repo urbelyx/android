@@ -31,7 +31,7 @@ internal object StaffCardJson {
 
     private fun application(a: ForemanApplication, withPhone: Boolean): JSONObject = a.toJson()
         .put("closureType", a.closureType ?: JSONObject.NULL).put("residentReachable", a.residentReachable)
-        .put("seenContent", a.seenContent).put("residentAnswer", a.residentAnswer)
+        .put("seenContent", a.seenContent).put("residentAnswer", a.residentAnswer).put("transferReason", a.transferReason)
         .put("dangerEnds", JSONArray(a.dangerEnds.map { JSONObject().put("resolved", it.resolved).put("titles", JSONArray(it.titles)).put("by", it.by).put("at", it.at) }))
         .apply {
             if (withPhone) put("residentPhone", a.residentPhone)
@@ -40,7 +40,7 @@ internal object StaffCardJson {
         }
 
     private fun application(row: JSONObject): ForemanApplication = StaffListCache.parseApplication(row).copy(
-        closureType = row.text("closureType"), residentReachable = row.optBoolean("residentReachable"), seenContent = row.optString("seenContent"), residentAnswer = row.optString("residentAnswer"),
+        closureType = row.text("closureType"), residentReachable = row.optBoolean("residentReachable"), seenContent = row.optString("seenContent"), residentAnswer = row.optString("residentAnswer"), transferReason = row.optString("transferReason"),
         dangerEnds = row.getJSONArray("dangerEnds").rows().map { end ->
             DangerEnd(end.getBoolean("resolved"), end.getJSONArray("titles").let { t -> (0 until t.length()).map(t::getString) }, end.getString("by"), end.getString("at"))
         },

@@ -37,6 +37,8 @@ data class WorkerApplication(
     val wait: TaskWait? = null,
     /** Работу делает другая организация, заявка при этом открыта: результат проверяем мы. Пусто — делаем сами. */
     val partner: String = "",
+    /** Почему заявку передали в эту службу. Пусто — не передавали. У сохранённой на телефоне копии пусто. */
+    val transferReason: String = "",
 )
 
 data class WorkerAttachment(val id: Long, val url: String, val clientOperationId: String? = null)

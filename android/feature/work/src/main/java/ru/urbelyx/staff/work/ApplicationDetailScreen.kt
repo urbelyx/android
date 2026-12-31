@@ -176,6 +176,7 @@ fun DetailScreen(
             Panel {
                 InfoField(stringResource(R.string.staff_address), task.address.ifBlank { stringResource(R.string.staff_address_unavailable) })
                 if (task.description.isNotBlank()) InfoField(stringResource(R.string.staff_description), task.description)
+                if (task.transferReason.isNotBlank()) InfoField("Почему передали", task.transferReason)
                 if (task.dueAt.isNotBlank() && !overdue) InfoField(stringResource(R.string.staff_due_date), formatWorkDeadline(task.dueAt))
                 if (task.departmentName.isNotBlank()) InfoField(stringResource(R.string.staff_department), task.departmentName)
                 if (details.attachments.isNotEmpty()) InfoField("Фото", stringResource(R.string.staff_photos_in_application, details.attachments.size))
