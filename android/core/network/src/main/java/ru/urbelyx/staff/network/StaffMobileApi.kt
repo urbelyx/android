@@ -24,6 +24,10 @@ data class StaffMobileSession(
     fun canEverywhere(capability: String, departmentIds: List<Long>): Boolean =
         capability in capabilities && departmentIds.all { capability in capabilitiesIn(it) }
 
+    /** Право хватает в одной из служб сотрудника: где нельзя, ядро ответит по каждой заявке отдельно. */
+    fun canAnywhere(capability: String, departmentIds: List<Long>): Boolean =
+        capability in capabilities && departmentIds.any { capability in capabilitiesIn(it) }
+
     fun hasModule(id: String): Boolean = modules.any { it.id == id }
 }
 
@@ -65,7 +69,7 @@ data class StaffAssignee(
     val id: Long, val name: String, val departmentId: Long, val available: Boolean, val availabilityLabel: String,
     /** available | busy | leave | sick | travel | offline — тот же workerState, что в модуле workers (Core #363); null у старого Core. */
     val state: String? = null,
-    /** Готовая подпись сервера: «Свободен», «Занят: 3 в работе», «В отпуске до 25.11». */
+    /** Готовая подпись сервера: «Свободен», «3 заявки», «В отпуске до 25.11». */
     val statusLabel: String? = null,
     /** Последний день записи календаря, YYYY-MM-DD; null — без срока. */
     val statusUntil: String? = null,

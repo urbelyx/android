@@ -1078,6 +1078,16 @@ fun WorkApp(
         val activeToken = token ?: return
         workerCard = withContext(Dispatchers.IO) { activeApi.worker(activeToken, id) }
     }
+    // Вернулись из заявки в карточку человека: заявку могли передать или закрыть, список перечитываем. Без связи остаётся прежний.
+    LaunchedEffect(foremanSelected == null) {
+        val opened = workerCard?.worker?.id
+        if (foremanSelected != null || opened == null) return@LaunchedEffect
+        val activeApi = staffApi ?: return@LaunchedEffect
+        val activeToken = token ?: return@LaunchedEffect
+        val fresh = try { withContext(Dispatchers.IO) { activeApi.worker(activeToken, opened) } }
+        catch (failure: Exception) { if (failure is CancellationException) throw failure; return@LaunchedEffect }
+        if (workerCard?.worker?.id == opened) workerCard = fresh
+    }
     /**
      * Команда раздела «Исполнители»: сначала сохраняется на телефоне с ключом повтора, потом отправляется сразу;
      * без связи её отправит фоновая очередь команд, сервер по ключу не выполнит её дважды.
@@ -2081,6 +2091,8 @@ fun WorkApp(
                         ) else WorkerCardScreen(
                             card = card, canManage = canManage, peers = workersList, specialtiesCatalog = workerSpecialties,
                             pending = workerPending.filter { it.path.startsWith("/workers/${card.worker.id}/") }, busy = busy || loading, error = error, notice = notice,
+                            canHandOut = staffSession!!.canAnywhere("application.update", card.worker.departments.map { it.id }),
+                            onOpenApplication = { number -> openSignalTask(number) },
                             onBack = { workerCard = null; error = null; notice = null },
                             onAvailability = { value -> scope.launch { runWorkerCommand("Доступность: ${card.worker.name}", "POST", "/workers/${card.worker.id}/availability",
                                 org.json.JSONObject().put("availability", value)) { "Доступность сохранена." } } },

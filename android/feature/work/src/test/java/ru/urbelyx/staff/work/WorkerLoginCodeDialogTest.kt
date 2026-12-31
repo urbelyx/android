@@ -69,6 +69,27 @@ class WorkerLoginCodeDialogTest {
         assertEquals(1, asked)
     }
 
+    /** Мастер людьми не управляет, но заявки раздаёт: видит «Передать…» и открывает заявку, а доступность и код входа нет. */
+    @Test fun theMasterHandsOutAndOpensTasksWithoutManagingPeople() {
+        var opened = 0L
+        val peer = worker().copy(id = 32, name = "QA Второй")
+        val task = ru.urbelyx.staff.network.StaffWorkerApplication(101, "№101", "Течь в подвале", "in_progress", null, overdue = false, transferable = true)
+        compose.setContent {
+            MaterialTheme {
+                WorkerCardScreen(card = StaffWorkerCard(worker(), listOf(task)), canManage = false, peers = listOf(peer), specialtiesCatalog = emptyList(),
+                    pending = emptyList(), busy = false, error = null, notice = null, onBack = {}, onAvailability = {}, onAbsence = { _, _, _, _ -> },
+                    onSpecialties = {}, onTransfer = { _, _ -> }, onTestChannel = {}, onUnlinkChannel = {}, onDropPending = {},
+                    canHandOut = true, onOpenApplication = { opened = it })
+            }
+        }
+        compose.onNodeWithTag("worker_card").performScrollToNode(hasTestTag("worker_application_101"))
+        compose.onNodeWithTag("worker_application_101").performClick()
+        assertEquals(101L, opened)
+        assertEquals(1, compose.onAllNodesWithTagCount("worker_transfer"))
+        assertEquals(0, compose.onAllNodesWithTagCount("worker_absence"))
+        assertEquals(0, compose.onAllNodesWithTagCount("worker_login_code"))
+    }
+
     @Test fun noButtonWithoutManageRightOrForADisabledWorker() {
         card(canManage = false)
         assertTrue(compose.onAllNodesWithTagCount("worker_login_code") == 0)

@@ -60,7 +60,7 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
             val label = when {
                 row.optBoolean("offline") -> "Не на связи"
                 absent -> "Отсутствует"
-                row.optInt("open") > 0 -> "Занят: ${row.optInt("open")} в работе"
+                row.optInt("open") > 0 -> tasksHeld(row.optInt("open"))
                 else -> "Свободен"
             } + if (absent) "" else waitingToo(row.optInt("waiting"))
             StaffAssignee(
@@ -147,7 +147,7 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
                 StaffDepartment(CoreIds.number(m.getString("serviceId")), services[m.getString("serviceId")] ?: m.optString("serviceName"))
             },
             state = when { offline -> "offline"; absent -> "leave"; (load?.optInt("open") ?: 0) > 0 -> "busy"; else -> "available" },
-            statusLabel = when { offline -> "Не на связи"; absent -> "Отсутствует"; (load?.optInt("open") ?: 0) > 0 -> "Занят: ${load?.optInt("open")} в работе"; hidden -> "На связи"; else -> "Свободен" } +
+            statusLabel = when { offline -> "Не на связи"; absent -> "Отсутствует"; (load?.optInt("open") ?: 0) > 0 -> tasksHeld(load?.optInt("open") ?: 0); hidden -> "На связи"; else -> "Свободен" } +
                 if (offline || absent) "" else waitingToo(load?.optInt("waiting") ?: 0),
             statusUntil = load?.coreText("absentUntil")?.take(10),
             assignable = !offline && !absent && person.optBoolean("active", true),
