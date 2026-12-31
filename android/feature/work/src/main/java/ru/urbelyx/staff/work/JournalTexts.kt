@@ -5,8 +5,9 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import ru.urbelyx.staff.network.JournalRow
+import ru.urbelyx.staff.network.waitWords
 
-/** Слова журнала: те же, что в панели. Неизвестное действие показываем как есть, чтобы запись не пропала. */
+/** Слова журнала: те же, что в панели. Действие, слов для которого ещё нет, — «Другое действие: заявки»: запись видна, код человеку не показываем. */
 internal object JournalTexts {
     private val ACTION = mapOf(
         "tasks.created" to "Заявка создана", "tasks.create" to "Заявка создана", "tasks.assign" to "Заявка отдана", "tasks.take" to "Взял себе",
@@ -44,6 +45,23 @@ internal object JournalTexts {
         "duty.moved_away" to "Перевод: убраны смены в прежней службе", "worktypes.created" to "Добавлен вид работ", "worktypes.updated" to "Изменён вид работ",
         "houses.merged" to "Объединены повторы домов", "houses.merge_undone" to "Отменено объединение домов", "channel.retry" to "Повторил отправку сообщения", "channel.house_chat_updated" to "Изменён домовой чат",
         "readings.export_built" to "Собран файл показаний", "readings.export_downloaded" to "Скачан файл показаний",
+        "accounts.link_confirmed" to "Подтвердил привязку счёта", "accounts.link_rejected" to "Отказал в привязке счёта", "accounts.link_revoked" to "Снял привязку счёта",
+        "auth.login_approved" to "Подтвердил вход с телефона", "auth.login_denied" to "Отклонил вход с телефона", "org.created" to "Заведена организация",
+        "readings.accepted" to "Принял показание", "readings.rejected" to "Отклонил показание", "readings.export_checked" to "Проверил файл показаний",
+        "readings.export_discarded" to "Отменил файл показаний", "signals.step" to "Сигнал отправлен ответственным", "signals.no_progress" to "Сигнал повторён: дело не сдвинулось",
+        "signals.moved" to "Сигнал отправлен и другой службе", "signals.worse" to "Сигнал повторён: стало хуже", "signals.accepted" to "Принял сигнал",
+        "signals.handover" to "Сигнал передан со сменой", "signals.released" to "Сигнал передан дальше", "signals.emergency_confirmed" to "Подтвердил аварию",
+        "signals.emergency_resolved" to "Авария устранена", "signals.emergency_dismissed" to "Снял пометку аварии", "signals.danger_resolved" to "Одна из опасностей устранена",
+        "signals.danger_dismissed" to "Одна из опасностей не подтвердилась", "tasks.triage" to "Взял на разбор", "tasks.triage_release" to "Вернул с разбора",
+        "tasks.offered" to "Предложена исполнителям", "tasks.dispatch_alerted" to "Подбору нужен человек, сообщили ответственным", "tasks.dispatch_waiting" to "Ожидает начала смены",
+        "tasks.report_received" to "Пришёл отчёт работника", "tasks.report_replaced" to "Отчёт заменён исправленным", "tasks.report_held" to "Отчёт сохранён, ждёт решения",
+        "tasks.report_confirmed" to "Работник подтвердил отчёт", "tasks.report_other_work" to "Работник сделал другое", "tasks.report_taken" to "Взял отчёт на разбор",
+        "tasks.report_opinion" to "Дал заключение по отчёту", "tasks.report_accepted" to "Принял отчёт", "tasks.report_rejected" to "Не принял отчёт",
+        "tasks.report_recheck" to "Назначил повторную проверку", "tasks.report_moved" to "Отчёт передан вместе с заявкой", "tasks.resident_rated" to "Житель оценил работу",
+        "tasks.signal_accepted" to "Принял сигнал", "tasks.signal_handover" to "Сигнал передан со сменой", "tasks.signal_released" to "Сигнал передан дальше",
+        "tasks.emergency_confirmed" to "Подтвердил аварию", "tasks.emergency_resolved" to "Авария устранена", "tasks.emergency_dismissed" to "Снял пометку аварии",
+        "tasks.danger_resolved" to "Одна из опасностей устранена", "tasks.danger_dismissed" to "Одна из опасностей не подтвердилась", "tasks.danger_split" to "Разделил опасность на две",
+        "tasks.dangers_merged" to "Объединил опасности в одну",
     )
     val SECTIONS = listOf("" to "Все", "tasks" to "Заявки", "auth" to "Вход", "people" to "Сотрудники", "duty" to "Дежурства", "standins" to "Замещения", "absences" to "Отсутствия",
         "services" to "Службы", "outages" to "Отключения", "integration" to "Звонки СТЭК", "settings" to "Правила")
@@ -52,7 +70,25 @@ internal object JournalTexts {
     private val DM = DateTimeFormatter.ofPattern("dd.MM")
     private val HM = DateTimeFormatter.ofPattern("HH:mm")
 
-    fun action(code: String) = ACTION[code] ?: code
+    // Почему подбору нужен человек — теми же словами, что в панели.
+    private val DISPATCH = mapOf("unknown_topic" to "тема не распознана", "no_one_on_duty" to "нет дежурного", "no_area" to "не указано ЖЭУ", "foreign_house" to "чужой дом",
+        "house_unclear" to "неясно, чей дом", "work_conflict" to "неясно, кто выполняет", "not_accepted" to "никто не принял", "all_declined" to "все отказались",
+        "no_candidates" to "подходящих нет на смене", "no_schedule" to "график не заполнен", "no_specialty" to "назначьте исполнителя", "due_before_shift" to "срок раньше смены",
+        "switched_off" to "назначьте исполнителя", "outage_check" to "отключение?", "outage_overdue" to "ресурс дали?", "call_mismatch" to "сверьте с записью СТЭК", "wait_over" to "пора вернуться, исполнителя нет")
+    private val DECLINED = mapOf("busy" to "занят", "not_mine" to "не его работа", "no_parts" to "нет материалов или инструмента", "shift_ends" to "не успеет до конца смены")
+    private val CODE = Regex("[a-z_]+")
+
+    fun action(code: String): String = ACTION[code]
+        ?: SECTIONS.firstOrNull { (key, _) -> key.isNotEmpty() && code.startsWith("$key.") }?.let { "Другое действие: ${it.second.lowercase().replace("стэк", "СТЭК")}" }
+        ?: "Другое действие"
+
+    /** Причину человек пишет словами, программа — кодом: известный код переводим, остальные не показываем. */
+    private fun reason(action: String, reason: String, until: String?): String? = when (action) {
+        "tasks.wait" -> waitWords(reason, until)
+        "tasks.offer_declined" -> DECLINED[reason] ?: "другая причина"
+        "tasks.dispatch_alerted" -> DISPATCH[reason] ?: "нужен человек"
+        else -> reason.takeUnless(CODE::matches)
+    }
 
     /** Подпись свёрнутого отбора: что выбрано, видно и без раскрытия. */
     fun chosen(state: JournalState, people: Map<String, String>): String = listOfNotNull(
@@ -84,7 +120,7 @@ internal object JournalTexts {
             if (d.count != null && d.from != null) add("смен: ${d.count}, с ${day(d.from)} по ${day(d.to)}")
             if (d.deputyIn.isNotEmpty()) add("как заместитель начальника: ${d.deputyIn.joinToString(", ") { services[it] ?: "служба" }}")
             UP[d.level]?.let(::add)
-            d.reason?.let(::add)
+            d.reason?.let { reason(row.action, it, d.until) }?.let(::add)
             d.items?.let { add("строк: $it") }
             if (d.externalIds.isNotEmpty()) add("номера в СТЭК: ${d.externalIds.joinToString(", ")}")
             d.client?.let { add(when (it) { "web" -> "панель"; "android" -> "приложение"; else -> it }) }
