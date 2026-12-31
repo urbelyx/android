@@ -27,6 +27,7 @@ internal object CoreReports {
             else -> "Другая организация больше не работает"
         }
         "edit" -> "Исправлено: " + edited(row)
+        "split" -> "Отделена вторая заявка" + (row.coreText("reason")?.let { ": $it" } ?: "")
         "complexity" -> "Поправлена сложность"
         "handover_request" -> "Просьба передать" + service(row)
         "handover_decline" -> "Служба отказалась" + service(row)
