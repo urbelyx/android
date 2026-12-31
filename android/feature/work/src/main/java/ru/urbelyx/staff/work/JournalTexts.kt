@@ -45,6 +45,7 @@ internal object JournalTexts {
         "duty.moved_away" to "Перевод: убраны смены в прежней службе", "worktypes.created" to "Добавлен вид работ", "worktypes.updated" to "Изменён вид работ",
         "houses.merged" to "Объединены повторы домов", "houses.merge_undone" to "Отменено объединение домов", "channel.retry" to "Повторил отправку сообщения", "channel.house_chat_updated" to "Изменён домовой чат",
         "readings.export_built" to "Собран файл показаний", "readings.export_downloaded" to "Скачан файл показаний",
+        "ai.budget_changed" to "Изменён расход ИИ", "ai.warned" to "Предупреждение о расходе ИИ",
         "accounts.link_confirmed" to "Подтвердил привязку счёта", "accounts.link_rejected" to "Отказал в привязке счёта", "accounts.link_revoked" to "Снял привязку счёта",
         "auth.login_approved" to "Подтвердил вход с телефона", "auth.login_denied" to "Отклонил вход с телефона", "org.created" to "Заведена организация",
         "readings.accepted" to "Принял показание", "readings.rejected" to "Отклонил показание", "readings.export_checked" to "Проверил файл показаний",
