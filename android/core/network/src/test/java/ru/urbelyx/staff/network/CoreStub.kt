@@ -22,6 +22,8 @@ internal class CoreStub(private val routes: Map<String, Pair<Int, String>>) {
         val body = ByteArrayOutputStream()
         private val answer by lazy { reply(requestMethod) }
         fun text(): String = body.toString(Charsets.UTF_8.name())
+        /** Подключение Android знает PATCH, подключение Java на компьютере — нет. */
+        override fun setRequestMethod(value: String) { if (value == "PATCH") method = value else super.setRequestMethod(value) }
         override fun connect() = Unit
         override fun disconnect() = Unit
         override fun usingProxy() = false

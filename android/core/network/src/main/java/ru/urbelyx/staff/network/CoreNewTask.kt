@@ -44,15 +44,29 @@ internal class CoreNewTask(private val http: CoreHttp) {
 
     fun options(token: String): NewTaskOptions {
         val me = CoreSessions.me(http, token)
-        val types = http.json("GET", "/work-types", token).optJSONArray("items").objects()
-            // Оповещение жителям — не работа: заявка по нему не заводится.
-            .filterNot { it.optBoolean("notification") }
-            .map { WorkTypeChoice(it.getString("id"), it.optString("title"), it.coreText("serviceId"), it.optBoolean("overHouse")) }
+        val types = types(token)
         // Не все свои службы, а те, где право действует: мастер помогает соседям работником, заявок там не заводит.
-        val allowed = CoreSessions.serviceRights(me)["application.create"]
-        val own = me.optJSONArray("memberships").objects().map { HandoverService(it.getString("serviceId"), it.optString("serviceName")) }.distinctBy { it.id }
+        return NewTaskOptions(types, own(me, "application.create"), everywhere = "org" in CoreSessions.grants(me)["tasks.create"].orEmpty())
+    }
+
+    /** Для заявки без вида работ. Диспетчер отдаёт в любую службу, кроме общей (`isDefault`), остальные оставляют у себя. */
+    fun classifyOptions(token: String): NewTaskOptions {
+        val me = CoreSessions.me(http, token)
+        val everywhere = "org" in CoreSessions.grants(me)["tasks.assign"].orEmpty()
+        val services = if (!everywhere) own(me, "application.update")
+        else http.json("GET", "/services", token).optJSONArray("items").objects().filterNot { it.optBoolean("isDefault") }.map { HandoverService(it.getString("id"), it.optString("title")) }
+        return NewTaskOptions(types(token), services, everywhere)
+    }
+
+    private fun types(token: String): List<WorkTypeChoice> = http.json("GET", "/work-types", token).optJSONArray("items").objects()
+        // Оповещение жителям — не работа: заявка по нему не заводится.
+        .filterNot { it.optBoolean("notification") }
+        .map { WorkTypeChoice(it.getString("id"), it.optString("title"), it.coreText("serviceId"), it.optBoolean("overHouse")) }
+
+    private fun own(me: JSONObject, capability: String): List<HandoverService> {
+        val allowed = CoreSessions.serviceRights(me)[capability]
+        return me.optJSONArray("memberships").objects().map { HandoverService(it.getString("serviceId"), it.optString("serviceName")) }.distinctBy { it.id }
             .filter { allowed == null || CoreIds.number(it.id) in allowed }
-        return NewTaskOptions(types, own, everywhere = "org" in CoreSessions.grants(me)["tasks.create"].orEmpty())
     }
 
     fun houses(token: String, query: String): List<HouseChoice> =

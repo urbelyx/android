@@ -190,6 +190,7 @@ internal class CoreTasks(private val http: CoreHttp) {
             departmentPhone = task.coreText("servicePhone").orEmpty(),
             seenContent = seen(task),
             partner = task.optJSONObject("partnerWork")?.coreText("partnerTitle").orEmpty(),
+            needsWorkType = task.optString("status") == "new" && task.coreText("workTypeId") == null && task.optJSONObject("outage")?.optString("link") != "check",
         )
     }
 }

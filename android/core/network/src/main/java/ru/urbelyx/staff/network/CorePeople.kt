@@ -50,7 +50,18 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
                 dueAt = due, overdue = due != null && runCatching { java.time.Instant.parse(due).isBefore(now) }.getOrDefault(false),
                 transferable = task.optString("status") in setOf("assigned", "in_progress"),
             )
-        })
+        }, absences(token, person.getString("id"), now))
+    }
+
+    /** Идущие и будущие отметки. Не ответило ядро — карточка всё равно открывается, но «отсутствий нет» она не скажет. */
+    private fun absences(token: String, person: String, now: java.time.Instant): List<WorkerAbsence>? {
+        if ("workers.schedule" !in CoreSessions.capabilities(CoreSessions.me(http, token))) return emptyList()
+        val period = CoreHttp.query("personId" to person, "from" to now.toString(), "to" to now.plus(366, java.time.temporal.ChronoUnit.DAYS).toString())
+        return runCatching {
+            http.json("GET", "/absences$period", token).optJSONArray("items").objects()
+                .map { WorkerAbsence(it.getString("id"), it.coreText("kind").orEmpty(), it.getString("startsAt"), it.getString("endsAt"), it.coreText("note").orEmpty()) }
+                .sortedBy { java.time.OffsetDateTime.parse(it.startsAt).toInstant() }
+        }.getOrNull()
     }
 
     fun assignees(token: String, departmentId: Long): List<StaffAssignee> {
@@ -86,9 +97,28 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
                 .put("kind", body.optString("kind").let { if (it == "sick") "sick" else "vacation" })
                 .put("startsAt", dayStart(body.optString("from"))).put("endsAt", dayStart(body.optString("to"), plusDays = 1))
                 .apply { body.coreText("note")?.let { put("note", it) } }, key)
+            "absenceend" -> moveAbsence(token, body, key)
+            "absenceremove" -> try { http.json("DELETE", "/absences/${CoreHttp.q(body.getString("absenceId"))}", token, idempotencyKey = key) }
+                // Отметку уже убрали: человек этого и хотел.
+                catch (gone: WorkerApiException) { if (gone.status == 404) JSONObject() else throw gone }
             "transfer" -> transfer(token, person, body, key)
             "channels" -> http.json("DELETE", "/people/$person/messenger/${match.groupValues[3].ifBlank { "max" }}", token, idempotencyKey = key)
             else -> throw WorkerApiException(404, "Этого действия в новой платформе нет.", "not_found")
+        }
+    }
+
+    /**
+     * Продлить или закончить раньше: меняется конец той же записи. Повтор ядро узнаёт по концу. Отказы о сроке — своим кодом:
+     * очередь без связи назвала бы 409 изменением заявки, а 404 — чужой заявкой.
+     */
+    private fun moveAbsence(token: String, body: JSONObject, key: String): JSONObject = try {
+        http.json("PATCH", "/absences/${CoreHttp.q(body.getString("absenceId"))}", token,
+            JSONObject().put("endsAt", dayStart(body.getString("to"), plusDays = 1)).put("expectedEndsAt", body.getString("expectedEndsAt")), key)
+    } catch (refusal: WorkerApiException) {
+        when (refusal.status) {
+            409 -> throw WorkerApiException(422, "Срок уже изменили, пока вы его смотрели. Проверьте новый и повторите.", "end_changed")
+            404 -> throw WorkerApiException(422, "Эту отметку уже убрали.", "absence_gone")
+            else -> throw refusal
         }
     }
 

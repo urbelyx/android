@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.CheckCircle
 import ru.urbelyx.staff.design.ui.FilterTabs
@@ -243,6 +244,8 @@ fun ForemanQueueScreen(
             val assignable = canAssign && (here == null || "application.update" in here) && item.assigneeUserId == null && open(item) && item.status != "closed"
             val reviewable = canReview && (here == null || "application.completion_review" in here) && foremanTone(item) == Tone.REVIEW
             ForemanApplicationCard(item, showService = allServices && selectedDepartmentId == ru.urbelyx.staff.network.ALL_SERVICES, onClick = { onSelect(item) }, action = when {
+                // Как в панели: сначала вид работ, от него зависят служба и срок. Без связи его не выбрать, назначить можно.
+                assignable && item.needsWorkType && !offline -> ({ CardButton(CHOOSE_WORK_TYPE, Icons.Filled.Build, primary = true, tag = "foreman_classify_inline_${item.id}") { onSelect(item) } })
                 assignable -> ({ CardButton("Назначить", Icons.Filled.PersonAdd, primary = true, tag = "foreman_assign_inline_${item.id}") { onAssign(item) } })
                 reviewable -> ({ CardButton("Проверить отчёт", Icons.Filled.CheckCircle, primary = true, tag = "foreman_review_inline_${item.id}") { onSelect(item) } })
                 else -> null

@@ -44,6 +44,8 @@ internal object CoreSessions {
             if (grants.containsKey("tasks.confirm")) add("application.completion_review")
             if (grants.containsKey("tasks.resolve")) add("application.exception_close")
             if (grants.containsKey("people.manage")) add("workers.manage")
+            // «На связи», отпуск и больничный ведёт тот, кто ведёт график: и мастер, хотя сотрудниками он не управляет.
+            if (wide("duty.manage")) add("workers.schedule")
             // Просит о передаче начальник службы или заместитель. Диспетчер (вся организация) не просит, а решает споры.
             if ("service" in grants["tasks.handover"].orEmpty()) add("application.handover")
             // Без согласия другой службы передаёт только диспетчер: право на всю организацию.
@@ -61,7 +63,7 @@ internal object CoreSessions {
     private val PERMISSIONS = mapOf(
         "queue.read" to listOf("tasks.view"), "application.update" to listOf("tasks.assign"), "application.resident_reply" to listOf("tasks.assign"),
         "application.completion_review" to listOf("tasks.confirm"), "application.exception_close" to listOf("tasks.resolve"),
-        "application.handover" to listOf("tasks.handover"), "workers.manage" to listOf("people.manage"),
+        "application.handover" to listOf("tasks.handover"), "workers.manage" to listOf("people.manage"), "workers.schedule" to listOf("duty.manage"),
         "application.create" to listOf("tasks.create"), "application.cancel" to listOf("tasks.cancel"),
         "application.wait" to listOf("tasks.assign", "tasks.confirm"),
     )

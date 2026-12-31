@@ -1004,6 +1004,7 @@ fun WorkApp(
     val cardExtraActions: (@Composable () -> Unit)? = foremanSelected?.takeIf { opened ->
         signals.ofTask.isNotEmpty() || (housePlace?.task == opened.id && houseNowShown) || cardTalk.visible || reports.ofTask.isNotEmpty() || opened.handover != null ||
             opened.residentPhone.isNotBlank() || canWorkOn(opened, staffSession) || canWait(opened, staffSession) ||
+            canClassify(opened, staffSession, offlineMode) ||
             staffSession?.capabilitiesIn(opened.departmentId).orEmpty().let { canRequestHandover(opened, it) || canTransfer(opened, it) || canCancel(opened, it) } || staffSession?.let { extraActionsFor(opened, it.capabilitiesIn(opened.departmentId)).let { (close, reply) -> close || reply } } == true
     }?.let { opened -> @Composable { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val profile = staffSession
@@ -1012,6 +1013,14 @@ fun WorkApp(
         SignalBlock("Сигналы по заявке", signals.ofTask, signals, signalActions, inCard = true)
         housePlace?.takeIf { it.task == opened.id && houseNowShown }?.let { HouseNowBlock(houseNow, it, ::openSignalTask) }
         CallResidentButton(opened.residentPhone)
+        if (canClassify(opened, profile, offlineMode)) ClassifyAction(opened, enabled = !busy && !loading, canAsk = canRequestHandover(opened, rightsHere),
+            load = { staffApi!!.classifyOptions(token!!) },
+            onPick = { type, serviceId -> runCardAction("classify", "${opened.version}:${type.id}:${serviceId.orEmpty()}") { activeApi, activeToken, id, key ->
+                val fresh = withContext(Dispatchers.IO) { activeApi.classifyTask(activeToken, id, type.id, serviceId, key, opened.version) }
+                runCatching { openStaffApplication(id) }
+                classifiedNotice(fresh)
+            } },
+        )
         if (canWorkOn(opened, profile)) OwnWorkActions(opened, enabled = !busy && !loading && !storingPhotos,
             onStart = { saveOwnWork { key, task -> offlineRepository.enqueueStart(key, task) } },
             onComplete = { text, field, performedAt -> correctingOwn = null; saveOwnWork { key, task ->
@@ -2060,7 +2069,7 @@ fun WorkApp(
                             extraActions = cardExtraActions, alarm = signals.alarmOfTask,
                             offlineNotice = offlineNotice, alarmNotSent = alarmNotSent, reportsKnown = cardWhole, pendingAssignee = pendingAssigneeName.takeUnless { busy },
                             onBack = { foremanSelected = null; foremanAssigneePickerOpen = false; error = null; notice = null; reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap() },
-                            canAssign = staffSession?.capabilitiesIn(foremanSelected?.departmentId)?.contains("application.update") == true,
+                            canAssign = staffSession?.capabilitiesIn(foremanSelected?.departmentId)?.contains("application.update") == true && !canClassify(foremanSelected!!, staffSession, offlineMode),
                             onAssigneePickerOpen = { foremanAssigneePickerOpen = true },
                             onLoadAssignees = { reloadAssignees() },
                         )
@@ -2069,7 +2078,7 @@ fun WorkApp(
                         extraActions = cardExtraActions, offlineNotice = offlineNotice, alarmNotSent = alarmNotSent, pendingAssignee = pendingAssigneeName.takeUnless { busy },
                         aiSuggestions = cardAiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(),
                         onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
-                        canAssign = staffSession?.capabilitiesIn(foremanSelected?.departmentId)?.contains("application.update") == true,
+                        canAssign = staffSession?.capabilitiesIn(foremanSelected?.departmentId)?.contains("application.update") == true && !canClassify(foremanSelected!!, staffSession, offlineMode),
                         loading = busy || loading, error = error, notice = notice,
                         onAssigneePickerOpen = { foremanAssigneePickerOpen = true },
                         onLoadAssignees = { reloadAssignees() },
@@ -2106,6 +2115,13 @@ fun WorkApp(
                             pending = workerPending.filter { it.path.startsWith("/workers/${card.worker.id}/") }, busy = busy || loading, error = error, notice = notice,
                             canHandOut = staffSession!!.canAnywhere("application.update", card.worker.departments.map { it.id }),
                             onOpenApplication = { number -> openSignalTask(number) },
+                            // «На связи» ядро меняет, когда график ведут во всех службах человека, отсутствие — хватает одной.
+                            canReach = staffSession!!.canEverywhere("workers.schedule", card.worker.departments.map { it.id }),
+                            canSchedule = staffSession!!.canAnywhere("workers.schedule", card.worker.departments.map { it.id }),
+                            onAbsenceEnd = { absence, to -> scope.launch { runWorkerCommand("Срок отсутствия: ${card.worker.name}", "POST", "/workers/${card.worker.id}/absenceend",
+                                org.json.JSONObject().put("absenceId", absence.id).put("expectedEndsAt", absence.endsAt).put("to", to)) { "Срок отсутствия изменён." } } },
+                            onAbsenceRemove = { absence -> scope.launch { runWorkerCommand("Убрать отсутствие: ${card.worker.name}", "POST", "/workers/${card.worker.id}/absenceremove",
+                                org.json.JSONObject().put("absenceId", absence.id)) { "Отметка убрана." } } },
                             onBack = { workerCard = null; error = null; notice = null },
                             onAvailability = { value -> scope.launch { runWorkerCommand("Доступность: ${card.worker.name}", "POST", "/workers/${card.worker.id}/availability",
                                 org.json.JSONObject().put("availability", value)) { "Доступность сохранена." } } },
