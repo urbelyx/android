@@ -25,7 +25,8 @@ class CoreHistoryTest {
     fun codesAreNotShown() {
         assertEquals("Другая организация отказалась", CoreReports.label("partner_work_ended", row("""{"reason":"refused"}""")))
         assertEquals("Работу отдали другой организации: Лифтовая", CoreReports.label("partner_work", row("""{"reason":"Лифтовая"}""")))
-        listOf("partner_work" to "Лифтовая", "partner_work_ended" to "refused", "wait" to "material", "wait_ended" to "expired", "offer_declined" to "busy", "dispatch_alerted" to "no_area")
+        assertEquals("Отделена вторая заявка: №1499", CoreReports.label("split", row("""{"reason":"№1499"}""")))
+        listOf("partner_work" to "Лифтовая", "partner_work_ended" to "refused", "split" to "№1499", "wait" to "material", "wait_ended" to "expired", "offer_declined" to "busy", "dispatch_alerted" to "no_area")
             .forEach { (action, code) -> assertNull(action, CoreReports.reason(action, row("""{"reason":"$code"}"""))) }
     }
 
@@ -37,7 +38,7 @@ class CoreHistoryTest {
             offer_declined offers_closed dispatch_waiting dispatch_alerted complexity report_received report_held report_confirmed report_other_work
             report_taken report_opinion report_accepted report_rejected report_recheck triage triage_release signal_accepted signal_released
             signal_handover emergency_confirmed emergency_dismissed emergency_resolved danger_resolved danger_dismissed dangers_merged danger_split
-            partner_work partner_work_ended wait wait_ended emergency photo_added photo_removed resident_reply resident_message resident_rated report_moved report_replaced"""
+            partner_work partner_work_ended split wait wait_ended emergency photo_added photo_removed resident_reply resident_message resident_rated report_moved report_replaced"""
         actions.split(Regex("\\s+")).forEach { assertFalse(it, CoreReports.label(it, row()) in setOf("Изменена", "Отчёт с телефона")) }
     }
 }
