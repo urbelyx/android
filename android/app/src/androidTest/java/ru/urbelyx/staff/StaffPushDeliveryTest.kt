@@ -47,7 +47,7 @@ class StaffPushDeliveryTest {
         assertEquals("Новая заявка № 2611-0042", notification.extras.getCharSequence("android.title").toString())
         assertEquals(android.app.Notification.VISIBILITY_PRIVATE, notification.visibility)
         assertEquals("Новая заявка", notification.publicVersion.extras.getCharSequence("android.text").toString())
-        assertEquals("Urbelyx Про", notification.publicVersion.extras.getCharSequence("android.title").toString())
+        assertEquals(ru.urbelyx.staff.brand.Brand.NAME, notification.publicVersion.extras.getCharSequence("android.title").toString())
         assertNotNull("tap opens the app", notification.contentIntent)
         assertTrue(StaffPushChannel.entries.all { manager.getNotificationChannel(it.id) != null })
         assertEquals(NotificationManager.IMPORTANCE_HIGH, manager.getNotificationChannel("resident_handoff").importance)

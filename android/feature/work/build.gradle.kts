@@ -20,6 +20,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:brand"))
     implementation(project(":core:model"))
     implementation(project(":core:network"))
     implementation(project(":core:offline"))

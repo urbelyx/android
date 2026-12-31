@@ -17,6 +17,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:brand"))
     implementation(project(":core:network"))
     implementation(project(":core:offline"))
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))

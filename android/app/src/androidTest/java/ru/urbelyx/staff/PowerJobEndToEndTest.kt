@@ -72,7 +72,7 @@ class PowerJobEndToEndTest {
             compose.onNodeWithTag("worker_submit_report").fetchSemanticsNode().config.contains(SemanticsProperties.Disabled))
         reveal(hasTestTag("field_seal")); compose.onNodeWithTag("field_seal").performTextInput("П-0042")
         enabledWait("worker_submit_report")
-        reveal(hasTestTag("field_hint")); compose.onNodeWithText("Можно отправлять: отчёт проверит мастер.").assertIsDisplayed()
+        reveal(hasTestTag("field_hint")); compose.onNodeWithText("Можно отправлять: отчёт проверит начальник участка или его заместитель.").assertIsDisplayed()
         compose.onNodeWithTag("worker_submit_report").performClick()
 
         compose.waitUntil(30_000) { snapshot(baseUrl, controlSecret, cutoffId).optString("outcome") == "done" }

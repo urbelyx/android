@@ -79,7 +79,7 @@ internal class CoreDebts(private val http: CoreHttp) {
             ?: ("d" + Integer.toHexString(listOf(row.optString("houseId"), row.optString("address"), row.optString("premise")).joinToString("|").hashCode()))
 
         internal fun place(row: JSONObject): String =
-            listOfNotNull(row.coreText("address")?.takeIf { it.isNotBlank() } ?: "Дом не найден в реестре", row.coreText("premise")?.let { "кв. $it" }).joinToString(", ")
+            listOfNotNull(row.coreText("address")?.takeIf { it.isNotBlank() } ?: "Дом не найден в реестре", row.coreText("premise")?.let(::coreFlat)).joinToString(", ")
 
         internal fun money(value: Double): String =
             NumberFormat.getNumberInstance(Locale("ru", "RU")).apply { minimumFractionDigits = 2; maximumFractionDigits = 2 }.format(if (value.isNaN()) 0.0 else value) + " ₽"

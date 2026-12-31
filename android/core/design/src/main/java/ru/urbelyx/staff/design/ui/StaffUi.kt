@@ -2,6 +2,7 @@
 
 package ru.urbelyx.staff.design.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
@@ -55,6 +56,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -70,6 +72,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.PersonOff
 import androidx.compose.material.icons.outlined.HourglassBottom
 import androidx.compose.material.icons.outlined.Sync
@@ -97,10 +100,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ru.urbelyx.staff.brand.Brand
 import ru.urbelyx.staff.model.Destination
 
 /*
@@ -200,12 +208,14 @@ fun StaffTextField(
     enabled: Boolean = true, placeholder: String? = null,
     visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
     keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
+    /** Закрытое поле, которое человек перечитывает (отправленное без ответа): текст обычного цвета, а не бледный. */
+    readableWhenDisabled: Boolean = false,
 ) {
     androidx.compose.material3.OutlinedTextField(
         value, onValueChange, modifier.fillMaxWidth(), enabled = enabled, label = { Text(label) },
         placeholder = placeholder?.let { { Text(it) } }, singleLine = singleLine, minLines = minLines,
         visualTransformation = visualTransformation, keyboardOptions = keyboardOptions, shape = RoundedCornerShape(12.dp),
-        colors = staffFieldColors(),
+        colors = if (readableWhenDisabled) staffFieldColors().copy(disabledTextColor = p.ink, disabledLabelColor = p.muted) else staffFieldColors(),
     )
 }
 
@@ -243,25 +253,37 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
     }
 }
 
+/** Состояние связи словами; null — всё хорошо. */
+fun networkText(offline: Boolean, pending: Int, failed: Int = 0, stale: Boolean = false): String? = when {
+    failed > 0 -> "не отправлено"
+    offline -> if (pending > 0) "нет сети · $pending" else "нет сети"
+    stale -> if (pending > 0) "данные старые · $pending" else "данные старые"
+    pending > 0 -> "отправка · $pending"
+    else -> null
+}
+
 /** Network state is always visible: online, offline, or changes waiting to be sent. */
 /**
  * Значок связи в шапке. Всё хорошо — только маленькая галочка; заметным становится, когда что-то не так:
- * «отправка», «нет сети · N» (уйдёт само), «не отправлено» (нужно внимание). По нажатию — шторка с очередью.
+ * «отправка», «нет сети · N» (уйдёт само), «данные старые» (сервер не отвечает, [stale]), «не отправлено» (нужно внимание). По нажатию — шторка с очередью.
+ * [compact] — без подписи, цвет и значок те же: слова рядом показывает сама шапка.
  */
 @Composable
-fun NetworkChip(offline: Boolean, pending: Int, failed: Int = 0, onClick: (() -> Unit)? = null) {
-    data class Look(val icon: ImageVector, val text: String?, val bg: Color, val fg: Color)
+fun NetworkChip(offline: Boolean, pending: Int, failed: Int = 0, stale: Boolean = false, compact: Boolean = false, onClick: (() -> Unit)? = null) {
+    data class Look(val icon: ImageVector, val bg: Color, val fg: Color)
+    val text = networkText(offline, pending, failed, stale)
     val look = when {
-        failed > 0 -> Look(Icons.Outlined.ErrorOutline, "не отправлено", Color(0xFFFCEBEB), Color(0xFF791F1F))
-        offline -> Look(Icons.Outlined.CloudOff, if (pending > 0) "нет сети · $pending" else "нет сети", Color(0xFFFAEEDA), Color(0xFF633806))
-        pending > 0 -> Look(Icons.Outlined.Sync, "отправка · $pending", p.onBar, p.bar)
-        else -> Look(Icons.Filled.CheckCircle, null, p.onBar.copy(alpha = .18f), p.onBar)
+        failed > 0 -> Look(Icons.Outlined.ErrorOutline, Color(0xFFFCEBEB), Color(0xFF791F1F))
+        offline || stale -> Look(Icons.Outlined.CloudOff, Color(0xFFFAEEDA), Color(0xFF633806))
+        pending > 0 -> Look(Icons.Outlined.Sync, p.onBar, p.bar)
+        else -> Look(Icons.Filled.CheckCircle, p.onBar.copy(alpha = .18f), p.onBar)
     }
+    val shown = text?.takeIf { !compact }
     val tag = Modifier.testTag("network_chip")
     val base = (if (onClick != null) Modifier.clip(CircleShape).clickable(onClick = onClick) else Modifier.clip(CircleShape)).then(tag)
-    Row(base.background(look.bg).heightIn(min = 30.dp).padding(horizontal = if (look.text == null) 7.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(look.icon, look.text ?: "В сети, всё отправлено", Modifier.size(16.dp), tint = look.fg)
-        if (look.text != null) { Spacer(Modifier.width(5.dp)); Text(look.text, color = look.fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+    Row(base.background(look.bg).heightIn(min = 30.dp).padding(horizontal = if (shown == null) 7.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(look.icon, text ?: "В сети, всё отправлено", Modifier.size(16.dp), tint = look.fg)
+        if (shown != null) { Spacer(Modifier.width(5.dp)); Text(shown, color = look.fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
     }
 }
 
@@ -419,9 +441,17 @@ fun QuickFilters(items: List<Pair<String, Int?>>, selected: Int, tags: List<Stri
 
 data class Req(
     val number: String, val topic: String, val address: String, val due: String, val status: String, val tone: Tone,
-    val overdue: Boolean = false, val assignee: String? = null, val urgent: Boolean = false, val unsent: Boolean = false,
+    val overdue: Boolean = false, val assignee: String? = null,
+    /** Слово срочности: «Срочно», «Возможная авария», «Авария». null — обычная. */
+    val urgent: String? = null, val unsent: Boolean = false,
     /** Срок истекает сегодня: оранжевая полоса и срок, блок поднимается вверх списка. */
     val dueSoon: Boolean = false,
+    /** Чья это работа и насколько сложная — у заявки, которую ещё не приняли. */
+    val work: String = "",
+    /** Карточку не открыть, прочитать название больше негде: оно показывается целиком. */
+    val wholeTopic: Boolean = false,
+    /** «Ждёт материал до 30.12» — отложена. null — не ждёт. */
+    val waiting: String? = null,
 )
 
 private val ICON_SLOT = 22.dp
@@ -429,39 +459,63 @@ private val ICON_SLOT = 22.dp
 /**
  * Карточка заявки. Полоса слева — срочность (просрочено красным, срок сегодня оранжевым), иначе цвет статуса.
  * Сетка: одна левая линия текста; иконки адреса/срока/исполнителя — в колонке фиксированной ширины;
- * метка статуса — по центру первой строки названия; номер справа — по линии текста срока.
+ * метка статуса — по центру первой строки названия; номер справа — по линии текста срока, при крупном шрифте — под ним.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun RequestCard(r: Req, modifier: Modifier = Modifier, assigneeTag: String? = null, action: (@Composable () -> Unit)? = null) {
     val stripe = when { r.overdue -> p.danger; r.dueSoon -> p.warning; else -> toneColor(r.tone) }
     val dueColor = when { r.overdue -> p.danger; r.dueSoon -> p.warning; else -> p.muted }
+    val largeFont = LocalDensity.current.fontScale > 1.1f
     Row(modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(14.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(14.dp))) {
         Box(Modifier.width(4.dp).fillMaxHeight().background(stripe))
         Column(Modifier.weight(1f).padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Text(r.topic, Modifier.weight(1f), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.width(10.dp))
-                Box(Modifier.height(22.dp), contentAlignment = Alignment.Center) { CardStatus(r.status, r.tone, r.overdue) }
-            }
-            if (r.urgent || r.unsent) {
+            // Крупный шрифт: рядом с меткой названию не хватает ширины, метка встаёт над ним.
+            val statusAbove = r.wholeTopic && largeFont
+            if (statusAbove) {
+                CardStatus(r.status, r.tone, r.overdue)
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (r.urgent) CardTag(Icons.Filled.Bolt, "Срочно", p.danger)
+            }
+            Row(verticalAlignment = Alignment.Top) {
+                Text(r.topic, Modifier.weight(1f), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 22.sp,
+                    maxLines = if (r.wholeTopic) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                if (!statusAbove) {
+                    Spacer(Modifier.width(10.dp))
+                    // Высота — как у первой строки названия: растёт со шрифтом, поэтому метка не обрезается.
+                    Box(Modifier.height(with(LocalDensity.current) { 22.sp.toDp() }), contentAlignment = Alignment.Center) { CardStatus(r.status, r.tone, r.overdue) }
+                }
+            }
+            if (r.urgent != null || r.unsent || r.waiting != null) {
+                Spacer(Modifier.height(6.dp))
+                // Крупный шрифт: две метки рядом не помещаются, вторая переходит на новую строку.
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    r.urgent?.let { CardTag(Icons.Filled.Bolt, it, p.danger) }
                     if (r.unsent) CardTag(Icons.Outlined.CloudOff, "Не отправлено", p.warning)
+                    r.waiting?.let { CardTag(Icons.Outlined.Schedule, it, p.muted) }
                 }
             }
             Spacer(Modifier.height(8.dp))
             CardLine(Icons.Outlined.Place, r.address, p.ink.copy(alpha = .85f))
             Spacer(Modifier.height(4.dp))
+            if (r.work.isNotBlank()) {
+                CardLine(Icons.Outlined.Build, r.work, p.muted)
+                Spacer(Modifier.height(4.dp))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(ICON_SLOT), contentAlignment = Alignment.CenterStart) {
                     Icon(if (r.overdue || r.dueSoon) Icons.Outlined.HourglassBottom else Icons.Outlined.Schedule, null, Modifier.size(16.dp), tint = dueColor)
                 }
                 // Срок важнее номера: длинный номер (IRKC-20261122-…) сокращается сам, а срок показывается целиком.
                 Text(r.due, Modifier.alignByBaseline().testTag("request_due"), color = dueColor, fontSize = 14.sp, fontWeight = if (r.overdue || r.dueSoon) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.width(8.dp))
-                Text(r.number, Modifier.weight(1f).alignByBaseline(), color = p.muted, fontSize = 12.sp, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                if (!largeFont) {
+                    Spacer(Modifier.width(8.dp))
+                    CardNumber(r.number, Modifier.weight(1f).alignByBaseline(), TextAlign.End)
+                }
+            }
+            // Крупный шрифт: рядом со сроком номеру нет места, он идёт своей строкой по той же левой линии.
+            if (largeFont) {
+                Spacer(Modifier.height(4.dp))
+                CardNumber(r.number, Modifier.padding(start = ICON_SLOT), TextAlign.Start)
             }
             if (r.assignee != null) {
                 Spacer(Modifier.height(4.dp))
@@ -473,6 +527,10 @@ fun RequestCard(r: Req, modifier: Modifier = Modifier, assigneeTag: String? = nu
         }
     }
 }
+
+@Composable
+private fun CardNumber(number: String, modifier: Modifier, align: TextAlign) =
+    Text(number, modifier, color = p.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align)
 
 /** Метка статуса в карточке: цвет статуса; у просроченной — красная «просрочено». */
 @Composable
@@ -626,12 +684,18 @@ fun ru.urbelyx.staff.model.CardAction.label(): String = when (this) {
 
 // ---------- brand and side menu (redesign approved 19.11.2026) ----------
 
-/** Знак Urbelyx в плитке и надпись «urbelyx / ПРО»: вход и шапка бокового меню. */
+/** Логотип приложения: вход и шапка бокового меню. Свой у каждого набора (core:brand); у Urbelyx — знак в плитке и надпись «urbelyx / ПРО». */
 @Composable
-fun BrandHeader(modifier: Modifier = Modifier) {
+fun BrandHeader(modifier: Modifier = Modifier, logoHeight: androidx.compose.ui.unit.Dp = 46.dp) {
+    val logo = Brand.logo(dark = p == DarkPalette)
+    if (logo != null) {
+        // FillHeight: ширину даёт рисунок, иначе он остался бы в своём размере внутри более высокой рамки.
+        Image(painterResource(logo), contentDescription = Brand.NAME, modifier = modifier.height(logoHeight), contentScale = ContentScale.FillHeight)
+        return
+    }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(p.accent), contentAlignment = Alignment.Center) {
-            Icon(androidx.compose.ui.res.painterResource(ru.urbelyx.staff.design.R.drawable.urbelyx_mark), contentDescription = "Urbelyx",
+            Icon(painterResource(ru.urbelyx.staff.design.R.drawable.urbelyx_mark), contentDescription = "Urbelyx",
                 tint = p.onAccent, modifier = Modifier.size(width = 27.dp, height = 31.dp))
         }
         Spacer(Modifier.width(12.dp))
@@ -738,25 +802,28 @@ private fun DrawerRow(item: NavItem, on: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Строка шторки синхронизации: что ждёт отправки и в каком оно состоянии. */
-data class SyncRow(val icon: ImageVector, val title: String, val problem: String?)
+/** Строка шторки синхронизации: что ждёт отправки и в каком оно состоянии. [text] — отклонённые слова, [onRemove] — строку можно убрать;
+ * [id] отличает строки с одинаковыми словами: вопрос «Точно убрать?» не переходит с убранной строки на следующую. */
+data class SyncRow(val icon: ImageVector, val title: String, val problem: String?, val text: String = "", val id: String = "", val onRemove: (() -> Unit)? = null)
 
 /**
  * Шторка по нажатию на метку сети: нет сети / отправка / не отправлено / всё отправлено, список ожидающего
  * и кнопка «Отправить». Затемнение — на весь экран, шторка — снизу.
  */
 @Composable
-fun SyncSheet(offline: Boolean, rows: List<SyncRow>, onDismiss: () -> Unit, onSend: () -> Unit) {
+fun SyncSheet(offline: Boolean, rows: List<SyncRow>, stale: Boolean = false, onDismiss: () -> Unit, onSend: () -> Unit) {
     val problems = rows.count { it.problem != null }
     val (title, text) = when {
+        rows.any { it.onRemove != null } -> "Не отправлено" to "Сервер не принял часть действий. Проверьте заявку, а лишнее уберите."
         problems > 0 -> "Не отправлено" to "Сервер не принял часть действий. Откройте заявку и проверьте."
         offline -> "Нет сети" to "Всё сохранено на телефоне и уйдёт само, когда появится связь."
+        stale -> "Данные старые" to "Сервер не отвечает, новых заявок может быть не видно. Обновим сами, когда он ответит." + if (rows.isNotEmpty()) " Действия сохранены на телефоне и уйдут сами." else ""
         rows.isNotEmpty() -> "Отправка" to "Отправляем сохранённое на телефоне."
         else -> "Всё отправлено" to "Связь есть, все действия дошли до сервера."
     }
     Box(Modifier.fillMaxSize().background(p.scrim).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onDismiss).testTag("sync_sheet_scrim")) {
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(p.surface)
+            Modifier.align(Alignment.BottomCenter).padding(top = 48.dp).fillMaxWidth().clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(p.surface)
                 .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { }
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp).testTag("sync_sheet"),
         ) {
@@ -765,20 +832,29 @@ fun SyncSheet(offline: Boolean, rows: List<SyncRow>, onDismiss: () -> Unit, onSe
             Text(text, Modifier.padding(top = 4.dp), color = p.muted, fontSize = 14.sp, lineHeight = 20.sp)
             if (rows.isNotEmpty()) {
                 Text("Ждут отправки · ${rows.size}".uppercase(), Modifier.padding(top = 16.dp, bottom = 4.dp), color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .5.sp, lineHeight = 16.sp)
-                rows.forEachIndexed { index, row ->
+                // Строки прокручиваются, кнопки всегда на виду: при крупном шрифте всё сразу не помещается.
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).testTag("sync_rows")) { rows.forEachIndexed { index, row ->
                     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) { Icon(row.icon, null, Modifier.size(18.dp), tint = p.muted) }
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                             Text(row.title, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp)
+                            if (row.text.isNotBlank()) Text("«${row.text}»", color = p.ink, fontSize = 14.sp, lineHeight = 20.sp)
                             if (row.problem != null) Text(row.problem, color = p.danger, fontSize = 12.sp, lineHeight = 16.sp)
+                            row.onRemove?.let { remove ->
+                                // Второе нажатие вместо окна поверх шторки: набранные слова не должны пропасть от случайного касания.
+                                var sure by remember(row.id) { mutableStateOf(false) }
+                                TextButton(onClick = { if (sure) remove() else sure = true }, Modifier.heightIn(min = 48.dp).testTag("sync_remove_$index"), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                                    Text(if (sure) "Точно убрать?" else "Убрать", color = if (sure) p.danger else p.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
                         Spacer(Modifier.width(8.dp))
                         Text(when { row.problem != null -> "не отправлено"; offline -> "ждёт сеть"; else -> "отправляется" },
                             color = if (row.problem != null) p.danger else p.warning, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 16.sp)
                     }
                     if (index < rows.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
-                }
+                } }
             }
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onDismiss, Modifier.weight(1f).heightIn(min = 48.dp).testTag("sync_close"), shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, p.line)) {

@@ -11,7 +11,9 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import ru.urbelyx.staff.network.ApplicationDetails
+import ru.urbelyx.staff.network.NewTaskReport
 import ru.urbelyx.staff.network.SessionVault
+import ru.urbelyx.staff.network.TaskReportsApi
 import ru.urbelyx.staff.network.WorkerApi
 import ru.urbelyx.staff.network.WorkerApiException
 import ru.urbelyx.staff.network.WorkerApplication
@@ -23,19 +25,24 @@ interface WorkerSyncGateway {
     fun me(): String
     fun application(id: Long): ApplicationDetails
     fun start(id: Long, operationId: String): WorkerApplication
-    fun progress(id: Long, operationId: String, text: String): WorkerApplication
+    /** [taskId] — UUID заявки, если телефон его помнит. null — запись принята, но карточка уже не видна. */
+    fun progress(id: Long, operationId: String, text: String, taskId: String): WorkerApplication?
     fun uploadPhoto(id: Long, operationId: String, mimeType: String, bytes: ByteArray): WorkerPhotoUploadResult
     fun complete(id: Long, operationId: String, text: String): WorkerApplication
+    fun sendReport(id: Long, operationId: String, report: NewTaskReport)
+    fun sendReportPhoto(reportId: String, photoId: String, mimeType: String, bytes: ByteArray)
 }
 
-private class WorkerApiSyncGateway(private val api: WorkerApi, private val token: String) : WorkerSyncGateway {
+private class WorkerApiSyncGateway(private val api: WorkerApi, private val reports: TaskReportsApi, private val token: String) : WorkerSyncGateway {
     override fun me(): String = api.me(token).login
     override fun application(id: Long) = api.application(token, id)
     override fun start(id: Long, operationId: String) = api.start(token, id, operationId)
-    override fun progress(id: Long, operationId: String, text: String) = api.reportProgress(token, id, operationId, text)
+    override fun progress(id: Long, operationId: String, text: String, taskId: String) = api.reportProgress(token, id, operationId, text, taskId)
     override fun uploadPhoto(id: Long, operationId: String, mimeType: String, bytes: ByteArray) = api.uploadPhoto(token, id, operationId, mimeType, bytes)
     // The queued payload is plain text or, for an electrician job, text with the field result (CompletionPayload).
     override fun complete(id: Long, operationId: String, text: String) = CompletionPayload.decode(text).let { (report, fieldResult) -> api.complete(token, id, operationId, report, fieldResult) }
+    override fun sendReport(id: Long, operationId: String, report: NewTaskReport) { reports.send(token, id, operationId, report) }
+    override fun sendReportPhoto(reportId: String, photoId: String, mimeType: String, bytes: ByteArray) { reports.sendPhoto(token, reportId, photoId, mimeType, bytes) }
 }
 
 /** Executes only commands whose current server state still permits the captured transition. */
@@ -63,6 +70,10 @@ class WorkerOutboxProcessor(
 
         for (pass in 0 until maxOperations) {
             val operation = repository.nextReadyOperation(profileKey) ?: return PassResult.COMPLETE
+            if (isReport(operation)) {
+                if (!sendReport(operation)) return PassResult.RETRY
+                continue
+            }
             val details = try {
                 gateway.application(operation.applicationId)
             } catch (failure: WorkerApiException) {
@@ -75,7 +86,7 @@ class WorkerOutboxProcessor(
                     }
                     404 -> {
                         repository.markApplicationRevoked(profileKey, operation.applicationId)
-                        repository.updateState(operation, terminalUnknownState(operation), revokedOperationReason(failure))
+                        repository.updateState(operation, terminalUnknownState(operation), revokedOperationReason(failure, operation.kind))
                         continue
                     }
                     in 500..599 -> return PassResult.RETRY
@@ -100,7 +111,7 @@ class WorkerOutboxProcessor(
                 }
             }
 
-            // The server receipts for START/PROGRESS/COMPLETE are durable and
+            // The server receipts for START/COMPLETE are durable and
             // keyed by this UUID. UNKNOWN replays bypass the precondition only
             // to ask for that same receipt; the endpoint rechecks current ACL.
             if (!replayingUnknown && !isAllowedNow(operation, details.application)) {
@@ -120,15 +131,8 @@ class WorkerOutboxProcessor(
                         val updated = gateway.start(operation.applicationId, operation.operationId)
                         repository.acknowledge(claimed, updated)
                     }
-                    WorkerOfflineRepository.KIND_PROGRESS -> {
-                        val updated = gateway.progress(operation.applicationId, operation.operationId, operation.payload)
-                        repository.acknowledge(claimed, updated)
-                    }
                     WorkerOfflineRepository.KIND_PHOTO -> {
-                        val attachmentId = operation.attachmentId ?: throw IllegalStateException("У операции нет вложения")
-                        val attachment = repository.attachment(attachmentId) ?: throw IllegalStateException("Файл очереди не найден")
-                        val bytes = repository.attachmentStore.read(profileKey, attachmentId, attachment.encryptedPath)
-                        if (sha256(bytes) != attachment.sha256) throw IllegalStateException("Контрольная сумма фотографии не совпала")
+                        val (attachment, bytes) = photoOf(operation)
                         val uploaded = gateway.uploadPhoto(operation.applicationId, operation.operationId, attachment.mimeType, bytes)
                         repository.acknowledge(claimed, details.application, uploaded.attachmentId)
                     }
@@ -179,11 +183,70 @@ class WorkerOutboxProcessor(
         return if (repository.syncableCount(profileKey) == 0) PassResult.COMPLETE else PassResult.RETRY
     }
 
+    /** Отчёт со своим номером, его фото и запись о ходе работ: что делать при любых изменениях заявки, решает ядро. */
+    private fun isReport(op: WorkerOutboxEntity) = op.kind == WorkerOfflineRepository.KIND_PROGRESS ||
+        op.kind == WorkerOfflineRepository.KIND_PHOTO && op.payload.isNotEmpty() || op.kind == WorkerOfflineRepository.KIND_COMPLETE && QueuedReport.decode(op.payload) != null
+
+    /**
+     * Отправить отчёт, фото отчёта или запись без проверки карточки: бывшему исполнителю она уже не видна, а отчёт он сдать может.
+     * Отказать на телефоне нельзя: слова об опасности так и остались бы в нём.
+     * Повтор безопасен всегда — номера отчёта и фото и ключ записи создаёт телефон. false — связи нет, попробуем позже.
+     */
+    private suspend fun sendReport(operation: WorkerOutboxEntity): Boolean {
+        if (!repository.claim(operation.operationId)) return true
+        val claimed = operation.copy(state = WorkerOfflineRepository.STATE_SENDING, attempts = operation.attempts + 1)
+        val photo = operation.kind == WorkerOfflineRepository.KIND_PHOTO
+        val note = operation.kind == WorkerOfflineRepository.KIND_PROGRESS
+        suspend fun stop(state: String, reason: String?) {
+            repository.updateState(claimed, state, reason)
+            if (photo) repository.updatePhotoState(claimed, "FAILED", reason)
+        }
+        try {
+            if (note) {
+                val updated = gateway.progress(operation.applicationId, operation.operationId, operation.payload, repository.taskId(profileKey, operation.applicationId))
+                // Заявка уже не его: карточку в списке не воскрешаем.
+                val mine = repository.cachedApplicationEntry(profileKey, operation.applicationId)?.assignmentState == "ACTIVE"
+                if (updated != null && mine) { repository.acknowledge(claimed, updated); return true }
+            } else if (photo) {
+                val (attachment, bytes) = photoOf(operation)
+                gateway.sendReportPhoto(operation.payload, attachment.attachmentId, attachment.mimeType, bytes)
+            } else gateway.sendReport(operation.applicationId, operation.operationId, QueuedReport.decode(operation.payload)!!)
+            repository.acknowledgeReport(claimed)
+        } catch (failure: WorkerApiException) {
+            when (failure.status) {
+                // Вход закончился или приложение пора обновить: отчёт ждёт как есть, причину разберёт начало следующего прохода.
+                401, 426 -> { repository.updateState(operation, operation.state, operation.error); return false }
+                408, 429, in 500..599 -> {
+                    repository.updateState(claimed, WorkerOfflineRepository.STATE_UNKNOWN, "Сервер не подтвердил отчёт, отправим ещё раз")
+                    return false
+                }
+                else -> {
+                    // Слова об опасности ядро сохранило в заявке: запись дошла, «не отправлено» было бы неправдой. Отчёт с тем же признаком не принят.
+                    if (note && failure.dangerHeard) repository.acknowledgeReport(claimed) else stop(WorkerOfflineRepository.STATE_CONFLICT, failure.message)
+                    if (note && failure.status == 404) repository.markApplicationRevoked(profileKey, operation.applicationId)
+                }
+            }
+        } catch (_: IOException) {
+            repository.updateState(claimed, WorkerOfflineRepository.STATE_UNKNOWN, "Ответ не получен, отправим ещё раз")
+            return false
+        } catch (failure: Exception) {
+            stop(WorkerOfflineRepository.STATE_BLOCKED, failure.message ?: "Не удалось прочитать данные на телефоне")
+        }
+        return true
+    }
+
+    private suspend fun photoOf(operation: WorkerOutboxEntity): Pair<WorkerAttachmentEntity, ByteArray> {
+        val attachmentId = operation.attachmentId ?: throw IllegalStateException("У операции нет вложения")
+        val attachment = repository.attachment(attachmentId) ?: throw IllegalStateException("Файл очереди не найден")
+        val bytes = repository.attachmentStore.read(profileKey, attachmentId, attachment.encryptedPath)
+        if (sha256(bytes) != attachment.sha256) throw IllegalStateException("Контрольная сумма фотографии не совпала")
+        return attachment to bytes
+    }
+
     private fun isAllowedNow(op: WorkerOutboxEntity, app: WorkerApplication): Boolean {
         if (app.status != op.expectedStatus) return false
         return when (op.kind) {
             WorkerOfflineRepository.KIND_START -> app.status in setOf("new", "needs_clarification")
-            WorkerOfflineRepository.KIND_PROGRESS -> app.status == "in_progress"
             WorkerOfflineRepository.KIND_PHOTO -> app.status in setOf("new", "in_progress", "needs_clarification")
             WorkerOfflineRepository.KIND_COMPLETE -> app.status == "in_progress"
             else -> false
@@ -216,7 +279,7 @@ class WorkerOutboxSyncWorker(context: Context, params: WorkerParameters) : Corou
         val repository = WorkerOfflineRepository(applicationContext)
         val profile = repository.profile(profileKey) ?: return Result.success()
         if (!profile.baseUrl.equals(baseUrl.trim().trimEnd('/'), ignoreCase = true) || !profile.login.equals(login, ignoreCase = true)) return Result.success()
-        val processor = WorkerOutboxProcessor(repository, WorkerApiSyncGateway(api, token), profileKey, login)
+        val processor = WorkerOutboxProcessor(repository, WorkerApiSyncGateway(api, TaskReportsApi(baseUrl), token), profileKey, login)
         return when (processor.runPass()) {
             PassResult.COMPLETE, PassResult.AUTH_BLOCKED, PassResult.PROFILE_MISMATCH -> Result.success()
             PassResult.RETRY -> Result.retry()
@@ -251,6 +314,7 @@ class WorkerOutboxSyncWorker(context: Context, params: WorkerParameters) : Corou
  * Причина для неотправленного действия, когда заявка больше недоступна. Если Core сказал, кому передана заявка
  * и кто решил, — показываем это (решение владельца 27.11.2026), а не технический текст.
  */
-internal fun revokedOperationReason(failure: WorkerApiException): String =
-    if (failure.isApplicationTransferred && failure.message.isNotBlank()) "${failure.message.trim()} Ваш отчёт не отправлен и сохранён на телефоне."
+internal fun revokedOperationReason(failure: WorkerApiException, kind: String = WorkerOfflineRepository.KIND_COMPLETE): String =
+    if (failure.isApplicationTransferred && failure.message.isNotBlank()) failure.message.trim() +
+        if (kind == WorkerOfflineRepository.KIND_START) " Начало работы не отмечено." else " Ваш отчёт не отправлен и сохранён на телефоне."
     else "Заявка недоступна текущему профилю; проверьте назначение"

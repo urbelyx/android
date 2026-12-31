@@ -4,7 +4,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -92,7 +94,7 @@ class RoleScreensBaselineTest {
 
     @Test fun workerApplicationDetail() = shot("worker_application_detail") {
         DetailScreen(details = ApplicationDetails(task(102, "in_progress", "Нет света в подъезде"), emptyList()), busy = false, error = null, notice = null,
-            onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
+            onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
             offline = false, onDraftChanged = { _, _ -> }, onPhotosSelected = { _, _ -> }, createCameraCaptureUri = { null }, cleanupCameraCapture = {})
     }
 
@@ -102,14 +104,14 @@ class RoleScreensBaselineTest {
 
     @Test fun workerReturnedReport() = shot("worker_returned_report") {
         DetailScreen(details = ApplicationDetails(returnedTask, emptyList()), busy = false, error = null, notice = null,
-            onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
+            onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
             offline = false, onDraftChanged = { _, _ -> }, onPhotosSelected = { _, _ -> }, createCameraCaptureUri = { null }, cleanupCameraCapture = {})
     }
 
     @Test fun workerSeesWhatToFixInReturnedReport() {
         compose.setContent {
             DetailScreen(details = ApplicationDetails(returnedTask, emptyList()), busy = false, error = null, notice = null,
-                onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
+                onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
                 offline = false, onDraftChanged = { _, _ -> }, onPhotosSelected = { _, _ -> }, createCameraCaptureUri = { null }, cleanupCameraCapture = {})
         }
         compose.onNodeWithText("Что исправить").assertExists()
@@ -122,7 +124,7 @@ class RoleScreensBaselineTest {
             powerOffSince = null, noticeDeliveredOn = "2026-10-29", noticeMethod = "заказным письмом", allowedFrom = "2026-11-18", cancelled = false,
             requiresMeterReading = true, requiresSealNumber = true, outcomes = ru.urbelyx.staff.network.FieldWork.DEFAULT_OUTCOMES, result = null)
         DetailScreen(details = ApplicationDetails(task(105, "in_progress", "Приостановление электроснабжения").copy(fieldWork = work), emptyList()), busy = false, error = null, notice = null,
-            onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
+            onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
             offline = false, onDraftChanged = { _, _ -> }, onPhotosSelected = { _, _ -> }, createCameraCaptureUri = { null }, cleanupCameraCapture = {})
     }
 
@@ -221,6 +223,36 @@ class RoleScreensBaselineTest {
             history = listOf(StaffHistoryEvent("created", "Заявка зарегистрирована", "2026-11-16T09:00:00+05:00", null)), photos = emptyMap(),
             pending = null, canReview = true, loading = false, error = null, notice = null,
             onOpenPhoto = {}, onAccept = {}, onReturn = { _, _ -> }, onRetry = {}, onBack = {})
+    }
+
+    /** Работа сдана: решение по отчёту выше сигналов. Пока идёт авария — наоборот. */
+    @Test fun reportComesBeforeSignalsUnlessEmergency() {
+        val report = StaffCompletionReport(id = 1, result = "Готово", state = "pending", reportedAt = "2026-11-16T15:00:00+05:00",
+            workerName = "QA Исполнитель", reviewedAt = null, reviewerName = null, reviewNote = null, attachments = emptyList())
+        val alarm = androidx.compose.runtime.mutableStateOf(false)
+        val app = androidx.compose.runtime.mutableStateOf(foreman(203, "awaiting_review", "QA Исполнитель", "pending"))
+        compose.setContent {
+            AdsReviewScreen(application = app.value, reports = listOf(report), history = emptyList(), photos = emptyMap(),
+                pending = null, canReview = true, loading = false, error = "Ядро отказало".takeIf { alarm.value }, notice = null,
+                onOpenPhoto = {}, onAccept = {}, onReturn = { _, _ -> }, onRetry = {}, onBack = {}, alarm = alarm.value,
+                extraActions = { androidx.compose.material3.Text("Сигналы по заявке") })
+        }
+        fun top(node: androidx.compose.ui.test.SemanticsNodeInteraction) = node.fetchSemanticsNode().positionInRoot.y
+        fun reportFirst() = top(compose.onNodeWithTag("ads_accept_1")) < top(compose.onNodeWithText("Сигналы по заявке"))
+        org.junit.Assert.assertTrue(reportFirst())
+        // Авария пришла в открытую карточку: сама заявка ещё с обычной срочностью.
+        alarm.value = true
+        compose.waitForIdle()
+        org.junit.Assert.assertFalse(reportFirst())
+        compose.onNodeWithTag("ads_accept_1").assertIsNotEnabled()
+        org.junit.Assert.assertTrue("отказ не прячется под сигналами", top(compose.onNodeWithText("Ядро отказало")) < top(compose.onNodeWithText("Сигналы по заявке")))
+        compose.onNodeWithText("Сначала авария: сигнал выше").assertExists()
+        alarm.value = false
+        compose.waitForIdle()
+        org.junit.Assert.assertTrue(reportFirst())
+        app.value = app.value.copy(priority = ru.urbelyx.staff.network.StaffPriority.EMERGENCY)
+        compose.waitForIdle()
+        org.junit.Assert.assertFalse(reportFirst())
     }
 
     @Test fun operatorReadOnlyReview() = shot("operator_review_readonly") {

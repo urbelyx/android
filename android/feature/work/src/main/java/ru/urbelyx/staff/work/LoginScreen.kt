@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import ru.urbelyx.staff.brand.Brand
 import ru.urbelyx.staff.network.WorkerLoginCode
 import androidx.compose.ui.res.stringResource
 import ru.urbelyx.staff.design.R
@@ -75,7 +76,7 @@ fun LoginScreen(
     var code by rememberSaveable { mutableStateOf("") }
     var scanNote by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    val notOurs = stringResource(R.string.staff_code_not_ours)
+    val notOurs = stringResource(R.string.staff_code_not_ours, Brand.IN_TEXT)
     val scanUnavailable = stringResource(R.string.staff_code_scan_unavailable)
     var login by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -85,7 +86,7 @@ fun LoginScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 44.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        ru.urbelyx.staff.design.ui.BrandHeader()
+        ru.urbelyx.staff.design.ui.BrandHeader(logoHeight = 52.dp)
         Spacer(Modifier.height(20.dp))
         Text(stringResource(R.string.staff_app_title), color = p.ink, fontSize = 28.sp, fontWeight = FontWeight.Bold, lineHeight = 34.sp)
         Spacer(Modifier.height(6.dp))

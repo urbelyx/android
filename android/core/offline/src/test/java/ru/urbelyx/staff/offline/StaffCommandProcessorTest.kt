@@ -55,6 +55,22 @@ class StaffCommandProcessorTest {
         assertTrue(store.assignments.isEmpty() && store.reviews.isEmpty())
     }
 
+    @Test fun aReviewIsSentWithTheVersionThePersonSaw() = runBlocking {
+        val seen = mutableListOf<Int?>()
+        val reviews = mutableListOf(review("r1"), review("r2", app = 3))
+        val store = object : StaffPendingStore by FakeStore() {
+            override suspend fun pendingReviews(profileKey: String) = reviews.toList()
+            override suspend fun clearReview(operation: PendingCompletionReviewEntity) { reviews.remove(operation) }
+            override suspend fun seenVersion(operationId: String): Int? = if (operationId == "r1") 4 else null
+        }
+        val gateway = object : StaffSyncGateway by FakeGateway() {
+            override fun reviewSeen(applicationId: Long, reportId: Long, decision: String, note: String, operationId: String, seenVersion: Int?) { seen += seenVersion }
+        }
+        assertEquals(PassResult.COMPLETE, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        assertEquals(listOf(4, null), seen)
+        assertTrue(reviews.isEmpty())
+    }
+
     @Test fun aiAnswersGoAfterStaffCommandsAndEveryServerVerdictIsFinal() = runBlocking {
         val store = FakeStore().apply {
             aiDecisions += PendingAiDecisionEntity(key, 11, 50, accept = true, createdAt = 1)
@@ -108,6 +124,24 @@ class StaffCommandProcessorTest {
         assertEquals(listOf("a2", "r1"), gateway.sent)
         assertEquals("a1", store.assignments.single().operationId)
         assertTrue(store.assignments.single().error!!.contains("Сидоров"))
+    }
+
+    @Test fun refusalTellsThatDangerWordsWereHeard() = runBlocking {
+        val store = FakeStore().apply { reviews += review("r1", decision = "return"); reviews += review("r2", app = 3, decision = "return") }
+        val gateway = FakeGateway(refuse = mapOf(
+            "r1" to WorkerApiException(409, "Работник прислал новый отчёт. ${WorkerApiException.HEARD}", "stale_report", dangerHeard = true),
+            "r2" to WorkerApiException(404, "Не найдена", "not_found", dangerHeard = true),
+        ))
+        assertEquals(PassResult.COMPLETE, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        assertTrue(store.reviews.all { it.error!!.endsWith(WorkerApiException.HEARD) })
+    }
+
+    @Test fun refusalOfARepeatDoesNotPromiseASignal() = runBlocking {
+        val store = FakeStore().apply { reviews += review("r1", app = 3, decision = "return") }
+        val gateway = FakeGateway(refuse = mapOf("r1" to WorkerApiException(404, "Не найдена. ${WorkerApiException.HEARD_BEFORE}", "not_found")))
+        assertEquals(PassResult.COMPLETE, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        val said = store.reviews.single().error!!
+        assertTrue(said.contains("напишите о ней ещё раз") && WorkerApiException.HEARD !in said)
     }
 
     @Test fun refusedCommandsAreNotResentAutomatically() = runBlocking {

@@ -89,7 +89,7 @@ fun ResidentTalkCard(state: ResidentTalkState, enabled: Boolean, loadPhoto: susp
             }
         }
     }
-    opened?.let { id -> BigPhoto(id, loadPhoto) { opened = null } }
+    opened?.let { id -> BigPhoto(id, "Фото от жителя", loadPhoto) { opened = null } }
 }
 
 @Composable
@@ -107,14 +107,28 @@ private fun Message(message: ResidentMessage, loadPhoto: suspend (String, Boolea
         Text("$who · ${formatWorkDeadline(message.createdAt)}", color = p.muted, fontSize = 13.sp)
         val text = if (message.callRequest) "Просит связаться с ним по этой заявке." else message.text
         if (text.isNotBlank()) Text(text, color = p.ink, fontSize = 16.sp, lineHeight = 22.sp)
-        if (message.photoIds.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            message.photoIds.forEachIndexed { index, id ->
-                val photo = rememberPhoto(id, small = true, loadPhoto)
-                Box(Modifier.size(96.dp).clip(RoundedCornerShape(10.dp)).background(p.line)
-                    .clickable(onClickLabel = "Открыть фото ${index + 1}") { onOpen(id) }, contentAlignment = Alignment.Center) { Photo(photo, ContentScale.Crop) }
-            }
+        if (message.photoIds.isNotEmpty()) Thumbnails(message.photoIds, "Фото от жителя", loadPhoto, onOpen)
+    }
+}
+
+@Composable
+private fun Thumbnails(photoIds: List<String>, description: String, loadPhoto: suspend (String, Boolean) -> ByteArray, onOpen: (String) -> Unit) {
+    val p = staffPalette
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        photoIds.forEachIndexed { index, id ->
+            val photo = rememberPhoto(id, small = true, loadPhoto)
+            Box(Modifier.size(96.dp).clip(RoundedCornerShape(10.dp)).background(p.line)
+                .clickable(onClickLabel = "Открыть фото ${index + 1}") { onOpen(id) }, contentAlignment = Alignment.Center) { Photo(photo, ContentScale.Crop, description) }
         }
     }
+}
+
+/** Ряд снимков с просмотром на весь экран: в отчёте работника — тот же вид, что в переписке с жителем. */
+@Composable
+internal fun PhotoStrip(photoIds: List<String>, description: String, loadPhoto: suspend (String, Boolean) -> ByteArray) {
+    var opened by rememberSaveable { mutableStateOf<String?>(null) }
+    Thumbnails(photoIds, description, loadPhoto) { opened = it }
+    opened?.let { id -> BigPhoto(id, description, loadPhoto) { opened = null } }
 }
 
 @Composable
@@ -148,21 +162,21 @@ private fun rememberPhoto(id: String, small: Boolean, loadPhoto: suspend (String
     }.value
 
 @Composable
-private fun Photo(state: PhotoState, scale: ContentScale) {
+private fun Photo(state: PhotoState, scale: ContentScale, description: String) {
     val p = staffPalette
     when (state) {
-        is PhotoState.Ready -> Image(state.image, "Фото от жителя", Modifier.fillMaxWidth(), contentScale = scale)
+        is PhotoState.Ready -> Image(state.image, description, Modifier.fillMaxWidth(), contentScale = scale)
         PhotoState.Loading -> Text("…", color = p.muted, fontSize = 13.sp)
         PhotoState.Failed -> Text("Нет фото", color = p.muted, fontSize = 13.sp)
     }
 }
 
 @Composable
-private fun BigPhoto(id: String, loadPhoto: suspend (String, Boolean) -> ByteArray, onClose: () -> Unit) {
+private fun BigPhoto(id: String, description: String, loadPhoto: suspend (String, Boolean) -> ByteArray, onClose: () -> Unit) {
     val p = staffPalette
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxWidth().background(p.surface).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.weight(1f, fill = false)) { Photo(rememberPhoto(id, small = false, loadPhoto), ContentScale.Fit) }
+            Box(Modifier.weight(1f, fill = false)) { Photo(rememberPhoto(id, small = false, loadPhoto), ContentScale.Fit, description) }
             SecondaryButton("Закрыть", onClick = onClose, height = 48.dp)
         }
     }

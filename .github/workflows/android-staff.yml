@@ -44,7 +44,7 @@ jobs:
 
       - name: Run unit tests and build installable debug APK
         working-directory: android
-        run: ./gradlew --no-daemon clean :app:testDebugUnitTest :core:model:testDebugUnitTest :core:network:testDebugUnitTest :core:offline:testDebugUnitTest :feature:work:testDebugUnitTest :feature:work:verifyRoborazziDebug :feature:demo:testDebugUnitTest :app:assembleDebug
+        run: ./gradlew --no-daemon clean :app:testDebugUnitTest :core:brand:testDebugUnitTest :core:model:testDebugUnitTest :core:network:testDebugUnitTest :core:offline:testDebugUnitTest :core:push:testDebugUnitTest :feature:work:testDebugUnitTest :feature:work:verifyRoborazziDebug :feature:demo:testDebugUnitTest :app:assembleDebug
 
       - name: Upload screenshot differences
         if: failure()
@@ -61,6 +61,34 @@ jobs:
           name: urbelyx-staff-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 14
+
+      # Для людей ИРКЦ собирают набор «Ядро», поэтому его проверяют целиком: экраны, тексты, имя и пакет готового файла.
+      # После выгрузки обычной сборки: файл лежит в той же папке.
+      - name: Check and build the «Ядро» kit
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon :core:push:testDebugUnitTest :core:offline:testDebugUnitTest :feature:work:testDebugUnitTest :app:assembleDebug -PstaffBrand=yadro
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk > "$RUNNER_TEMP/yadro.txt"
+          grep "^package:\|^application-label" "$RUNNER_TEMP/yadro.txt"
+          grep -q "^package: name='ru.urbelyx.staff' " "$RUNNER_TEMP/yadro.txt"
+          grep -q "^application-label:'Ядро'$" "$RUNNER_TEMP/yadro.txt"
+
+      - name: Upload the «Ядро» APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: yadro-staff-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload pictures of the «Ядро» screens
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yadro-staff-screens
+          path: android/feature/work/build/outputs/brand/
+          if-no-files-found: ignore
           retention-days: 14
 
   android-e2e:

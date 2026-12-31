@@ -43,7 +43,7 @@ internal class CoreStub(private val routes: Map<String, Pair<Int, String>>) {
             "status":"$status","escalationLevel":0,"dueAt":"2030-01-01T10:00:00Z","receivedAt":"2029-12-31T10:00:00Z","createdAt":"2029-12-31T10:00:00Z"$extra}"""
 
         fun me(vararg grants: Pair<String, String>) = """{"userId":"$ME","orgId":"o","name":"Иван","roles":[],"grants":[""" +
-            grants.joinToString(",") { """{"permission":"${it.first}","scope":"${it.second}"}""" } +
+            grants.joinToString(",") { """{"permission":"${it.first}","scope":"${it.second}"${if (it.second == "service") ""","serviceIds":["$SERVICE"]""" else ""}}""" } +
             """],"memberships":[{"serviceId":"$SERVICE","serviceName":"ЖЭУ-1"}]}"""
     }
 }

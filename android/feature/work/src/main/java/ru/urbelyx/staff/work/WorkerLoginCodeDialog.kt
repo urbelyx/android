@@ -49,6 +49,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.delay
+import ru.urbelyx.staff.brand.Brand
 import ru.urbelyx.staff.design.ui.PrimaryButton
 import ru.urbelyx.staff.design.ui.staffPalette
 import ru.urbelyx.staff.network.StaffWorkerLoginCode
@@ -128,7 +129,7 @@ fun WorkerLoginCodeDialog(workerName: String, code: StaffWorkerLoginCode, busy: 
             }
             Text(left, Modifier.padding(top = 10.dp).testTag("worker_login_code_left"), color = if (expired) p.danger else p.muted, fontSize = 13.sp)
             Column(Modifier.padding(top = 16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Исполнитель открывает Urbelyx Про", "Нажимает «Код от мастера»", "Сканирует QR или вводит цифры").forEachIndexed { index, step ->
+                listOf("Исполнитель открывает ${Brand.IN_TEXT}", "Нажимает «Код от мастера»", "Сканирует QR или вводит цифры").forEachIndexed { index, step ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(22.dp).clip(CircleShape).background(p.canvas), contentAlignment = Alignment.Center) {
                             Text("${index + 1}", color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold)

@@ -96,7 +96,7 @@ class WorkerApiEndToEndTest {
 
         val progressText = "Нужен доступ в подвал для завершения проверки."
         compose.onNodeWithTag("worker_progress_field").performScrollTo().performTextInput(progressText)
-        compose.onNodeWithText("Отправить диспетчеру").performScrollTo().performClick()
+        compose.onNodeWithText("Отправить запись").performScrollTo().performClick()
         compose.waitUntil(30_000) { readSnapshot(baseUrl, controlSecret).getJSONObject("application").getInt("progress_history_count") == 1 }
         // Assert the specific progress receipt rather than a cumulative counter,
         // which can include previously acknowledged operations for this profile.
@@ -195,7 +195,7 @@ class WorkerApiEndToEndTest {
         compose.waitUntil(10_000) {
             kotlinx.coroutines.runBlocking { repository.draft(profileKey, applicationId)?.completionText == report }
         }
-        compose.onNodeWithText("Отправить диспетчеру").performScrollTo().performClick()
+        compose.onNodeWithText("Отправить запись").performScrollTo().performClick()
         compose.waitUntil(10_000) { kotlinx.coroutines.runBlocking { repository.pendingCount(profileKey) == 2 } }
         compose.onNodeWithTag("worker_submit_report").performClick()
         compose.waitUntil(15_000) {
