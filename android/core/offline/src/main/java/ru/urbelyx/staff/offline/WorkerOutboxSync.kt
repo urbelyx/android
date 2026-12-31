@@ -14,6 +14,7 @@ import ru.urbelyx.staff.network.ApplicationDetails
 import ru.urbelyx.staff.network.NewTaskReport
 import ru.urbelyx.staff.network.SessionVault
 import ru.urbelyx.staff.network.TaskReportsApi
+import ru.urbelyx.staff.network.WaitReason
 import ru.urbelyx.staff.network.WorkerApi
 import ru.urbelyx.staff.network.WorkerApiException
 import ru.urbelyx.staff.network.WorkerApplication
@@ -27,6 +28,10 @@ interface WorkerSyncGateway {
     fun start(id: Long, operationId: String): WorkerApplication
     /** [taskId] — UUID заявки, если телефон его помнит. null — запись принята, но карточка уже не видна. */
     fun progress(id: Long, operationId: String, text: String, taskId: String): WorkerApplication?
+    /** Та же запись с временем, когда её набрали: она могла ждать связи. */
+    fun progressWritten(id: Long, operationId: String, text: String, taskId: String, composedAt: Long): WorkerApplication? = progress(id, operationId, text, taskId)
+    /** «Отложить»; без [reason] — «Продолжить». */
+    fun wait(id: Long, operationId: String, reason: WaitReason?, until: String, note: String): WorkerApplication = throw UnsupportedOperationException()
     fun uploadPhoto(id: Long, operationId: String, mimeType: String, bytes: ByteArray): WorkerPhotoUploadResult
     fun complete(id: Long, operationId: String, text: String): WorkerApplication
     fun sendReport(id: Long, operationId: String, report: NewTaskReport)
@@ -38,6 +43,9 @@ private class WorkerApiSyncGateway(private val api: WorkerApi, private val repor
     override fun application(id: Long) = api.application(token, id)
     override fun start(id: Long, operationId: String) = api.start(token, id, operationId)
     override fun progress(id: Long, operationId: String, text: String, taskId: String) = api.reportProgress(token, id, operationId, text, taskId)
+    override fun progressWritten(id: Long, operationId: String, text: String, taskId: String, composedAt: Long) = api.reportProgress(token, id, operationId, text, taskId, composedAt)
+    override fun wait(id: Long, operationId: String, reason: WaitReason?, until: String, note: String) =
+        if (reason != null) api.waitTask(token, id, reason, until, note, operationId) else api.resumeTask(token, id, operationId)
     override fun uploadPhoto(id: Long, operationId: String, mimeType: String, bytes: ByteArray) = api.uploadPhoto(token, id, operationId, mimeType, bytes)
     // The queued payload is plain text or, for an electrician job, text with the field result (CompletionPayload).
     override fun complete(id: Long, operationId: String, text: String) = CompletionPayload.decode(text).let { (report, fieldResult) -> api.complete(token, id, operationId, report, fieldResult) }
@@ -124,7 +132,7 @@ class WorkerOutboxProcessor(
                 repository.updateState(
                     operation,
                     terminalUnknownState(operation),
-                    "Статус заявки изменился; команда сохранена и требует сверки",
+                    if (isWait(operation)) "Не выполнено: заявка уже изменилась. Откройте её и решите заново." else "Статус заявки изменился; команда сохранена и требует сверки",
                 )
                 continue
             }
@@ -145,6 +153,10 @@ class WorkerOutboxProcessor(
                     WorkerOfflineRepository.KIND_COMPLETE -> {
                         val updated = gateway.complete(operation.applicationId, operation.operationId, operation.payload)
                         repository.acknowledge(claimed, updated)
+                    }
+                    WorkerOfflineRepository.KIND_WAIT, WorkerOfflineRepository.KIND_RESUME -> {
+                        val asked = QueuedWait.decode(operation.payload) ?: throw IllegalStateException("Не удалось прочитать данные на телефоне")
+                        repository.acknowledge(claimed, gateway.wait(operation.applicationId, operation.operationId, WaitReason.entries.firstOrNull { it.code == asked.reason }, asked.until, asked.note))
                     }
                     else -> {
                         repository.updateState(claimed, WorkerOfflineRepository.STATE_BLOCKED, "Неизвестный тип операции")
@@ -169,7 +181,7 @@ class WorkerOutboxProcessor(
                         return PassResult.AUTH_BLOCKED
                     }
                     failure.status == 404 || failure.status == 409 -> {
-                        repository.updateState(claimed, terminalUnknownState(operation), "Сервер отклонил переход: требуется сверка карточки")
+                        repository.updateState(claimed, terminalUnknownState(operation), if (isWait(operation)) "Не выполнено. ${failure.message}" else "Сервер отклонил переход: требуется сверка карточки")
                         continue
                     }
                     failure.status in 500..599 -> {
@@ -213,7 +225,7 @@ class WorkerOutboxProcessor(
         }
         try {
             if (note) {
-                val updated = gateway.progress(operation.applicationId, operation.operationId, operation.payload, repository.taskId(profileKey, operation.applicationId))
+                val updated = gateway.progressWritten(operation.applicationId, operation.operationId, operation.payload, repository.taskId(profileKey, operation.applicationId), operation.createdAt)
                 // Заявка уже не его: карточку в списке не воскрешаем.
                 val mine = repository.cachedApplicationEntry(profileKey, operation.applicationId)?.assignmentState == "ACTIVE"
                 if (updated != null && mine) { repository.acknowledge(claimed, updated); return true }
@@ -255,7 +267,10 @@ class WorkerOutboxProcessor(
         return attachment to bytes
     }
 
+    private fun isWait(op: WorkerOutboxEntity) = op.kind in setOf(WorkerOfflineRepository.KIND_WAIT, WorkerOfflineRepository.KIND_RESUME)
+
     private fun isAllowedNow(op: WorkerOutboxEntity, app: WorkerApplication): Boolean {
+        if (isWait(op)) return QueuedWait.decode(op.payload)?.stillFits(app) == true
         if (app.status != op.expectedStatus) return false
         return when (op.kind) {
             WorkerOfflineRepository.KIND_START -> app.status in setOf("new", "needs_clarification")
@@ -331,5 +346,9 @@ class WorkerOutboxSyncWorker(context: Context, params: WorkerParameters) : Corou
  */
 internal fun revokedOperationReason(failure: WorkerApiException, kind: String = WorkerOfflineRepository.KIND_COMPLETE): String =
     if (failure.isApplicationTransferred && failure.message.isNotBlank()) failure.message.trim() +
-        if (kind == WorkerOfflineRepository.KIND_START) " Начало работы не отмечено." else " Ваш отчёт не отправлен и сохранён на телефоне."
+        when (kind) {
+            WorkerOfflineRepository.KIND_START -> " Начало работы не отмечено."
+            WorkerOfflineRepository.KIND_WAIT, WorkerOfflineRepository.KIND_RESUME -> " Откладывать её больше не нужно."
+            else -> " Ваш отчёт не отправлен и сохранён на телефоне."
+        }
     else "Заявка недоступна текущему профилю; проверьте назначение"

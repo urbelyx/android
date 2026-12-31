@@ -332,6 +332,9 @@ abstract class OfflineDao {
     @Query("DELETE FROM staff_pending_command WHERE operationId = :operationId")
     abstract suspend fun clearPendingStaffCommand(operationId: String): Int
 
+    @Query("UPDATE staff_pending_command SET body = :body WHERE operationId = :operationId")
+    abstract suspend fun updatePendingStaffCommandBody(operationId: String, body: String)
+
     @Query("UPDATE staff_pending_command SET error = :error WHERE operationId = :operationId")
     abstract suspend fun updatePendingStaffCommandError(operationId: String, error: String?)
 
@@ -407,20 +410,24 @@ abstract class OfflineDao {
     @Query("SELECT * FROM worker_outbox WHERE profileKey = :profileKey ORDER BY createdAt")
     abstract fun outbox(profileKey: String): Flow<List<WorkerOutboxEntity>>
 
-    /** Отчёт и запись о ходе работ ждут свою очередь, но не застревают за действием, которое сервер уже отклонил (например, «начать работу»). */
+    /**
+     * Отчёт и запись о ходе работ ждут свою очередь, но не застревают за действием, которое сервер уже отклонил (например, «начать работу»).
+     * Отказ в «Отложить» не держит никого: работу он не меняет.
+     */
     @Query("""
         SELECT op.* FROM worker_outbox op
         WHERE op.profileKey = :profileKey AND op.state IN ('PENDING', 'UNKNOWN')
           AND NOT EXISTS (
             SELECT 1 FROM worker_outbox_dependency dep
             JOIN worker_outbox parent ON parent.operationId = dep.dependsOnOperationId
-            WHERE dep.operationId = op.operationId AND parent.state != 'ACKED'
+            WHERE dep.operationId = op.operationId AND parent.state != 'ACKED' AND parent.kind NOT IN ('WAIT', 'RESUME')
           )
           AND NOT EXISTS (
             SELECT 1 FROM worker_outbox prior
             WHERE prior.profileKey = op.profileKey AND prior.applicationId = op.applicationId
               AND prior.createdAt < op.createdAt AND prior.state NOT IN ('ACKED', 'CANCELLED')
               AND NOT (op.kind IN ('COMPLETE', 'PHOTO', 'PROGRESS') AND op.payload != '' AND prior.state IN ('CONFLICT', 'RECONCILE_REQUIRED', 'BLOCKED'))
+              AND NOT (prior.kind IN ('WAIT', 'RESUME') AND prior.state IN ('CONFLICT', 'RECONCILE_REQUIRED', 'BLOCKED'))
           )
         ORDER BY op.createdAt, op.operationId LIMIT 1
     """)

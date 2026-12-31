@@ -20,6 +20,7 @@ import org.robolectric.annotation.Config
 import ru.urbelyx.staff.network.HandoverService
 import ru.urbelyx.staff.network.HouseChoice
 import ru.urbelyx.staff.network.NewTaskOptions
+import ru.urbelyx.staff.network.SavedNewTask
 import ru.urbelyx.staff.network.WorkTypeChoice
 import ru.urbelyx.staff.network.WorkerApiException
 import java.io.IOException
@@ -64,6 +65,42 @@ class NewTaskStateTest {
         assertFalse(checkNewTask(foreign, mine).ready)
     }
 
+    /** Связи нет: заявка целиком уходит в очередь телефона, форма чистая, а ядро по ключу не заведёт вторую. */
+    @Test fun withoutConnectionTheTaskIsKeptOnThePhone() {
+        val state = filled()
+        val key = state.draft.key
+        val kept = mutableListOf<Triple<SavedNewTask, String, String>>()
+        fun send(offline: Boolean, answer: () -> Long) = runBlocking { state.send({ _, _ -> answer() }, {}, offline) { saved, op, address -> kept += Triple(saved, op, address) } }
+        assertNull(send(offline = true) { error("без связи к ядру не ходим") })
+        val (saved, op, address) = kept.single()
+        assertEquals(listOf(key, "Учебная 1", "Капает"), listOf(op, address, saved.words))
+        assertFalse(saved.sent)
+        assertTrue(state.draft.isBlank && !state.busy && state.error == null)
+
+        // Ответ потерян: запрос мог дойти, поэтому менять его уже нельзя.
+        state.edit { copy(address = "Учебная 2", text = "Нет света", workType = leak) }
+        assertNull(send(offline = false) { throw IOException("обрыв") })
+        assertTrue(kept.last().first.sent)
+        // Отказ по существу в очередь не идёт: человек должен исправить сейчас.
+        state.edit { copy(address = "Учебная 3", text = "Нет света", workType = leak) }
+        assertNull(send(offline = false) { throw WorkerApiException(400, "Нет такого вида работ") })
+        assertEquals(2, kept.size)
+        assertEquals("Нет такого вида работ", state.error)
+    }
+
+    @Test fun refusedTaskReturnsToTheFormWithANewKey() {
+        val state = filled()
+        var saved: SavedNewTask? = null
+        runBlocking { state.send({ _, _ -> 1 }, {}, offline = true) { kept, _, _ -> saved = kept } }
+        val old = SavedNewTask.decode(saved!!.encode())
+        assertTrue(state.canTakeBack("1"))
+        state.takeBack("1", old.draft, "Дом закреплён за другим ЖЭУ")
+        assertEquals(listOf("Учебная 1", "Капает", leak), listOf(state.draft.address, state.draft.text, state.draft.workType))
+        assertNull(state.draft.sent)
+        assertEquals("Дом закреплён за другим ЖЭУ", state.error)
+        assertFalse("набранное не затираем", state.canTakeBack("1"))
+    }
+
     @Test fun lostAnswerIsRepeatedWithTheSameKeyAndBody() {
         val state = filled()
         assertNull(state.send { throw IOException("обрыв") })
@@ -93,7 +130,7 @@ class NewTaskStateTest {
     @Test fun signedOutIsReportedAndTextStays() {
         val state = filled()
         var out = false
-        runBlocking { state.send({ _, _ -> throw WorkerApiException(401, "Войдите заново") }) { out = true } }
+        runBlocking { state.send({ _, _ -> throw WorkerApiException(401, "Войдите заново") }, onSignedOut = { out = true }) }
         assertTrue(out)
         assertEquals("Капает", state.draft.text)
         assertNull(state.draft.sent)

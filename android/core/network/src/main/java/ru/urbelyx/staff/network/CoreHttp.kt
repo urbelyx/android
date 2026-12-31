@@ -16,6 +16,10 @@ internal class CoreHttp(
     private val onAppUpdate: ((StaffAppUpdate) -> Unit)?,
     private val openConnection: (URL) -> HttpURLConnection,
 ) {
+    /** На сколько часы телефона спешат против ядра по последнему ответу; 0 — ещё не спрашивали. */
+    @Volatile var clockAheadMs: Long = 0L
+        private set
+
     val root: String = baseUrl.trim().trimEnd('/').also {
         require(it.startsWith("https://", ignoreCase = true)) { "Адрес API должен начинаться с https://" }
     }
@@ -95,6 +99,7 @@ internal class CoreHttp(
                 connection.outputStream.use { it.write(payload) }
             }
             val status = connection.responseCode
+            connection.date.takeIf { it > 0 }?.let { clockAheadMs = System.currentTimeMillis() - it }
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val bytes = stream?.use { input -> ByteArrayOutputStream().also { input.copyTo(it) }.toByteArray() } ?: ByteArray(0)
             return status to bytes

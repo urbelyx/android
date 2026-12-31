@@ -811,7 +811,11 @@ private fun DrawerRow(item: NavItem, on: Boolean, onClick: () -> Unit) {
 
 /** Строка шторки синхронизации: что ждёт отправки и в каком оно состоянии. [text] — отклонённые слова, [onRemove] — строку можно убрать;
  * [id] отличает строки с одинаковыми словами: вопрос «Точно убрать?» не переходит с убранной строки на следующую. */
-data class SyncRow(val icon: ImageVector, val title: String, val problem: String?, val text: String = "", val id: String = "", val onRemove: (() -> Unit)? = null)
+data class SyncRow(val icon: ImageVector, val title: String, val problem: String?, val text: String = "", val id: String = "", val onRemove: (() -> Unit)? = null,
+    /** Что с ним сделать кроме «Убрать»: «Отправить» давно набранное или «Исправить» отклонённое. */
+    val action: Pair<String, () -> Unit>? = null,
+    /** Сервер не отказывал: ждём подтверждения человека. */
+    val held: Boolean = false)
 
 /**
  * Шторка по нажатию на метку сети: нет сети / отправка / не отправлено / всё отправлено, список ожидающего
@@ -821,6 +825,7 @@ data class SyncRow(val icon: ImageVector, val title: String, val problem: String
 fun SyncSheet(offline: Boolean, rows: List<SyncRow>, stale: Boolean = false, dataTime: String? = null, onDismiss: () -> Unit, onSend: () -> Unit) {
     val problems = rows.count { it.problem != null }
     val (title, text) = when {
+        problems > 0 && rows.all { it.problem == null || it.held } -> "Нужно проверить" to "Заявка долго ждала связи. Если она ещё нужна, отправьте её."
         rows.any { it.onRemove != null } -> "Не отправлено" to "Сервер не принял часть действий. Проверьте заявку, а лишнее уберите."
         problems > 0 -> "Не отправлено" to "Сервер не принял часть действий. Откройте заявку и проверьте."
         offline -> "Нет сети" to "Всё сохранено на телефоне и уйдёт само, когда появится связь."
@@ -848,6 +853,11 @@ fun SyncSheet(offline: Boolean, rows: List<SyncRow>, stale: Boolean = false, dat
                             Text(row.title, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp)
                             if (row.text.isNotBlank()) Text("«${row.text}»", color = p.ink, fontSize = 14.sp, lineHeight = 20.sp)
                             if (row.problem != null) Text(row.problem, color = p.danger, fontSize = 12.sp, lineHeight = 16.sp)
+                            row.action?.let { (label, run) ->
+                                TextButton(onClick = run, Modifier.heightIn(min = 48.dp).testTag("sync_action_$index"), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                                    Text(label, color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                             row.onRemove?.let { remove ->
                                 // Второе нажатие вместо окна поверх шторки: набранные слова не должны пропасть от случайного касания.
                                 var sure by remember(row.id) { mutableStateOf(false) }

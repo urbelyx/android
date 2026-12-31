@@ -46,7 +46,7 @@ private val WITH_WORDS = setOf(PendingItem.Kind.WORKER_PROGRESS, PendingItem.Kin
 
 /** С какого времени слова по этой заявке ждут отправки; null — всё ушло. Отклонённое сервером сюда не входит: он эти слова прочитал. */
 internal fun wordsWaitingSince(summary: PendingSummary, applicationId: Long?): Long? =
-    summary.items.filter { it.applicationId == applicationId && it.kind in WITH_WORDS && it.problem == null }.minOfOrNull { it.createdAt }
+    summary.items.filter { it.applicationId == applicationId && (it.kind in WITH_WORDS || it.saidWords) && it.problem == null }.minOfOrNull { it.createdAt }
 
 /** Слова по заявке застряли на телефоне: нет сети или отправка затянулась. */
 @Composable
@@ -104,3 +104,12 @@ internal fun dataTime(at: Long, now: Long = System.currentTimeMillis(), zone: Zo
 /** Что показать без связи, если об одной заявке телефон знает несколько раз: новее та, у которой больше версия. При равных лучше полная. */
 internal fun newestCard(vararg known: StaffCard?): StaffCard? =
     known.filterNotNull().maxWithOrNull(compareBy<StaffCard> { it.application.version ?: 0 }.thenBy { it.whole }.thenBy { it.savedAt })
+
+/** Решение по заявке осталось на телефоне: вместо кнопок человек видит, что именно ждёт отправки. */
+@Composable
+internal fun DecisionWaiting(item: PendingItem) {
+    val p = staffPalette
+    Text("${item.label}. Ждёт отправки.",
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.muted.copy(alpha = .12f)).padding(14.dp).testTag("decision_waiting"),
+        color = p.ink, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+}

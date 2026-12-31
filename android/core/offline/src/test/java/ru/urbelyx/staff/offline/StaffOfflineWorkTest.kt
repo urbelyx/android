@@ -20,6 +20,11 @@ import org.robolectric.annotation.Config
 import ru.urbelyx.staff.network.ApplicationHandover
 import ru.urbelyx.staff.network.DangerEnd
 import ru.urbelyx.staff.network.ForemanApplication
+import ru.urbelyx.staff.network.HandoverService
+import ru.urbelyx.staff.network.NEW_TASK_PATH
+import ru.urbelyx.staff.network.NewTaskOptions
+import ru.urbelyx.staff.network.SavedNewTask
+import ru.urbelyx.staff.network.WorkTypeChoice
 import ru.urbelyx.staff.network.StaffAssignee
 import ru.urbelyx.staff.network.StaffCompletionReport
 import ru.urbelyx.staff.network.StaffHistoryEvent
@@ -118,6 +123,39 @@ class StaffOfflineWorkTest {
         assertEquals(setOf(PendingItem.Kind.WORKER_COMPLETION, PendingItem.Kind.ASSIGNMENT, PendingItem.Kind.STAFF_COMMAND), items.map { it.kind }.toSet())
         assertEquals("Отпуск: Иванов", items.single { it.operationId == command.operationId }.label)
         assertFalse("ещё уйдёт сама", repository.removeRefusedStaff(key, command.operationId))
+    }
+
+    @Test fun taskDecisionsAndNewTaskAreNamedInTheQueue() = runBlocking {
+        repository.queueStaffCommand(key, "POST", "/tasks/41/wait", """{"reason":"material","until":"2030-01-05"}""", "Отложить №41 до 5 января")
+        repository.queueStaffCommand(key, "POST", "/tasks/42/handovers", """{"serviceId":"s","reason":"Стояк в подвале"}""", "Просьба передать №42: Аварийная")
+        val task = SavedNewTask("""{"description":"Капает","address":{"text":"Учебная 1"}}""", """{"address":"Учебная 1"}""", sent = false)
+        val created = repository.queueStaffCommand(key, "POST", NEW_TASK_PATH, task.encode(), "Новая заявка: Учебная 1", "op-new")
+        val summary = repository.observePendingSummary(key).first()
+        assertEquals(mapOf(41L to false, 42L to true, 0L to true), summary.items.associate { it.applicationId to it.saidWords })
+        assertEquals(PendingItem.Kind.TASK_WAIT, summary.decisionFor(41)?.kind)
+        assertEquals(PendingItem.Kind.HANDOVER_REQUEST, summary.decisionFor(42)?.kind)
+        assertNull("ещё уйдёт сама", repository.takeBackNewTask(key, "op-new"))
+
+        repository.failCommand(created, PendingSummary.NEW_TASK_HELD)
+        val held = repository.observePendingSummary(key).first().items.single { it.kind == PendingItem.Kind.NEW_TASK }
+        assertTrue(held.held && held.removable)
+        assertEquals("Капает", held.text)
+        repository.confirmNewTask("op-new")
+        assertTrue(repository.confirmed("op-new"))
+
+        repository.failCommand(created, "Дом закреплён за другим ЖЭУ")
+        assertEquals(task, repository.takeBackNewTask(key, "op-new"))
+        assertFalse("отметка ушла вместе с заявкой", repository.confirmed("op-new"))
+    }
+
+    @Test fun formListsAreKeptForWorkWithoutConnection() = runBlocking {
+        val options = NewTaskOptions(listOf(WorkTypeChoice("w", "Течь", null, true)), listOf(HandoverService("s", "ЖЭУ-1")), everywhere = false)
+        cards.saveNewTaskOptions(key, options)
+        cards.saveServices(key, "handover", options.own)
+        assertEquals(options, cards.newTaskOptions(key))
+        assertEquals(options.own, cards.services(key, "handover"))
+        repository.forgetSignedOut()
+        assertNull(cards.newTaskOptions(key))
     }
 
     @Test fun handedOverOwnTaskIsNoLongerActive() = runBlocking {
