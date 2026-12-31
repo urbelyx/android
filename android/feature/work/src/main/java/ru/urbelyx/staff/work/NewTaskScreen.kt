@@ -70,7 +70,13 @@ internal fun findWorkTypes(all: List<WorkTypeChoice>, query: String): Pair<List<
  */
 @Composable
 fun NewTaskScreen(
-    state: NewTaskState, loadOptions: suspend () -> NewTaskOptions, findHouses: suspend (String) -> List<HouseChoice>, onSend: () -> Unit,
+    state: NewTaskState, loadOptions: suspend () -> NewTaskOptions, findHouses: suspend (String) -> List<HouseChoice>,
+    offline: Boolean = false,
+    /** Отправили, а ответа нет: заявка могла не дойти, про опасность молчать нельзя. */
+    noAnswer: Boolean = false,
+    /** Телефон своей службы, если он один. */
+    servicePhone: String = "",
+    onSend: () -> Unit,
 ) {
     val p = staffPalette
     val draft = state.draft
@@ -82,6 +88,7 @@ fun NewTaskScreen(
     // Нижний отступ под полосу навигации уже дал Scaffold: клавиатура добавляет только остальное.
     Column(Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.navigationBars).imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).testTag("new_task_form"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (offline && !noAnswer) DangerByPhone(stuck = false, departmentPhone = servicePhone)
             HouseField(draft, enabled, findHouses, state::edit)
             StaffTextField(draft.premise, { v -> state.edit { copy(premise = v.take(PREMISE_MAX)) } }, "Квартира", enabled = enabled, readableWhenDisabled = true, modifier = Modifier.testTag("new_task_premise"))
             StaffTextField(draft.phone, { v -> state.edit { copy(phone = v.take(PHONE_MAX)) } }, "Телефон жителя", enabled = enabled,
@@ -99,6 +106,7 @@ fun NewTaskScreen(
                 Text("Убрать черновик", color = p.danger, fontSize = 16.sp)
             }
         }
+        if (noAnswer) DangerByPhone(stuck = true, departmentPhone = servicePhone, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         // Причина рядом с кнопкой, а не в конце формы: её видно, не листая.
         (state.error ?: check.stop?.takeIf { enabled })?.let { text -> Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("new_task_error")) { ErrorMessage(text) } }
         ActionBar(primary = when { state.busy -> "Отправляем…"; draft.sent != null -> "Повторить"; else -> "Создать заявку" }, onPrimary = onSend,

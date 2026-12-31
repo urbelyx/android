@@ -815,10 +815,10 @@ data class SyncRow(val icon: ImageVector, val title: String, val problem: String
 
 /**
  * Шторка по нажатию на метку сети: нет сети / отправка / не отправлено / всё отправлено, список ожидающего
- * и кнопка «Отправить». Затемнение — на весь экран, шторка — снизу.
+ * и кнопка «Отправить». Затемнение — на весь экран, шторка — снизу. [dataTime] — «14:05», на какое время заявки на экране.
  */
 @Composable
-fun SyncSheet(offline: Boolean, rows: List<SyncRow>, stale: Boolean = false, onDismiss: () -> Unit, onSend: () -> Unit) {
+fun SyncSheet(offline: Boolean, rows: List<SyncRow>, stale: Boolean = false, dataTime: String? = null, onDismiss: () -> Unit, onSend: () -> Unit) {
     val problems = rows.count { it.problem != null }
     val (title, text) = when {
         rows.any { it.onRemove != null } -> "Не отправлено" to "Сервер не принял часть действий. Проверьте заявку, а лишнее уберите."
@@ -836,7 +836,7 @@ fun SyncSheet(offline: Boolean, rows: List<SyncRow>, stale: Boolean = false, onD
         ) {
             Box(Modifier.fillMaxWidth().padding(bottom = 16.dp), contentAlignment = Alignment.Center) { Box(Modifier.width(32.dp).height(4.dp).clip(CircleShape).background(p.line)) }
             Text(title, color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp)
-            Text(text, Modifier.padding(top = 4.dp), color = p.muted, fontSize = 14.sp, lineHeight = 20.sp)
+            Text(text + dataTime?.takeIf { offline || stale }?.let { " Заявки показаны на $it." }.orEmpty(), Modifier.padding(top = 4.dp), color = p.muted, fontSize = 14.sp, lineHeight = 20.sp)
             if (rows.isNotEmpty()) {
                 Text("Ждут отправки · ${rows.size}".uppercase(), Modifier.padding(top = 16.dp, bottom = 4.dp), color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .5.sp, lineHeight = 16.sp)
                 // Строки прокручиваются, кнопки всегда на виду: при крупном шрифте всё сразу не помещается.

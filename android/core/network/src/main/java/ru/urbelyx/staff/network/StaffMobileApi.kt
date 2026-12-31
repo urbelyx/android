@@ -111,6 +111,17 @@ data class ForemanApplication(
     val dangerEnds: List<DangerEnd> = emptyList(),
     /** Закрыта без выезда: что ответили жителю. Есть только в карточке, в сохранённую очередь не пишется. */
     val residentAnswer: String = "",
+    /** Телефон службы заявки: без связи о беде сообщают звонком. */
+    val departmentPhone: String = "",
+    /** Содержание заявки, каким его видит человек ([CoreTasks.seen]): уходит с отчётом о своей работе. В списке не хранится. */
+    val seenContent: String = "",
+)
+
+/** Своя заявка мастера в том виде, в каком отчёты без связи хранит и отправляет очередь работника. */
+fun ForemanApplication.toOwnWork(): WorkerApplication = WorkerApplication(
+    id = id, publicNumber = publicNumber, topic = topic, priority = priority, status = status, address = address, description = description, dueAt = dueAt,
+    departmentName = departmentName, departmentPhone = departmentPhone, completionReportState = completionReportState, completionResult = "",
+    createdAt = createdAt, updatedAt = updatedAt, fieldWork = fieldWork, seenContent = seenContent,
 )
 /** Вместо номера службы: заявки всех служб, которые человеку видны. Настоящий номер службы всегда больше нуля. */
 const val ALL_SERVICES = 0L
@@ -435,8 +446,8 @@ class StaffMobileApi(
     fun seenVersion(applicationId: Long): Int? = CoreIds.task(applicationId)?.version
 
     /** «Без выезда»: работа не нужна. [note] — что ответили жителю. Повтор с тем же ключом не закрывает дважды. */
-    fun closeWithoutVisit(token: String, applicationId: Long, kind: ResolveKind, note: String, operationId: String): ForemanApplication = CoreTasks.toForeman(
-        tasks.act(token, applicationId, "resolve", JSONObject().put("kind", kind.code).put("note", note), operationId),
+    fun closeWithoutVisit(token: String, applicationId: Long, kind: ResolveKind, note: String, operationId: String, seenVersion: Int? = null): ForemanApplication = CoreTasks.toForeman(
+        tasks.act(token, applicationId, "resolve", JSONObject().put("kind", kind.code).put("note", note), operationId, seenVersion),
     )
 
     /** Виды работ и свои службы для новой заявки. */
@@ -495,8 +506,8 @@ class StaffMobileApi(
 
     fun handoverServices(token: String): List<HandoverService> = handovers.services(token)
 
-    fun requestHandover(token: String, applicationId: Long, serviceId: String, reason: String, operationId: String): StaffHandover =
-        handovers.request(token, applicationId, serviceId, reason, operationId)
+    fun requestHandover(token: String, applicationId: Long, serviceId: String, reason: String, operationId: String, seenVersion: Int? = null): StaffHandover =
+        handovers.request(token, applicationId, serviceId, reason, operationId, seenVersion)
 
     fun acceptHandover(token: String, id: String, operationId: String): StaffHandover = handovers.accept(token, id, operationId)
 

@@ -185,6 +185,8 @@ internal class CoreTasks(private val http: CoreHttp) {
             doneAt = task.coreText("doneAt").orEmpty(),
             residentAnswer = answer(task),
             wait = TaskWait.fromJson(task.optJSONObject("wait")),
+            departmentPhone = task.coreText("servicePhone").orEmpty(),
+            seenContent = seen(task),
             partner = task.optJSONObject("partnerWork")?.coreText("partnerTitle").orEmpty(),
         )
     }

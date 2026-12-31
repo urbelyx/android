@@ -110,7 +110,7 @@ class MinorFixesScreensTest {
     @Composable private fun Detail() {
         TopBar("№1412", "Запах газа", onBack = {}) { NetworkChip(offline = false, pending = 0) }
         DetailScreen(details = ApplicationDetails(gas, emptyList(), listOf("Запах газа (подъезд 2)")), busy = false, error = null, notice = null,
-            onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
+            onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
             offline = false, onDraftChanged = { _, _ -> }, onPhotosSelected = { _, _ -> }, createCameraCaptureUri = { null }, cleanupCameraCapture = {})
     }
 

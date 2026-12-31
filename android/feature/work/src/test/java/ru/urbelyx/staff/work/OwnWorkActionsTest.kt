@@ -41,7 +41,7 @@ class OwnWorkActionsTest {
     @Test fun startThenReportWhatWasDone() {
         val done = mutableListOf<String>()
         var started = 0
-        compose.setContent { StaffUiTheme(dark = false) { Column { OwnWorkActions(app("new"), enabled = true, onStart = { started++ }, onComplete = { text, _ -> done += text }) } } }
+        compose.setContent { StaffUiTheme(dark = false) { Column { OwnWorkActions(app("new"), enabled = true, onStart = { started++ }, onComplete = { text, _, _ -> done += text }) } } }
         compose.onNodeWithTag("own_work_start").performClick()
         assertEquals(1, started)
         compose.onNodeWithTag("own_work_complete").performClick()
@@ -53,7 +53,7 @@ class OwnWorkActionsTest {
 
     private fun card(phone: String, revoked: Boolean) = compose.setContent { StaffUiTheme(dark = false) {
         DetailScreen(details = ApplicationDetails(WorkerApplication(1, "№1", "Течь", "normal", "in_progress", "ул. Учебная, 1", "", "", "", "", "", "", "", "", residentPhone = phone), emptyList()),
-            busy = false, error = null, notice = null, onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _, _ -> }, draft = null, queued = emptyList(),
+            busy = false, error = null, notice = null, onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _ -> }, draft = null, queued = emptyList(),
             attachmentCount = 0, offline = false, accessRevoked = revoked, onDraftChanged = { _, _ -> }, onPhotosSelected = { _, _ -> }, createCameraCaptureUri = { null }, cleanupCameraCapture = {})
     } }
 

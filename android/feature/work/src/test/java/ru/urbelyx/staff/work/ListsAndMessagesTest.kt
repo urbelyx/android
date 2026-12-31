@@ -51,7 +51,7 @@ class ListsAndMessagesTest {
     @Test fun workerSeesTheAnswerInALongCard() {
         compose.setContent { StaffUiTheme {
             DetailScreen(details = ApplicationDetails(worker(1, "Течь", long), emptyList()), busy = false, error = error, notice = notice,
-                onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
+                onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _ -> }, draft = null, queued = emptyList(), attachmentCount = 0,
                 offline = false, onDraftChanged = { _, _ -> }, onPhotosSelected = { _, _ -> }, createCameraCaptureUri = { null }, cleanupCameraCapture = {})
         } }
         answerIsSeen("worker_start")

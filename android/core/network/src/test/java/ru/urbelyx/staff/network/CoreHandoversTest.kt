@@ -83,4 +83,30 @@ class CoreHandoversTest {
         assertTrue("application.handover" in can("service"))
         assertFalse("application.handover" in can("org"))
     }
+
+    /** Карточку открыли до обрыва связи: просьба уходит с версией, которую человек видел, а не с последней известной. */
+    @Test
+    fun requestCarriesTheVersionThePersonSaw() {
+        val core = core("POST /tasks/$TASK/handovers" to (201 to handover("h1")))
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        val opened = api.application("h-v", 41)
+        api.requestHandover("h-v", opened.id, other, "Стояк в подвале", "key-v", seenVersion = 2)
+        assertEquals(2, JSONObject(core.calls.last { it.requestMethod == "POST" }.text()).getInt("expectedVersion"))
+    }
+
+    @Test
+    fun ownWorkKeepsWhatTheReportNeeds() {
+        val opened = StaffMobileApi(ROOT) { core().open(it) }.application("h-w", 41)
+        val own = opened.toOwnWork()
+        assertEquals(opened.seenContent, own.seenContent)
+        assertTrue(own.seenContent.contains(TASK))
+        assertEquals(opened.status to opened.address, own.status to own.address)
+    }
+
+    @Test
+    fun onlySignInRefusalsKeepTheQueue() {
+        listOf("password_change_required", "device_approval_required", "second_factor_required").forEach { assertTrue(it, WorkerApiException(403, "", code = it).signInClosed) }
+        assertFalse(WorkerApiException(403, "", code = "forbidden").signInClosed)
+        assertFalse(WorkerApiException(409, "", code = "second_factor_required").signInClosed)
+    }
 }

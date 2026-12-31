@@ -2,6 +2,7 @@ package ru.urbelyx.staff.work
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -80,7 +81,10 @@ fun SuccessMessage(text: String) {
  * Прочитанное убирают крестиком; новое нажатие начинает с чистого места само.
  */
 @Composable
-internal fun PinnedMessages(error: String?, notice: String?) {
+internal fun PinnedMessages(error: String?, saved: String?, alarmNotSent: (@Composable () -> Unit)? = null) {
+    // «Тревога не ушла» закреплена первой: зелёное «Сохранено» рядом с ней успокаивало бы и отнимало место у карточки.
+    if (alarmNotSent != null) Box(Modifier.fillMaxWidth().background(staffPalette.canvas).padding(horizontal = 16.dp, vertical = 8.dp)) { alarmNotSent() }
+    val notice = saved.takeIf { alarmNotSent == null }
     var hidden by remember(error, notice) { mutableStateOf(false) }
     if (hidden || error == null && notice == null) return
     Row(Modifier.fillMaxWidth().background(staffPalette.canvas).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).testTag("pinned_message"), verticalAlignment = Alignment.CenterVertically) {
