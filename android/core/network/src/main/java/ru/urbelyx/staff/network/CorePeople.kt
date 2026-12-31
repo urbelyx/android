@@ -192,7 +192,6 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
         http.json("GET", "/people/specialties", token).optJSONArray("items").objects().associate { it.optString("code") to it.optString("title") }
     }.getOrDefault(emptyMap()).also { specialtiesCache[token] = it }
 
-    /** Начало дня (дата YYYY-MM-DD) в поясе телефона, в виде времени для ядра. Секунды нужны: без них ядро отвечает 400, а toString их опускает. */
     private companion object {
         val servicesCache = ConcurrentHashMap<String, List<JSONObject>>()
         val specialtiesCache = ConcurrentHashMap<String, Map<String, String>>()

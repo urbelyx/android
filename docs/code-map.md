@@ -68,6 +68,7 @@
 | `WorkerOfflineRepository.kt` | чтение и запись очереди, черновиков, фото | `WorkerDraft`, `WorkerAttachment`, `WorkerOutbox`, `PendingStaff…` |
 | `WorkerOutboxSync.kt` | отправка действий исполнителя | `WorkerOutbox`, `WorkerOutboxDependency` |
 | `StaffCommandSync.kt` | отправка действий мастера и начальника | `PendingStaffCommand`, `PendingStaffAssignment`, `PendingCompletionReview` |
+| `QueuedWait.kt` | «Отложить» и «Продолжить», ждущие связи | |
 | `StaffListCache.kt`, `StaffCardJson.kt` | сохранённые списки и карточки | `StaffListCache` |
 | `PendingSummary.kt` | экран «Неотправленное» | |
 | `ResidentPrivacy.kt` | убирает данные жителя, когда заявка больше не у работника | |
