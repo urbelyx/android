@@ -45,6 +45,7 @@ internal object CoreReports {
         "signal_released" -> "Сигнал передан дальше"
         "signal_handover" -> "Сигнал передан со сменой"
         "emergency_confirmed" -> "Авария подтверждена"
+        "emergency_joined" -> "Присоединена к известной аварии"
         "emergency_dismissed" -> "Пометка аварии снята"
         "emergency_resolved" -> "Авария устранена"
         "danger_resolved" -> "Одна из опасностей устранена"

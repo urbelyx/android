@@ -1,6 +1,8 @@
 package ru.urbelyx.staff.network
 
 import org.json.JSONObject
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 /** Чего ждёт заявка. Список закрытый, он же в договоре; порядок — как выбирают в панели. */
 enum class WaitReason(val code: String, val label: String, internal val words: String) {
@@ -15,8 +17,8 @@ enum class WaitReason(val code: String, val label: String, internal val words: S
 
 /** Заявка отложена: почему и до какого дня. Срок заявки при этом прежний, просрочка остаётся видна. [until] — «2026-12-30». */
 data class TaskWait(val reason: String, val until: String, val note: String = "", val byName: String = "") {
-    /** «Ждёт материал до 30.12». */
-    val text: String get() = waitWords(reason, until).replaceFirstChar { it.uppercase() }
+    /** «Ждёт материал до 30.12», а в другом году — «до 30.12.2027»: отложить можно почти на год. */
+    fun text(today: LocalDate = LocalDate.now()): String = waitWords(reason, until, today).replaceFirstChar { it.uppercase() }
 
     fun toJson(): JSONObject = JSONObject().put("reason", reason).put("until", until).put("note", note).put("by", JSONObject().put("name", byName))
 
@@ -28,11 +30,14 @@ data class TaskWait(val reason: String, val until: String, val note: String = ""
 }
 
 /** «ждёт материал до 30.12». Причину, которой приложение ещё не знает, не выдумываем: «отложена до 30.12». */
-internal fun waitWords(reason: String?, until: String?): String {
+internal fun waitWords(reason: String?, until: String?, today: LocalDate = LocalDate.now()): String {
     val words = (WaitReason.entries.firstOrNull { it.code == reason } ?: WaitReason.NO_TIME).words
-    val day = until?.take(10)?.split("-")?.takeIf { it.size == 3 } ?: return words
-    return "$words до ${day[2]}.${day[1]}"
+    val day = until?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() } ?: return words
+    return "$words до ${day.format(if (day.year == today.year) DAY else DAY_AND_YEAR)}"
 }
+
+private val DAY = DateTimeFormatter.ofPattern("dd.MM")
+private val DAY_AND_YEAR = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
 /** «, ждут 2» — отложенные отдельно: сейчас они человека не занимают. */
 internal fun waitingToo(count: Int): String = if (count > 0) ", ждут $count" else ""

@@ -255,9 +255,8 @@ fun DetailScreen(
             }
             }
         }
-        if (error != null) item { ErrorMessage(error) }
-        if (notice != null) item { SuccessMessage(notice) }
     }
+    PinnedMessages(error, notice)
     // The main action stays at the thumb on the first screen; the rest of the card scrolls above it.
     when {
         canStart -> ActionBar(

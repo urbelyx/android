@@ -248,6 +248,20 @@ class WorkerOfflineRepository(
     fun observeAttachments(profileKey: String, applicationId: Long): Flow<List<WorkerAttachmentEntity>> = dao.attachments(profileKey, applicationId)
     fun observeOutbox(profileKey: String): Flow<List<WorkerOutboxEntity>> = dao.outbox(profileKey)
 
+    /**
+     * Заявки, по которым на телефоне осталось неотправленное: действие в очереди, снимок или текст, набранный после последней отправки.
+     * Текст отправленного отчёта тоже лежит в черновике, поэтому сравниваем время.
+     */
+    suspend fun unsentWork(profileKey: String): Set<Long> {
+        val operations = dao.allOperations().filter { it.profileKey == profileKey && it.state != STATE_CANCELLED }
+        fun sentAt(kind: String, applicationId: Long) = operations.filter { it.kind == kind && it.applicationId == applicationId }.maxOfOrNull { it.createdAt } ?: 0
+        val drafts = dao.allDrafts().filter { it.profileKey == profileKey && (
+            it.completionText.isNotBlank() && it.updatedAt > sentAt(KIND_COMPLETE, it.applicationId) || it.progressText.isNotBlank() && it.updatedAt > sentAt(KIND_PROGRESS, it.applicationId)) }
+        return operations.filter { it.state != STATE_ACKED }.mapTo(mutableSetOf()) { it.applicationId } +
+            dao.allAttachments().filter { it.profileKey == profileKey && it.state == "DRAFT" }.map { it.applicationId } +
+            drafts.map { it.applicationId }
+    }
+
     suspend fun draft(profileKey: String, applicationId: Long): WorkerDraftEntity? = dao.draft(profileKey, applicationId)
     suspend fun attachment(attachmentId: String): WorkerAttachmentEntity? = dao.attachment(attachmentId)
 

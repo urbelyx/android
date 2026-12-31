@@ -1,6 +1,27 @@
 package ru.urbelyx.staff.work
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import ru.urbelyx.staff.design.ui.staffPalette
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,4 +73,24 @@ fun ErrorMessage(text: String) {
 @Composable
 fun SuccessMessage(text: String) {
     StaffMessage(text, StatusTone.SUCCESS)
+}
+
+/**
+ * Ответ на нажатие закреплён под списком: его видно при любой прокрутке, а кнопки карточки он не сдвигает.
+ * Прочитанное убирают крестиком; новое нажатие начинает с чистого места само.
+ */
+@Composable
+internal fun PinnedMessages(error: String?, notice: String?) {
+    var hidden by remember(error, notice) { mutableStateOf(false) }
+    if (hidden || error == null && notice == null) return
+    Row(Modifier.fillMaxWidth().background(staffPalette.canvas).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).testTag("pinned_message"), verticalAlignment = Alignment.CenterVertically) {
+        // Крупный шрифт и длинный отказ: текст листается внутри и не закрывает карточку целиком.
+        Column(Modifier.weight(1f).heightIn(max = 200.dp).verticalScroll(rememberScrollState()).semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (error != null) ErrorMessage(error)
+            if (notice != null) SuccessMessage(notice)
+        }
+        IconButton(onClick = { hidden = true }, modifier = Modifier.size(48.dp).testTag("pinned_message_close")) {
+            Icon(Icons.Filled.Close, "Скрыть сообщение", tint = staffPalette.muted)
+        }
+    }
 }
