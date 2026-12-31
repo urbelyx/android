@@ -89,7 +89,7 @@ internal fun PanelScreen(panel: PanelState, modules: List<StaffModule>, resident
             card?.page == PanelPage.OUTAGE_FORM -> OutageFormScreen(panel, card.id, outages, onSignedOut)
             card?.page == PanelPage.OUTAGE_ACT -> OutageActScreen(panel, card.id, outages, onSignedOut)
             panel.section == OUTAGES_SECTION -> OutagesScreen(panel, outages, rights, onSignedOut)
-            panel.section == JOURNAL_SECTION -> JournalScreen(panel, journal, onTask, onSignedOut)
+            panel.section == JOURNAL_SECTION -> JournalScreen(panel, journal, wholeOrg = "journal.all" in rights, onTask, onSignedOut)
             panel.section == RESIDENTS_SECTION -> ResidentsScreen(panel, residents, canDecide = "accounts.confirm" in rights, onSignedOut)
         }
     }

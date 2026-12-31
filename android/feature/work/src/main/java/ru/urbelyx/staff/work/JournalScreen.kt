@@ -46,7 +46,7 @@ import ru.urbelyx.staff.network.JournalRow
 
 /** «Журнал»: кто что сделал. Только чтение, новые записи сверху. Запись о заявке открывает заявку. */
 @Composable
-internal fun JournalScreen(panel: PanelState, source: JournalSource, onTask: (Long) -> Unit, onSignedOut: (Exception) -> Unit) {
+internal fun JournalScreen(panel: PanelState, source: JournalSource, wholeOrg: Boolean, onTask: (Long) -> Unit, onSignedOut: (Exception) -> Unit) {
     val state = panel.journal
     val scope = rememberCoroutineScope()
     var filters by rememberSaveable { mutableStateOf(false) }
@@ -68,7 +68,7 @@ internal fun JournalScreen(panel: PanelState, source: JournalSource, onTask: (Lo
             item(key = "filters") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { filters = !filters }, shape = RectangleShape, contentPadding = PaddingValues(0.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("journal_filters")) {
-                        Text(if (filters) "Скрыть отбор" else "Отбор: кто, заявка, даты", color = staffPalette.accent, fontSize = 16.sp)
+                        Text(if (filters) "Скрыть отбор" else JournalTexts.chosen(state, names), color = staffPalette.accent, fontSize = 16.sp)
                     }
                     if (filters) {
                         StaffTextField(state.number, { state.number = it.filter(Char::isDigit).take(9) }, "Номер заявки", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.testTag("journal_number"))
@@ -84,7 +84,7 @@ internal fun JournalScreen(panel: PanelState, source: JournalSource, onTask: (Lo
             state.list.error?.let { text -> item(key = "failed") { LoadFailed(text, panel::reload) } }
             when {
                 page == null -> if (state.list.error == null) item(key = "wait") { EmptyState("Загружаем…") }
-                page.items.isEmpty() -> item(key = "empty") { EmptyState("Записей нет", if (state.filtered) "Попробуйте другой отбор." else null, Modifier.testTag("journal_empty")) }
+                page.items.isEmpty() -> item(key = "empty") { EmptyState("Записей нет", JournalTexts.whyEmpty(state.filtered, wholeOrg), Modifier.testTag("journal_empty")) }
                 else -> {
                     items(page.items, key = { it.id }) { row -> JournalLine(row, JournalTexts.detail(row, names, services), onTask) }
                     if (state.hasMore) item(key = "more") {

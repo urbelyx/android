@@ -246,7 +246,7 @@ internal class OutagesState {
                 else -> error = failure.message
             }
         } catch (_: IOException) {
-            error = "Сервер не ответил. Набранное на месте. Обновите и проверьте, прошло ли действие, потом повторите."
+            error = "Сервер не ответил. Набранное на месте. Вернитесь к записи, проверьте, прошло ли действие, потом повторите."
         } finally { busy = false }
         return null
     }

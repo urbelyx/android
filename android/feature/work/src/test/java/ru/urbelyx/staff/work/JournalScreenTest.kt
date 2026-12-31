@@ -118,6 +118,16 @@ class JournalScreenTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
+    @Test fun foldedFilterTellsWhatIsChosen() {
+        val state = JournalState()
+        assertEquals("Отбор: кто, заявка, даты", JournalTexts.chosen(state, emptyMap()))
+        state.actor = "p1"; state.number = "41"; state.from = "2030-01-02"
+        assertEquals("Отбор: Иван Примеров, заявка №41, с 02.01.2030", JournalTexts.chosen(state, source.people().toMap()))
+        assertEquals("Вам видны записи о заявках вашей службы и действия её сотрудников.", JournalTexts.whyEmpty(filtered = false, wholeOrg = false))
+        assertEquals(null, JournalTexts.whyEmpty(filtered = false, wholeOrg = true))
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     @Test fun wordTaskIsNotRepeated() {
         val rows = source.page(JournalFilter(), null).items
         assertEquals("Заявка отдана, №41", JournalTexts.title(rows[0]))

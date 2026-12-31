@@ -41,6 +41,16 @@ internal object JournalTexts {
 
     fun action(code: String) = ACTION[code] ?: code
 
+    /** Подпись свёрнутого отбора: что выбрано, видно и без раскрытия. */
+    fun chosen(state: JournalState, people: Map<String, String>): String = listOfNotNull(
+        state.actor.takeIf { it.isNotEmpty() }?.let { people[it] ?: "сотрудник выбран" }, state.number.takeIf { it.isNotEmpty() }?.let { "заявка №$it" },
+        state.from.takeIf { it.isNotEmpty() }?.let { "с ${panelDay(it)}" }, state.to.takeIf { it.isNotEmpty() }?.let { "по ${panelDay(it)}" },
+    ).joinToString(", ").ifEmpty { "кто, заявка, даты" }.let { "Отбор: $it" }
+
+    /** Начальнику ядро отдаёт не весь журнал: пустой раздел не значит, что ничего не происходило. */
+    fun whyEmpty(filtered: Boolean, wholeOrg: Boolean): String? = listOfNotNull("Попробуйте другой отбор.".takeIf { filtered },
+        "Вам видны записи о заявках вашей службы и действия её сотрудников.".takeIf { !wholeOrg }).joinToString(" ").ifEmpty { null }
+
     /** Действие с номером заявки. Слово «заявка» уже есть в действии — второй раз не пишем. */
     fun title(row: JournalRow): String {
         val action = action(row.action)
