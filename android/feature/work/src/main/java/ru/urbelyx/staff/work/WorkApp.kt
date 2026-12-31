@@ -448,7 +448,7 @@ fun WorkApp(
             notice = null; error = appContext.getString(R.string.staff_error_session)
         } else {
             // Телефон ещё не подтверждён или нужен код: «нет права» сбило бы с толку, у ядра готовое объяснение.
-            error = (failure as? WorkerApiException)?.takeIf { it.signInClosed }?.message?.takeIf { it.isNotBlank() }
+            error = signInClosedText(failure)
                 ?: StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure)
             // Сотруднику нет связи видно и на значке; вернётся — экран обновится сам, как у работника (catchUp).
             if (lostConnection(failure, staff = staffSession != null)) offlineMode = true
@@ -1940,7 +1940,7 @@ fun WorkApp(
                                         else if (failure is StaffAppLoginException && failure.status == 429 && failure.code in setOf("login_locked", "too_many_requests")) failure.message
                                         else if (byCode && failure is StaffAppLoginException && failure.status in setOf(400, 401)) appContext.getString(R.string.staff_error_code)
                                         else if ((failure is WorkerApiException && failure.status == 401) || (failure is StaffAppLoginException && failure.status == 401)) appContext.getString(R.string.staff_error_credentials)
-                                        else StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status ?: (failure as? StaffAppLoginException)?.status, failure)
+                                        else signInClosedText(failure) ?: StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status ?: (failure as? StaffAppLoginException)?.status, failure)
                                 } finally { loading = false; messengerWait = null }
                                                         }
                 }
@@ -2459,6 +2459,9 @@ internal fun syncRow(item: ru.urbelyx.staff.offline.PendingItem, publicNumber: S
 
 /** Не дошли до ядра у вошедшего сотрудника. Ответ ядра с отказом и неудачный вход — не потеря связи. */
 internal fun lostConnection(failure: Exception, staff: Boolean): Boolean = staff && failure is IOException
+
+/** Закрыт сам вход (телефон не подтверждён, нужен новый пароль): ядро говорит, что делать. Остальные отказы — null. */
+internal fun signInClosedText(failure: Exception): String? = (failure as? WorkerApiException)?.takeIf { it.signInClosed }?.message?.takeIf { it.isNotBlank() }
 
 /** Ядро не ответило или ответило сбоем: список на экране мог устареть. */
 internal fun coreUnavailable(failure: Exception): Boolean = failure is IOException || (failure is WorkerApiException && failure.status >= 500)
