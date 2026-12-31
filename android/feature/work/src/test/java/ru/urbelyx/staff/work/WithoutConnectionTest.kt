@@ -23,7 +23,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import ru.urbelyx.staff.design.ui.StaffUiTheme
+import ru.urbelyx.staff.network.ApplicationDetails
 import ru.urbelyx.staff.network.ForemanApplication
+import ru.urbelyx.staff.network.WorkerApplication
 import ru.urbelyx.staff.offline.PendingItem
 import ru.urbelyx.staff.offline.PendingSummary
 import ru.urbelyx.staff.offline.StaffCard
@@ -142,5 +144,17 @@ class WithoutConnectionTest {
     @Test fun chosenWorkerIsSeenBeforeItIsSent() {
         show { ForemanApplicationScreen(app(), loading = false, error = null, notice = null, canAssign = true, onAssigneePickerOpen = {}, onLoadAssignees = {}, onBack = {}, pendingAssignee = "Иван Иванов") }
         compose.onNodeWithText("Выбран: Иван Иванов, ждёт отправки").assertExists()
+    }
+
+    @Test fun startIsNotOfferedTwiceAndReplacedReportIsNotWaiting() {
+        val task = WorkerApplication(41, "№41", "Течь", "normal", "new", "ул. Учебная, 1", "", "", "", "", "", "", "", "")
+        show {
+            DetailScreen(details = ApplicationDetails(task, emptyList()), busy = false, error = null, notice = null, onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _ -> },
+                queued = listOf(queued("START", "PENDING"), queued("COMPLETE", "CANCELLED")), draft = null, attachmentCount = 0, offline = false,
+                onDraftChanged = { _, _ -> }, onPhotosSelected = { _, _ -> }, createCameraCaptureUri = { null }, cleanupCameraCapture = {})
+        }
+        compose.onNodeWithTag("worker_start").assertDoesNotExist()
+        compose.onNodeWithTag("worker_submit_report").assertExists()
+        compose.onNodeWithText("⏳ Отчёт", substring = true).assertDoesNotExist()
     }
 }

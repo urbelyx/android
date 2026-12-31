@@ -447,7 +447,9 @@ fun WorkApp(
             foremanSelected = null; selected = null; area = StaffArea.HOME; sectionState.close(); panel.clear()
             notice = null; error = appContext.getString(R.string.staff_error_session)
         } else {
-            error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure)
+            // Телефон ещё не подтверждён или нужен код: «нет права» сбило бы с толку, у ядра готовое объяснение.
+            error = (failure as? WorkerApiException)?.takeIf { it.signInClosed }?.message?.takeIf { it.isNotBlank() }
+                ?: StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure)
             // Сотруднику нет связи видно и на значке; вернётся — экран обновится сам, как у работника (catchUp).
             if (lostConnection(failure, staff = staffSession != null)) offlineMode = true
             if (coreUnavailable(failure)) missedUpdates.missed(error)
@@ -646,6 +648,7 @@ fun WorkApp(
                 notice = aiDecisionNotice(status, queued.accept)
             } catch (failure: WorkerApiException) {
                 if (failure.status == 401) throw failure
+                if (failure.signInClosed) { scheduleStaffSync(); error = failure.message; return }
                 if (failure.status == 426 || failure.status >= 500) { scheduleStaffSync(); notice = appContext.getString(R.string.staff_saved_offline_will_send); return }
                 withContext(Dispatchers.IO) { offlineRepository.clearAiDecision(queued) }
                 notice = if (failure.status == 409) "Подсказку уже решил другой сотрудник." else StaffLanguage.error(appContext, failure.status, failure)
@@ -1147,6 +1150,11 @@ fun WorkApp(
             else if (failure is IOException && durable != null) {
                 scheduleStaffSync()
                 notice = appContext.getString(R.string.staff_saved_offline_will_send)
+            }
+            else if (failure is WorkerApiException && failure.signInClosed) {
+                // Закрыт вход, а не это назначение: оно ждёт в очереди, пока вход подтвердят.
+                scheduleStaffSync()
+                error = failure.message
             }
             else {
                 if (failure is WorkerApiException && failure.status in 400..499 && failure.status != 401 && failure.status != 426) {
