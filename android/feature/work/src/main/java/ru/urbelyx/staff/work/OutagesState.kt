@@ -6,8 +6,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import ru.urbelyx.staff.network.HandoverService
@@ -210,11 +208,11 @@ internal class OutagesState {
 
     /** Действие над записью. Ответ — свежая запись; null — не вышло, причина в [error]. [onStale] — запись успели изменить. */
     suspend fun send(signedOut: (Exception) -> Unit, done: (Outage) -> String, onStale: suspend () -> Unit = {}, call: () -> Outage): Outage? =
-        run(signedOut, onStale) { withContext(Dispatchers.IO) { call() }.also { notice = done(it) } }
+        run(signedOut, onStale) { askServer { call() }.also { notice = done(it) } }
 
     /** Связать обращения. Пропущенные остаются в списке с причиной. */
     suspend fun link(source: OutagesSource, id: String, reports: List<OutageReport>, note: String?, signedOut: (Exception) -> Unit): Boolean = run(signedOut) {
-        val skipped = withContext(Dispatchers.IO) { source.link(id, reports, note) }
+        val skipped = askServer { source.link(id, reports, note) }
         refusals = refusals - reports.map { it.taskId }.toSet() + skipped.associate { no -> no.taskId to (no to reports.first { it.taskId == no.taskId }.version) }
         val linked = reports.size - skipped.size
         if (linked > 0) notice = "Связано с отключением: ${OutageTexts.reports(linked)}."
@@ -225,7 +223,7 @@ internal class OutagesState {
         val press = "${report.taskId}:${report.version}"
         val key = unanswered.getOrPut(press) { UUID.randomUUID().toString() }
         return run(signedOut) {
-            try { withContext(Dispatchers.IO) { source.repair(report, key) }; unanswered.remove(press) } catch (refused: WorkerApiException) { if (refused.status < 500) unanswered.remove(press); throw refused }
+            try { askServer { source.repair(report, key) }; unanswered.remove(press) } catch (refused: WorkerApiException) { if (refused.status < 500) unanswered.remove(press); throw refused }
             notice = "Заявка №${report.number} отправлена на ремонт."
             true
         } ?: false

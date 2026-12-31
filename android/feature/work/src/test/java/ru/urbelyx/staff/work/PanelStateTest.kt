@@ -1,7 +1,9 @@
 package ru.urbelyx.staff.work
 
+import android.os.Looper
 import androidx.compose.runtime.saveable.SaverScope
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -10,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import ru.urbelyx.staff.network.LinkDecision
 import ru.urbelyx.staff.network.WorkerApiException
@@ -18,6 +21,9 @@ import java.io.IOException
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class PanelStateTest {
+    // Состояние меняем без экрана: без этого Compose теряет уведомление, и следующие тесты экранов не дождутся покоя (см. NewTaskStateTest).
+    @After fun letComposeSeeTheChanges() = shadowOf(Looper.getMainLooper()).idle()
+
     private val source = FakeResidents()
     private val noSignOut: (Exception) -> Unit = { throw AssertionError("вход жив", it) }
     private fun opened() = PanelState().apply { open("1", "accounts") }

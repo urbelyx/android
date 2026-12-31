@@ -84,23 +84,23 @@ class OutagesShotsTest {
     @Test fun listFont130() = looks("list|_font130", "outage_o1") {}
     @Test fun listFont200() = looks("list|_font200", "outage_o1") {}
 
-    private val card = { panel.show(PanelCard(PanelPage.OUTAGE, "o1")) }
-    @Test fun card() = looks("card|", "report_t1", card)
-    @Test fun cardDark() = looks("card|_dark", "report_t1", card)
-    @Test fun cardFont130() = looks("card|_font130", "report_t1", card)
-    @Test fun cardFont200() = looks("card|_font200", "report_t1", card)
+    private val openCard = { panel.show(PanelCard(PanelPage.OUTAGE, "o1")) }
+    @Test fun card() = looks("card|", "report_t1", openCard)
+    @Test fun cardDark() = looks("card|_dark", "report_t1", openCard)
+    @Test fun cardFont130() = looks("card|_font130", "report_t1", openCard)
+    @Test fun cardFont200() = looks("card|_font200", "report_t1", openCard)
 
-    private val form = { panel.show(PanelCard(PanelPage.OUTAGE_FORM, panel.outages.startDraft(OutageDraft.new(StaffLanguage.clock())))) }
-    @Test fun form() = looks("form|", "outage_save", form)
-    @Test fun formDark() = looks("form|_dark", "outage_save", form)
-    @Test fun formFont130() = looks("form|_font130", "outage_save", form)
-    @Test fun formFont200() = looks("form|_font200", "outage_save", form)
+    private val openForm = { panel.show(PanelCard(PanelPage.OUTAGE_FORM, panel.outages.startDraft(OutageDraft.new(StaffLanguage.clock())))) }
+    @Test fun form() = looks("form|", "outage_save", openForm)
+    @Test fun formDark() = looks("form|_dark", "outage_save", openForm)
+    @Test fun formFont130() = looks("form|_font130", "outage_save", openForm)
+    @Test fun formFont200() = looks("form|_font200", "outage_save", openForm)
 
-    private val restore = { card(); panel.outages.startAct(OutageAct("o1", OutageActKind.RESTORE, off = setOf("p1"))); panel.show(PanelCard(PanelPage.OUTAGE_ACT, "o1")) }
-    @Test fun restore() = looks("restore|", "restore_p1", restore)
-    @Test fun restoreDark() = looks("restore|_dark", "restore_p1", restore)
-    @Test fun restoreFont130() = looks("restore|_font130", "restore_p1", restore)
-    @Test fun restoreFont200() = looks("restore|_font200", "restore_p1", restore)
+    private val openRestore = { openCard(); panel.outages.startAct(OutageAct("o1", OutageActKind.RESTORE, off = setOf("p1"))); panel.show(PanelCard(PanelPage.OUTAGE_ACT, "o1")) }
+    @Test fun restore() = looks("restore|", "restore_p1", openRestore)
+    @Test fun restoreDark() = looks("restore|_dark", "restore_p1", openRestore)
+    @Test fun restoreFont130() = looks("restore|_font130", "restore_p1", openRestore)
+    @Test fun restoreFont200() = looks("restore|_font200", "restore_p1", openRestore)
 
     @Test fun onlyLookingHasNoButtons() {
         source.current = outage(can = OutageCan()); show(rights = setOf("outages.read")); ready("outage_o1")
@@ -135,7 +135,7 @@ class OutagesShotsTest {
     }
 
     @Test fun someoneElsesChangeIsShownInsteadOfOverwriting() {
-        card(); show(); ready("outage_terms"); press("outage_terms"); ready("outage_send")
+        openCard(); show(); ready("outage_terms"); press("outage_terms"); ready("outage_send")
         compose.onNodeWithTag("outage_send").assertIsNotEnabled()
         compose.onNodeWithTag("outage_to_clear").performScrollTo().performClick()
         source.fail = WorkerApiException(409, "x", LinkRefusal.STALE); source.current = outage(version = 4).copy(reason = "Чужая причина")
@@ -148,7 +148,7 @@ class OutagesShotsTest {
 
     @Test fun unmarkedReportIsNotLinkedAndRefusedOneAsksWhy() {
         source.refuse = listOf(LinkRefusal("t2", LinkRefusal.REASON_NEEDED, "Адрес не совпал с отключением."))
-        card(); show(); ready("report_t2")
+        openCard(); show(); ready("report_t2")
         compose.onNodeWithTag("report_check_t1").performScrollTo().performClick()
         compose.onNodeWithTag("reports_link").performScrollTo().performClick(); asked("link [t2] null"); ready("report_note")
         source.refuse = emptyList()

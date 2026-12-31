@@ -62,47 +62,47 @@ class ResidentsShotsTest {
 
     private fun looks(name: String, ready: String, set: () -> Unit, dark: Boolean = false, fontScale: Float = 1f) { set(); shot(name, ready, dark, fontScale) }
 
-    private val list = { panel.residents.query = "учебная 15" }
-    @Test fun list() = looks("list", "resident_a1", list)
-    @Test fun listDark() = looks("list_dark", "resident_a1", list, dark = true)
-    @Test fun listFont130() = looks("list_font130", "resident_a1", list, fontScale = 1.3f)
-    @Test fun listFont200() = looks("list_font200", "resident_a1", list, fontScale = 2f)
+    private val openList = { panel.residents.query = "учебная 15" }
+    @Test fun list() = looks("list", "resident_a1", openList)
+    @Test fun listDark() = looks("list_dark", "resident_a1", openList, dark = true)
+    @Test fun listFont130() = looks("list_font130", "resident_a1", openList, fontScale = 1.3f)
+    @Test fun listFont200() = looks("list_font200", "resident_a1", openList, fontScale = 2f)
 
-    private val account = { panel.show(PanelCard(PanelPage.ACCOUNT, "a1")) }
-    @Test fun account() = looks("account", "account_phone", account)
-    @Test fun accountDark() = looks("account_dark", "account_phone", account, dark = true)
-    @Test fun accountFont130() = looks("account_font130", "account_phone", account, fontScale = 1.3f)
-    @Test fun accountFont200() = looks("account_font200", "account_phone", account, fontScale = 2f)
+    private val openAccount = { panel.show(PanelCard(PanelPage.ACCOUNT, "a1")) }
+    @Test fun account() = looks("account", "account_phone", openAccount)
+    @Test fun accountDark() = looks("account_dark", "account_phone", openAccount, dark = true)
+    @Test fun accountFont130() = looks("account_font130", "account_phone", openAccount, fontScale = 1.3f)
+    @Test fun accountFont200() = looks("account_font200", "account_phone", openAccount, fontScale = 2f)
 
-    private val house = { panel.show(PanelCard(PanelPage.HOUSE, "h1")) }
-    @Test fun house() = looks("house", "place_task_t1", house)
-    @Test fun houseDark() = looks("house_dark", "place_task_t1", house, dark = true)
-    @Test fun houseFont130() = looks("house_font130", "place_task_t1", house, fontScale = 1.3f)
-    @Test fun houseFont200() = looks("house_font200", "place_task_t1", house, fontScale = 2f)
+    private val openHouse = { panel.show(PanelCard(PanelPage.HOUSE, "h1")) }
+    @Test fun house() = looks("house", "place_task_t1", openHouse)
+    @Test fun houseDark() = looks("house_dark", "place_task_t1", openHouse, dark = true)
+    @Test fun houseFont130() = looks("house_font130", "place_task_t1", openHouse, fontScale = 1.3f)
+    @Test fun houseFont200() = looks("house_font200", "place_task_t1", openHouse, fontScale = 2f)
 
-    private val links = { panel.residents.tab = ResidentsTab.LINKS }
-    @Test fun links() = looks("links", "link_l1", links)
-    @Test fun linksDark() = looks("links_dark", "link_l1", links, dark = true)
-    @Test fun linksFont130() = looks("links_font130", "link_l1", links, fontScale = 1.3f)
-    @Test fun linksFont200() = looks("links_font200", "link_l1", links, fontScale = 2f)
+    private val openLinks = { panel.residents.tab = ResidentsTab.LINKS }
+    @Test fun links() = looks("links", "link_l1", openLinks)
+    @Test fun linksDark() = looks("links_dark", "link_l1", openLinks, dark = true)
+    @Test fun linksFont130() = looks("links_font130", "link_l1", openLinks, fontScale = 1.3f)
+    @Test fun linksFont200() = looks("links_font200", "link_l1", openLinks, fontScale = 2f)
 
     @Test fun emptySearchSaysWhatToType() { show(); compose.onNodeWithText("Найдите лицевой счёт").assertIsDisplayed(); assertTrue(source.asked.isEmpty()) }
 
     @Test fun offlineSaysSoAndRetries() {
-        list(); source.fail = IOException(); show(); ready("panel_failed")
+        openList(); source.fail = IOException(); show(); ready("panel_failed")
         source.fail = null
         compose.onNodeWithTag("panel_retry").performClick(); ready("resident_a1")
     }
 
     @Test fun linksOnlyForThoseWhoConfirm() {
-        links(); show(modules = residentsModules.map { it.copy(capabilities = setOf("accounts.read")) })
+        openLinks(); show(modules = residentsModules.map { it.copy(capabilities = setOf("accounts.read")) })
         compose.waitForIdle()
         assertEquals(0, compose.onAllNodesWithTag("residents_tab_LINKS").fetchSemanticsNodes().size)
         assertTrue(source.asked.none { it.startsWith("links") })
     }
 
     @Test fun fromAccountToHouseAndTask() {
-        account(); show(); ready("account_phone")
+        openAccount(); show(); ready("account_phone")
         compose.onNodeWithTag("account_house").performScrollTo().performClick(); ready("place_task_t1")
         assertEquals(PanelPage.HOUSE, panel.card?.page)
         compose.onNodeWithTag("place_task_t1").performScrollTo().performClick()
@@ -110,7 +110,7 @@ class ResidentsShotsTest {
     }
 
     @Test fun refusalAsksFirst() {
-        links(); show(); ready("link_l1")
+        openLinks(); show(); ready("link_l1")
         compose.onNodeWithTag("residents_list").performScrollToNode(hasTestTag("link_l1"))
         compose.onNodeWithTag("link_reject_l1").performClick()
         assertFalse("reject l1" in source.asked)

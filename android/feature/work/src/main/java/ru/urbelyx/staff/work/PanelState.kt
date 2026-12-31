@@ -24,6 +24,12 @@ internal fun panelError(failure: Exception): String = when {
     else -> "Не получилось загрузить. Попробуйте ещё раз."
 }
 
+/** Запрос в фоне, а ответ или отказ — снова на главном потоке: состояние экрана меняем только там. */
+internal suspend fun <T> askServer(call: () -> T): T {
+    val answer = withContext(Dispatchers.IO) { runCatching(call) }
+    return withContext(Dispatchers.Main.immediate) { answer.getOrThrow() }
+}
+
 /** Одна загрузка: пока идёт новая или связь пропала, на экране остаётся прежнее. Ответ на старый запрос новый не затирает. */
 @Stable
 internal class Loaded<T> {
@@ -44,7 +50,7 @@ internal class Loaded<T> {
         val mine = ++turn
         if (!quiet) { loading = true; error = null }
         try {
-            val fresh = withContext(Dispatchers.IO) { call() }
+            val fresh = askServer { call() }
             if (mine == turn) { value = fresh; stamp = wanted; error = null }
         } catch (failure: CancellationException) {
             throw failure
