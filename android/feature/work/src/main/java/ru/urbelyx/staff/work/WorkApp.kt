@@ -1809,7 +1809,7 @@ fun WorkApp(
                     )
                     session != null && panel.shownTo(staffSession?.id?.toString()) -> PanelScreen(
                         panel, staffSession!!.modules, residents = remember(staffApi, token) { CoreResidents(staffApi!!, token!!) },
-                        outages = remember(staffApi, token) { CoreOutagesSource(staffApi!!, token!!) }, journal = remember(staffApi, token) { CoreJournalSource(staffApi!!, token!!) }, error = error, onTask = ::openSignalTask, onSignedOut = ::applyUnauthorized,
+                        outages = remember(staffApi, token) { CoreOutagesSource(staffApi!!, token!!) }, journal = remember(staffApi, token) { CoreJournalSource(staffApi!!, token!!) }, standIns = remember(staffApi, token) { CoreStandInsSource(staffApi!!, token!!) }, error = error, onTask = ::openSignalTask, onSignedOut = ::applyUnauthorized,
                     )
                     staffSession != null && session != null && sectionState.isOpen -> {
                         val card = sectionState.card

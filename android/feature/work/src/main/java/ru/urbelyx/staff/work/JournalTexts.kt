@@ -34,7 +34,7 @@ internal object JournalTexts {
     )
     val SECTIONS = listOf("" to "Все", "tasks" to "Заявки", "auth" to "Вход", "people" to "Сотрудники", "duty" to "Дежурства", "standins" to "Замещения", "absences" to "Отсутствия",
         "services" to "Службы", "outages" to "Отключения", "integration" to "Звонки СТЭК", "settings" to "Правила")
-    private val ABSENCE = mapOf("vacation" to "Отпуск", "sick" to "Больничный", "business_trip" to "Командировка", "day_off" to "Отгул", "other" to "Другое")
+    val ABSENCE = mapOf("vacation" to "Отпуск", "sick" to "Больничный", "business_trip" to "Командировка", "day_off" to "Отгул", "other" to "Другое")
     private val UP = mapOf(1 to "к мастеру", 2 to "к начальнику", 3 to "к директору")
     private val DM = DateTimeFormatter.ofPattern("dd.MM")
     private val HM = DateTimeFormatter.ofPattern("HH:mm")
