@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -308,6 +310,7 @@ private fun Refused(refusal: LinkRefusal, outdated: Boolean, busy: Boolean, onNo
 }
 
 /** Кнопки — по полю can из ядра. Главная одна: подтвердить, а если нечего — отметить восстановление. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OutageActions(o: Outage, busy: Boolean, onConfirm: () -> Unit, onAct: (OutageActKind) -> Unit, onEdit: () -> Unit) {
     val p = staffPalette
@@ -320,11 +323,10 @@ private fun OutageActions(o: Outage, busy: Boolean, onConfirm: () -> Unit, onAct
         if (can.cancel) add(Triple("Отменить", "outage_cancel") { onAct(OutageActKind.CANCEL) })
     }
     Column(Modifier.fillMaxWidth().background(p.surface)) {
-        rest.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { (text, tag, onClick) ->
-                    TextButton(onClick = onClick, enabled = !busy, modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag(tag)) { Text(text, color = if (tag == "outage_cancel") p.danger else p.accent, fontSize = 16.sp) }
-                }
+        // Ширина по слову, а не пополам: при крупном шрифте длинное слово не рвётся, а кнопка переходит на новую строку.
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceAround, maxItemsInEachRow = 2) {
+            rest.forEach { (text, tag, onClick) ->
+                TextButton(onClick = onClick, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp).testTag(tag)) { Text(text, color = if (tag == "outage_cancel") p.danger else p.accent, fontSize = 16.sp) }
             }
         }
         if (can.confirm) ActionBar(if (busy) "Отправляем…" else if (o.state == "draft") "Подтвердить" else "Подтвердить новые места", onPrimary = onConfirm, primaryEnabled = !busy, primaryTag = "outage_confirm")

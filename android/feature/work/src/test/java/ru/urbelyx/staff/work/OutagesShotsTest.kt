@@ -53,6 +53,9 @@ class OutagesShotsTest {
     @Before fun fixedTime() { StaffLanguage.clock = { Instant.parse("2030-01-02T07:00:00Z") }; TimeZone.setDefault(TimeZone.getTimeZone("Asia/Yekaterinburg")) }
     @After fun realTime() { StaffLanguage.clock = clock; TimeZone.setDefault(zone) }
 
+    /** Проверка идёт на главном потоке: ответ «сервера» дойдёт до экрана, только если между проверками этот поток освобождать. */
+    private fun until(done: () -> Boolean) = compose.waitUntil(10_000) { compose.waitForIdle(); done() }
+
     private fun show(dark: Boolean = false, fontScale: Float = 1f, rights: Set<String> = outageRights) = compose.setContent {
         val modules = outagesModules.map { it.copy(capabilities = rights) }
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
@@ -67,7 +70,7 @@ class OutagesShotsTest {
 
     private fun count(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
     private fun ready(tag: String) { compose.waitUntil(10_000) { count(tag) > 0 }; compose.waitForIdle() }
-    private fun asked(what: String) = compose.waitUntil(10_000) { source.asked.any { it.startsWith(what) } }
+    private fun asked(what: String) = until { source.asked.any { it.startsWith(what) } }
     private fun press(tag: String) = compose.onNodeWithTag(tag).performClick()
 
     private fun looks(name: String, ready: String, set: () -> Unit) = listOf(
@@ -119,7 +122,7 @@ class OutagesShotsTest {
         compose.onNodeWithTag("place_entrances_h1").performScrollTo().performTextInput("1, 2")
         compose.onNodeWithTag("outage_reason").performScrollTo().performTextInput("Порыв")
         compose.onNodeWithTag("outage_save").assertIsEnabled(); press("outage_save"); asked("create")
-        compose.waitUntil(10_000) { panel.card == PanelCard(PanelPage.OUTAGE, "o9") }
+        until { panel.card == PanelCard(PanelPage.OUTAGE, "o9") }
         assertEquals(listOf("1", "2"), source.created!!.places.single().entrances)
         assertEquals("2030-01-02T07:00:00Z", source.created!!.startAt)
         assertEquals(OutageView.PENDING, panel.outages.view); assertTrue(panel.outages.drafts.isEmpty())
@@ -131,7 +134,7 @@ class OutagesShotsTest {
         source.fail = OutageExistsException("уже есть", listOf(outage("o1")))
         show(); ready("outage_save"); press("outage_save"); ready("outage_existing_o1")
         source.fail = null; press("outage_existing_o1"); ready("place_h3"); press("outage_send"); asked("add 3")
-        compose.waitUntil(10_000) { panel.card == PanelCard(PanelPage.OUTAGE, "o1") }
+        until { panel.card == PanelCard(PanelPage.OUTAGE, "o1") }
     }
 
     @Test fun someoneElsesChangeIsShownInsteadOfOverwriting() {
@@ -143,7 +146,7 @@ class OutagesShotsTest {
         compose.onNodeWithText("Чужая причина").assertExists()
         source.fail = null; press("outage_send")
         // Причину человек не трогал: чужая осталась, ушёл только срок.
-        asked("terms null null  "); compose.waitUntil(10_000) { panel.card?.page == PanelPage.OUTAGE }
+        asked("terms null null  "); until { panel.card?.page == PanelPage.OUTAGE }
     }
 
     @Test fun unmarkedReportIsNotLinkedAndRefusedOneAsksWhy() {

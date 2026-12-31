@@ -41,6 +41,9 @@ class ResidentsShotsTest {
     private val panel = PanelState().apply { open("1", "accounts") }
     private val tasks = mutableListOf<Long>()
 
+    /** Проверка идёт на главном потоке: ответ «сервера» дойдёт до экрана, только если между проверками этот поток освобождать. */
+    private fun until(done: () -> Boolean) = compose.waitUntil(10_000) { compose.waitForIdle(); done() }
+
     private fun show(dark: Boolean = false, fontScale: Float = 1f, modules: List<ru.urbelyx.staff.network.StaffModule> = residentsModules) = compose.setContent {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
             StaffUiTheme(dark = dark) {
@@ -115,6 +118,6 @@ class ResidentsShotsTest {
         compose.onNodeWithTag("link_reject_l1").performClick()
         assertFalse("reject l1" in source.asked)
         compose.onNodeWithTag("link_yes").performClick()
-        compose.waitUntil(10_000) { "reject l1" in source.asked && panel.residents.deciding == null }
+        until { "reject l1" in source.asked && panel.residents.deciding == null }
     }
 }

@@ -25,8 +25,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.urbelyx.staff.design.ui.EmptyState
@@ -105,6 +108,14 @@ internal fun <T : Any> LoadedCard(load: Loaded<T>, onRetry: () -> Unit, content:
     }
 }
 
+/** Ряд кнопок-отборов внутри списка с полями [side]: у него поля свои, поэтому он занимает всю ширину экрана и прокручивается до края. */
+internal fun Modifier.acrossPadding(side: Dp = 16.dp) = layout { measurable, limits ->
+    val extra = side.roundToPx()
+    val wide = limits.maxWidth + extra * 2
+    val row = measurable.measure(limits.copy(minWidth = wide, maxWidth = wide))
+    layout(limits.maxWidth, row.height) { row.place(-extra, 0) }
+}
+
 /** Полоса поверх, а не строка в списке: от неё ничего не сдвигается. */
 @Composable
 internal fun LoadingLine(on: Boolean) {
@@ -134,15 +145,21 @@ internal fun <T> LinesBlock(title: String, items: List<T>, line: @Composable (T)
     }
 }
 
+/** При очень крупном шрифте двум надписям рядом тесно, слова рвутся: вторую ставим под первой. */
+@Composable
+internal fun oneUnderAnother(): Boolean = LocalDensity.current.fontScale >= 1.5f
+
 /** Строка плитки: главное слева, короткое справа, пояснение ниже. */
 @Composable
 internal fun InfoLine(main: String, side: String = "", note: String? = null, alarm: Boolean = false, modifier: Modifier = Modifier) {
+    val below = oneUnderAnother()
     val p = staffPalette
     Column(modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 8.dp), verticalArrangement = Arrangement.Center) {
         Row(verticalAlignment = Alignment.Top) {
             Text(main, Modifier.weight(1f), color = p.ink, fontSize = 16.sp, lineHeight = 22.sp)
-            if (side.isNotEmpty()) { Spacer(Modifier.width(12.dp)); Text(side, color = p.ink, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold) }
+            if (side.isNotEmpty() && !below) { Spacer(Modifier.width(12.dp)); Text(side, color = p.ink, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold) }
         }
+        if (side.isNotEmpty() && below) Text(side, color = p.ink, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
         if (!note.isNullOrBlank()) Text(note, color = if (alarm) p.danger else p.muted, fontSize = 14.sp, lineHeight = 20.sp)
     }
 }

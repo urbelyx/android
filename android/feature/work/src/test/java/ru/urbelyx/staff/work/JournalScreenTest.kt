@@ -63,6 +63,9 @@ class JournalScreenTest {
     @Before fun fixedTime() { StaffLanguage.clock = { Instant.parse("2030-01-02T07:00:00Z") }; TimeZone.setDefault(TimeZone.getTimeZone("Asia/Yekaterinburg")) }
     @After fun realTime() { StaffLanguage.clock = clock; TimeZone.setDefault(zone) }
 
+    /** Проверка идёт на главном потоке: ответ «сервера» дойдёт до экрана, только если между проверками этот поток освобождать. */
+    private fun until(done: () -> Boolean) = compose.waitUntil(10_000) { compose.waitForIdle(); done() }
+
     private fun show(dark: Boolean = false, fontScale: Float = 1f) {
         val modules = listOf(StaffModule("journal", 1, setOf("journal.read"), title = "Журнал", icon = "archive", order = 80, screen = "panel"))
         compose.setContent {
@@ -90,9 +93,9 @@ class JournalScreenTest {
         compose.onNodeWithTag("journal_tasks").performClick()
         compose.onNodeWithTag("journal_filters").performClick()
         compose.onNodeWithTag("journal_number").performTextInput("№41")
-        compose.waitUntil(10_000) { source.asked.last().first == JournalFilter(section = "tasks", taskNumber = 41) }
+        until { source.asked.last().first == JournalFilter(section = "tasks", taskNumber = 41) }
         compose.onNodeWithTag("journal_reset").performClick()
-        compose.waitUntil(10_000) { source.asked.last().first == JournalFilter() }
+        until { source.asked.last().first == JournalFilter() }
     }
 
     @Test fun recordOpensTheTask() { show(); compose.onNodeWithTag("journal_row_j1").performClick(); assertEquals(listOf(41L), tasks) }

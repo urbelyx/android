@@ -174,8 +174,10 @@ internal fun linkReason(link: AccountLink): String? = LINK_REASON[link.reason] ?
 
 private fun LazyListScope.links(panel: PanelState, state: ResidentsState, onDecide: (String, LinkDecision) -> Unit) {
     item(key = "status") {
-        QuickFilters(LINK_TABS.map { it.second to null }, LINK_TABS.indexOfFirst { it.first == state.linkStatus }, tags = LINK_TABS.map { "links_${it.first.code}" }) {
-            state.linkStatus = LINK_TABS[it].first; state.forgetDecision()
+        Box(Modifier.acrossPadding()) {
+            QuickFilters(LINK_TABS.map { it.second to null }, LINK_TABS.indexOfFirst { it.first == state.linkStatus }, tags = LINK_TABS.map { "links_${it.first.code}" }) {
+                state.linkStatus = LINK_TABS[it].first; state.forgetDecision()
+            }
         }
     }
     state.decideError?.let { text -> item(key = "decide_error") { Box(Modifier.testTag("links_error")) { ErrorMessage(text) } } }

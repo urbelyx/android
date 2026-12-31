@@ -26,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -58,13 +59,15 @@ internal fun JournalScreen(panel: PanelState, source: JournalSource, onTask: (Lo
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().testTag("journal_list"), state = state.scroll, verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(16.dp)) {
             item(key = "sections") {
-                QuickFilters(JournalTexts.SECTIONS.map { it.second to null }, JournalTexts.SECTIONS.indexOfFirst { it.first == state.section }, tags = JournalTexts.SECTIONS.map { "journal_${it.first.ifEmpty { "all" }}" }) {
-                    state.section = JournalTexts.SECTIONS[it].first
+                Box(Modifier.acrossPadding()) {
+                    QuickFilters(JournalTexts.SECTIONS.map { it.second to null }, JournalTexts.SECTIONS.indexOfFirst { it.first == state.section }, tags = JournalTexts.SECTIONS.map { "journal_${it.first.ifEmpty { "all" }}" }) {
+                        state.section = JournalTexts.SECTIONS[it].first
+                    }
                 }
             }
             item(key = "filters") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { filters = !filters }, contentPadding = PaddingValues(0.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("journal_filters")) {
+                    TextButton(onClick = { filters = !filters }, shape = RectangleShape, contentPadding = PaddingValues(0.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("journal_filters")) {
                         Text(if (filters) "Скрыть отбор" else "Отбор: кто, заявка, даты", color = staffPalette.accent, fontSize = 16.sp)
                     }
                     if (filters) {
@@ -75,7 +78,7 @@ internal fun JournalScreen(panel: PanelState, source: JournalSource, onTask: (Lo
                             DayRow("По дату", state.to, "journal_to") { state.to = it }
                         }
                     }
-                    if (state.filtered) TextButton(onClick = state::reset, contentPadding = PaddingValues(0.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("journal_reset")) { Text("Сбросить отбор", fontSize = 16.sp) }
+                    if (state.filtered) TextButton(onClick = state::reset, shape = RectangleShape, contentPadding = PaddingValues(0.dp), modifier = Modifier.heightIn(min = 48.dp).testTag("journal_reset")) { Text("Сбросить отбор", fontSize = 16.sp) }
                 }
             }
             state.list.error?.let { text -> item(key = "failed") { LoadFailed(text, panel::reload) } }

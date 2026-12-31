@@ -297,12 +297,15 @@ internal fun PickRow(title: String, items: List<Pair<String, String>>, chosen: S
 @Composable
 internal fun ValueRow(label: String, value: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
     val p = staffPalette
+    val below = oneUnderAnother()
+    val change = @Composable { Text("Изменить", color = if (enabled) p.accent else p.muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClickLabel = "Изменить", onClick = onClick).padding(vertical = 6.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(label, color = p.muted, fontSize = 13.sp)
             Text(value, color = p.ink, fontSize = 16.sp, lineHeight = 22.sp)
+            if (below) change()
         }
-        Text("Изменить", color = if (enabled) p.accent else p.muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        if (!below) change()
     }
 }
 
