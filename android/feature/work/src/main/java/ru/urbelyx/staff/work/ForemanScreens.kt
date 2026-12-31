@@ -263,6 +263,8 @@ fun ForemanApplicationScreen(
     offlineNotice: (@Composable () -> Unit)? = null,
     /** Слова по заявке застряли на телефоне: «Тревога не ушла». */
     alarmNotSent: (@Composable () -> Unit)? = null,
+    /** Кого выбрали, но назначение ещё на телефоне. */
+    pendingAssignee: String? = null,
 ) {
     val context = LocalContext.current
     val p = staffPalette
@@ -279,7 +281,7 @@ fun ForemanApplicationScreen(
                 Panel {
                     InfoField(stringResource(R.string.staff_address), application.address)
                     if (application.description.isNotBlank()) InfoField(stringResource(R.string.staff_description), application.description)
-                    AssigneeLine(application)
+                    AssigneeLine(application, pendingAssignee)
                     if (application.dueAt.isNotBlank()) InfoField(stringResource(R.string.staff_due_date), StaffLanguage.dateTime(context, application.dueAt))
                     if (application.departmentName.isNotBlank()) InfoField(stringResource(R.string.staff_department), application.departmentName)
                     if (application.residentAnswer.isNotBlank()) InfoField("Что ответили жителю", application.residentAnswer)
@@ -305,7 +307,7 @@ private fun dispatchLabel(application: ForemanApplication): Int? = when (applica
 
 /** «Исполнитель · имя» as one line (the text E2E tests look for); without an assignee a label and a status pill. */
 @Composable
-internal fun AssigneeLine(application: ForemanApplication) {
+internal fun AssigneeLine(application: ForemanApplication, pending: String? = null) {
     val p = staffPalette
     if (application.assigneeName.isBlank()) {
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -314,6 +316,7 @@ internal fun AssigneeLine(application: ForemanApplication) {
         }
     } else Text(stringResource(R.string.staff_assignee_label, application.assigneeName),
         Modifier.padding(vertical = 8.dp), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+    if (pending != null) Text("Выбран: $pending, ждёт отправки", Modifier.padding(bottom = 8.dp).testTag("assignee_waiting"), color = p.muted, fontSize = 15.sp, lineHeight = 20.sp)
 }
 
 /** Topic, status and urgency on top of every staff application screen. */

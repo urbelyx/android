@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -66,6 +67,8 @@ internal fun rememberWordsStuck(summary: PendingSummary, applicationId: Long?, o
 internal fun DangerByPhone(stuck: Boolean, departmentPhone: String, modifier: Modifier = Modifier) {
     val p = staffPalette
     val context = LocalContext.current
+    // С крупным шрифтом трубка отнимает место, и «Служба» рвётся посередине слова.
+    val call = Icons.Filled.Call.takeIf { LocalDensity.current.fontScale < 1.5f }
     fun dial(number: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number.filter { it.isDigit() || it == '+' }, null))) }
     }
@@ -76,8 +79,8 @@ internal fun DangerByPhone(stuck: Boolean, departmentPhone: String, modifier: Mo
         Text(if (stuck) "Тревога не ушла. Опасно? Позвоните." else "Об опасности сообщайте звонком: без связи тревога из приложения не уйдёт.",
             color = p.danger, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryButton("112", onClick = { dial("112") }, modifier = Modifier.weight(1f).testTag("dial_112"), icon = Icons.Filled.Call, height = 48.dp)
-            if (departmentPhone.isNotBlank()) SecondaryButton("Служба", onClick = { dial(departmentPhone) }, modifier = Modifier.weight(1f).testTag("dial_service"), icon = Icons.Filled.Call, height = 48.dp)
+            SecondaryButton("112", onClick = { dial("112") }, modifier = Modifier.weight(1f).testTag("dial_112"), icon = call, height = 48.dp)
+            if (departmentPhone.isNotBlank()) SecondaryButton("Служба", onClick = { dial(departmentPhone) }, modifier = Modifier.weight(1f).testTag("dial_service"), icon = call, height = 48.dp)
         }
     }
 }

@@ -75,6 +75,8 @@ fun AdsReviewScreen(
     alarmNotSent: (@Composable () -> Unit)? = null,
     /** Отчёты этой заявки телефон знает; иначе без связи «отчётов нет» было бы неправдой. */
     reportsKnown: Boolean = true,
+    /** Кого выбрали, но назначение ещё на телефоне. */
+    pendingAssignee: String? = null,
 ) {
     val context = LocalContext.current
     var selectedForDecision by remember { mutableStateOf<StaffCompletionReport?>(null) }
@@ -95,7 +97,7 @@ fun AdsReviewScreen(
             Panel {
                 InfoField(stringResource(R.string.staff_address), application.address)
                 if (application.description.isNotBlank()) InfoField(stringResource(R.string.staff_description), application.description)
-                AssigneeLine(application)
+                AssigneeLine(application, pendingAssignee)
                 if (application.dueAt.isNotBlank()) InfoField(stringResource(R.string.staff_due_date), formatStaffDate(application.dueAt, context))
                 if (application.residentAnswer.isNotBlank()) InfoField("Что ответили жителю", application.residentAnswer)
             }

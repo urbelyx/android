@@ -138,4 +138,9 @@ class WithoutConnectionTest {
         compose.onNodeWithTag("dial_112").assertIsDisplayed()
         compose.onNodeWithText("Сохранено на телефоне").assertDoesNotExist()
     }
+
+    @Test fun chosenWorkerIsSeenBeforeItIsSent() {
+        show { ForemanApplicationScreen(app(), loading = false, error = null, notice = null, canAssign = true, onAssigneePickerOpen = {}, onLoadAssignees = {}, onBack = {}, pendingAssignee = "Иван Иванов") }
+        compose.onNodeWithText("Выбран: Иван Иванов, ждёт отправки").assertExists()
+    }
 }

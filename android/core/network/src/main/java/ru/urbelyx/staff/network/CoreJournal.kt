@@ -31,3 +31,6 @@ internal class CoreJournal(private val http: CoreHttp) {
 
     companion object { const val ID = "journal"; private const val PAGE = 50 }
 }
+
+/** Действие с заявкой словами истории карточки, без подробностей; null — такого действия история не знает. */
+fun taskActionWords(action: String): String? = CoreReports.label(action, org.json.JSONObject()).takeUnless { it == CoreReports.UNKNOWN }

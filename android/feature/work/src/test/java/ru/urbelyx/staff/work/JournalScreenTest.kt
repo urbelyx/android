@@ -142,5 +142,7 @@ class JournalScreenTest {
         assertEquals("2030-01-01T19:00:00Z", JournalTexts.start("2030-01-02", after = false, zone))
         assertEquals("2030-01-02T19:00:00Z", JournalTexts.start("2030-01-02", after = true, zone))
         assertEquals("что-то.новое", JournalTexts.action("что-то.новое"))
+        assertEquals("Пришёл отчёт работника", JournalTexts.action("tasks.report_received"))
+        assertEquals("tasks.brand_new", JournalTexts.action("tasks.brand_new"))
     }
 }

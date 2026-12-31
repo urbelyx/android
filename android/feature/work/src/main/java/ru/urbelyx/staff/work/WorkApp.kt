@@ -256,6 +256,13 @@ fun WorkApp(
     var pendingAssignmentId by remember { mutableStateOf<String?>(null) }
     var pendingAssignmentApplicationId by remember { mutableStateOf<Long?>(null) }
     var pendingAssigneeId by remember { mutableStateOf<Long?>(null) }
+    /** Кого выбрали без связи: в карточке видно и до отправки. */
+    var pendingAssigneeName by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingAssigneeId, pendingAssignmentApplicationId, foremanSelected?.id) {
+        val id = pendingAssigneeId; val card = foremanSelected
+        pendingAssigneeName = if (id == null || card == null || pendingAssignmentApplicationId != card.id) null else foremanAssignees.firstOrNull { it.id == id }?.name
+            ?: staffProfileKey?.let { key -> card.departmentId?.let { service -> withContext(Dispatchers.IO) { offlineRepository.staffLists.assignees(key, service) } } }?.firstOrNull { it.id == id }?.name
+    }
     var selectedAssignmentState by remember { mutableStateOf("ACTIVE") }
     var area by remember { mutableStateOf(StaffArea.HOME) }
     var syncSheetOpen by remember { mutableStateOf(false) }
@@ -438,7 +445,7 @@ fun WorkApp(
             scope.launch { forgetSignedOut() }
             vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null;
             foremanSelected = null; selected = null; area = StaffArea.HOME; sectionState.close(); panel.clear()
-            error = appContext.getString(R.string.staff_error_session)
+            notice = null; error = appContext.getString(R.string.staff_error_session)
         } else {
             error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure)
             // Сотруднику нет связи видно и на значке; вернётся — экран обновится сам, как у работника (catchUp).
@@ -1172,7 +1179,7 @@ fun WorkApp(
                 forgetSignedOut()
                 token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap()
                 foremanSelected = null; selected = null; area = StaffArea.HOME; sectionState.close(); panel.clear()
-                error = appContext.getString(R.string.staff_push_session_revoked)
+                notice = null; error = appContext.getString(R.string.staff_push_session_revoked)
             }
         }
     }
@@ -1695,6 +1702,8 @@ fun WorkApp(
                 forgetSignedOut()
                 vault.clear(); token = null; session = null; staffSession = null; newTask.clear(); panel.clear(); applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap()
                 handoverInbox = emptyList(); handoverNotice = null; selected = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
+                // Следующий вошедший не должен читать сообщения прежнего.
+                notice = null; error = null; foremanAssignees = emptyList()
             }
         }
         if (signOutAsked) AlertDialog(
@@ -2013,7 +2022,7 @@ fun WorkApp(
                             } catch (failure: Exception) { error = StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure) } } },
                             onRetry = { operation -> scope.launch { executeReview(operation) } },
                             extraActions = cardExtraActions, alarm = signals.alarmOfTask,
-                            offlineNotice = offlineNotice, alarmNotSent = alarmNotSent, reportsKnown = cardWhole,
+                            offlineNotice = offlineNotice, alarmNotSent = alarmNotSent, reportsKnown = cardWhole, pendingAssignee = pendingAssigneeName.takeUnless { busy },
                             onBack = { foremanSelected = null; foremanAssigneePickerOpen = false; error = null; notice = null; reviewReports = emptyList(); reviewHistory = emptyList(); reviewPhotos = emptyMap() },
                             canAssign = staffSession?.capabilitiesIn(foremanSelected?.departmentId)?.contains("application.update") == true,
                             onAssigneePickerOpen = { foremanAssigneePickerOpen = true },
@@ -2021,7 +2030,7 @@ fun WorkApp(
                         )
                     } else ForemanApplicationScreen(
                         application = foremanSelected!!,
-                        extraActions = cardExtraActions, offlineNotice = offlineNotice, alarmNotSent = alarmNotSent,
+                        extraActions = cardExtraActions, offlineNotice = offlineNotice, alarmNotSent = alarmNotSent, pendingAssignee = pendingAssigneeName.takeUnless { busy },
                         aiSuggestions = cardAiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(),
                         onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
                         canAssign = staffSession?.capabilitiesIn(foremanSelected?.departmentId)?.contains("application.update") == true,

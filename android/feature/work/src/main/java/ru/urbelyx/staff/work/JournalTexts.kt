@@ -30,7 +30,7 @@ internal object JournalTexts {
         "houses.owner" to "Решено, чей дом", "partners.created" to "Добавлена организация", "partners.updated" to "Изменена организация", "agreements.created" to "Записана договорённость", "agreements.ended" to "Закончена договорённость",
         "houses.services" to "Изменены участки домов", "integration.topic_codes" to "Изменены темы СТЭК", "integration.route_codes" to "Изменены адресаты СТЭК", "integration.topic_hints" to "Изменены сокращения",
         "integration.topic_hints_timeout" to "Расшифровка сокращений не уложилась во время", "integration.calls_rejected" to "Звонки СТЭК не приняты",
-        "channel.close" to "Прочитал сообщение жителя, которое не разобрала программа", "tasks.resident_message" to "Сообщение жителя",
+        "channel.close" to "Прочитал сообщение жителя, которое не разобрала программа", "tasks.resident_message" to "Сообщение жителя", "tasks.edit" to "Исправил заявку", "tasks.wait" to "Отложил",
     )
     val SECTIONS = listOf("" to "Все", "tasks" to "Заявки", "auth" to "Вход", "people" to "Сотрудники", "duty" to "Дежурства", "standins" to "Замещения", "absences" to "Отсутствия",
         "services" to "Службы", "outages" to "Отключения", "integration" to "Звонки СТЭК", "settings" to "Правила")
@@ -39,7 +39,8 @@ internal object JournalTexts {
     private val DM = DateTimeFormatter.ofPattern("dd.MM")
     private val HM = DateTimeFormatter.ofPattern("HH:mm")
 
-    fun action(code: String) = ACTION[code] ?: code
+    /** Действия с заявкой, которых нет в списке выше, называем теми же словами, что и в истории карточки. */
+    fun action(code: String) = ACTION[code] ?: code.takeIf { it.startsWith("tasks.") }?.let { ru.urbelyx.staff.network.taskActionWords(it.removePrefix("tasks.")) } ?: code
 
     /** Подпись свёрнутого отбора: что выбрано, видно и без раскрытия. */
     fun chosen(state: JournalState, people: Map<String, String>): String = listOfNotNull(
