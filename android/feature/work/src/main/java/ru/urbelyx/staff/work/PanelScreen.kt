@@ -44,6 +44,9 @@ internal const val RESIDENTS_SECTION = "accounts"
 /** Раздел «Отключения» там же. */
 internal const val OUTAGES_SECTION = "outages"
 
+/** Раздел «Журнал» там же. */
+internal const val JOURNAL_SECTION = "journal"
+
 /** Шапка раздела: у списка — меню, у карточки — «Назад». */
 @Composable
 internal fun PanelTopBar(panel: PanelState, modules: List<StaffModule>, name: String, network: HeaderNetwork, onNetwork: () -> Unit, onMenu: () -> Unit) {
@@ -71,7 +74,7 @@ internal fun PanelTopBar(panel: PanelState, modules: List<StaffModule>, name: St
 
 /** Содержимое раздела. [error] — почему не открылась заявка, на которую нажали здесь. */
 @Composable
-internal fun PanelScreen(panel: PanelState, modules: List<StaffModule>, residents: ResidentsSource, outages: OutagesSource, error: String?, onTask: (Long) -> Unit, onSignedOut: (Exception) -> Unit) {
+internal fun PanelScreen(panel: PanelState, modules: List<StaffModule>, residents: ResidentsSource, outages: OutagesSource, journal: JournalSource, error: String?, onTask: (Long) -> Unit, onSignedOut: (Exception) -> Unit) {
     val rights = modules.firstOrNull { it.id == panel.section }?.capabilities.orEmpty()
     Column(Modifier.fillMaxSize()) {
         error?.let { Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("panel_error")) { ErrorMessage(it) } }
@@ -83,6 +86,7 @@ internal fun PanelScreen(panel: PanelState, modules: List<StaffModule>, resident
             card?.page == PanelPage.OUTAGE_FORM -> OutageFormScreen(panel, card.id, outages, onSignedOut)
             card?.page == PanelPage.OUTAGE_ACT -> OutageActScreen(panel, card.id, outages, onSignedOut)
             panel.section == OUTAGES_SECTION -> OutagesScreen(panel, outages, rights, onSignedOut)
+            panel.section == JOURNAL_SECTION -> JournalScreen(panel, journal, onTask, onSignedOut)
             panel.section == RESIDENTS_SECTION -> ResidentsScreen(panel, residents, canDecide = "accounts.confirm" in rights, onSignedOut)
         }
     }

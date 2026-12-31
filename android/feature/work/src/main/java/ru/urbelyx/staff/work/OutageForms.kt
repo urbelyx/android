@@ -65,7 +65,7 @@ import ru.urbelyx.staff.network.OutageView
 
 private const val REASON_MAX = 500
 private const val SOURCE_NOTE_MAX = 300
-private const val DAY = 86_400_000L
+internal const val DAY_MS = 86_400_000L
 private const val HOUSES_SHOWN = 6
 private const val HOUSE_QUERY_MIN = 3
 
@@ -286,16 +286,16 @@ private fun RadioRow(text: String, on: Boolean, enabled: Boolean, tag: String, o
 
 /** Длинный или редкий выбор: строка с выбранным, список — в окне. */
 @Composable
-private fun PickRow(title: String, items: List<Pair<String, String>>, chosen: String, enabled: Boolean, tag: String, onPick: (String) -> Unit) {
+internal fun PickRow(title: String, items: List<Pair<String, String>>, chosen: String, enabled: Boolean, tag: String, other: String = "Прежняя служба", onPick: (String) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
-    Panel { ValueRow(title, items.firstOrNull { it.first == chosen }?.second ?: "Прежняя служба", enabled, "pick_$tag") { open = true } }
+    Panel { ValueRow(title, items.firstOrNull { it.first == chosen }?.second ?: other, enabled, "pick_$tag") { open = true } }
     if (open) AlertDialog(onDismissRequest = { open = false }, containerColor = staffPalette.surface, title = { Text(title, color = staffPalette.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { items.forEach { (id, text) -> RadioRow(text, id == chosen, true, "${tag}_${id.ifEmpty { "none" }}") { open = false; onPick(id) } } } },
         confirmButton = { TextButton(onClick = { open = false }) { Text("Закрыть") } })
 }
 
 @Composable
-private fun ValueRow(label: String, value: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
+internal fun ValueRow(label: String, value: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
     val p = staffPalette
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClickLabel = "Изменить", onClick = onClick).padding(vertical = 6.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -327,9 +327,9 @@ private fun MomentDialog(title: String, initial: Instant, onDismiss: () -> Unit,
     var day by rememberSaveable { mutableStateOf<Long?>(null) }
     val chosen = day
     if (chosen == null) {
-        val dates = rememberDatePickerState(initialSelectedDateMillis = start.toLocalDate().toEpochDay() * DAY)
+        val dates = rememberDatePickerState(initialSelectedDateMillis = start.toLocalDate().toEpochDay() * DAY_MS)
         DatePickerDialog(onDismissRequest = onDismiss,
-            confirmButton = { TextButton(onClick = { day = dates.selectedDateMillis?.let { Math.floorDiv(it, DAY) } }, enabled = dates.selectedDateMillis != null) { Text("Дальше") } },
+            confirmButton = { TextButton(onClick = { day = dates.selectedDateMillis?.let { Math.floorDiv(it, DAY_MS) } }, enabled = dates.selectedDateMillis != null) { Text("Дальше") } },
             dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }) { DatePicker(dates) }
     } else {
         val time = rememberTimePickerState(start.hour, start.minute, is24Hour = true)
