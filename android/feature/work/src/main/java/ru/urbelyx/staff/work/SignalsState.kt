@@ -33,6 +33,8 @@ internal class SignalsState(private val api: SignalsApi?) {
     var signedOut = false; private set
     /** Последний запрос не дошёл до ядра: связи нет. Отказ или сбой самого ядра сюда не входит. */
     var unreachable = false; private set
+    /** Список закрыт, а не устарел: телефон ждёт подтверждения или нужен новый пароль. Слова ядра, что делать. */
+    var closed by mutableStateOf<String?>(null); private set
     var busy by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
     var notice by mutableStateOf<String?>(null); private set
@@ -42,7 +44,7 @@ internal class SignalsState(private val api: SignalsApi?) {
     private val unanswered = mutableMapOf<String, String>()
 
     fun clear() { mine = emptyList(); unanswered.clear(); leaveTask(); close() }
-    fun close() { tab = null; list = null; digest = null; stale = false; forgetMessage() }
+    fun close() { tab = null; list = null; digest = null; stale = false; closed = null; forgetMessage() }
     fun forgetMessage() { error = null; notice = null }
 
     /** Без ответа сервера остаётся прежнее: из-за сбоя связи авария с экрана не пропадает. */
@@ -115,9 +117,10 @@ internal class SignalsState(private val api: SignalsApi?) {
     }
 
     private suspend fun <T> quietly(load: (SignalsApi) -> T): T? = api?.let { source ->
-        try { withContext(Dispatchers.IO) { load(source) } } catch (failure: CancellationException) { throw failure } catch (failure: Exception) {
+        try { withContext(Dispatchers.IO) { load(source) }.also { closed = null } } catch (failure: CancellationException) { throw failure } catch (failure: Exception) {
             if (failure is WorkerApiException && failure.status == 401) signedOut = true
             if (failure is IOException) unreachable = true
+            closed = signInClosedText(failure)
             null
         }
     }
