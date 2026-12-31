@@ -138,6 +138,35 @@ class StaffCommandProcessorTest {
         assertEquals(bodies.first(), bodies.last())
     }
 
+    /** Первая попытка сорвалась сразу после набора: время набора всё равно уходит, и повтор через три минуты его не меняет. */
+    @Test fun failedFirstTryKeepsTheTimeOfTheCall() = runBlocking {
+        val created = 1_900_000_000_000L
+        val store = NewTaskStore(PendingStaffCommandEntity("n1", key, "POST", NEW_TASK_PATH, SavedNewTask("{}", "{}", sent = false).encode(), "Новая заявка", created))
+        val bodies = mutableListOf<String>()
+        val gateway = object : StaffSyncGateway by FakeGateway() {
+            override fun command(method: String, path: String, body: String, operationId: String) {
+                bodies += SavedNewTask.decode(body).request
+                if (bodies.size == 1) throw WorkerApiException(403, "Подтвердите телефон", "device_approval_required")
+            }
+        }
+        assertEquals(PassResult.RETRY, StaffCommandProcessor(store, gateway, key, 7, now = { created + 2_000 }).runPass())
+        assertEquals(PassResult.COMPLETE, StaffCommandProcessor(store, gateway, key, 7, now = { created + 180_000 }).runPass())
+        assertEquals(java.time.Instant.ofEpochMilli(created).toString(), org.json.JSONObject(bodies.last()).getString("receivedAt"))
+        assertEquals(bodies.first(), bodies.last())
+    }
+
+    /** После «Исправить» заявка легла в очередь заново, а житель сообщил ещё в первый раз. */
+    @Test fun correctedTaskKeepsTheFirstTime() = runBlocking {
+        val first = 1_900_000_000_000L
+        val store = NewTaskStore(PendingStaffCommandEntity("n2", key, "POST", NEW_TASK_PATH, SavedNewTask("{}", "{}", sent = false, typedAt = first).encode(), "Новая заявка", first + 600_000))
+        val bodies = mutableListOf<String>()
+        val gateway = object : StaffSyncGateway by FakeGateway() {
+            override fun command(method: String, path: String, body: String, operationId: String) { bodies += SavedNewTask.decode(body).request }
+        }
+        assertEquals(PassResult.COMPLETE, StaffCommandProcessor(store, gateway, key, 7, now = { first + 700_000 }).runPass())
+        assertEquals(java.time.Instant.ofEpochMilli(first).toString(), org.json.JSONObject(bodies.single()).getString("receivedAt"))
+    }
+
     /** Заявка ждала сутки: её могли завести без нас, поэтому сама не уходит. */
     @Test fun oldNewTaskWaitsForThePerson() = runBlocking {
         val store = NewTaskStore(PendingStaffCommandEntity("n1", key, "POST", NEW_TASK_PATH, SavedNewTask("{}", "{}", sent = false).encode(), "Новая заявка", 0))

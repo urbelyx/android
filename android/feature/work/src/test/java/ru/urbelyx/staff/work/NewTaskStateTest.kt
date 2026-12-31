@@ -88,6 +88,17 @@ class NewTaskStateTest {
         assertEquals("Нет такого вида работ", state.error)
     }
 
+    /** Связь оборвалась посреди отправки: время обращения уже в теле, и у повтора оно то же. */
+    @Test fun lostRequestAlreadyCarriesTheTimeOfTheCall() {
+        val state = filled()
+        val at = java.time.Instant.parse("2026-12-31T15:54:00Z")
+        val sent = mutableListOf<String>()
+        var kept: SavedNewTask? = null
+        runBlocking { state.send({ body, _ -> sent += body; throw IOException("обрыв") }, {}, saidAt = { at }) { saved, _, _ -> kept = saved } }
+        assertTrue(sent.single().contains(at.toString()))
+        assertEquals(sent.single(), kept!!.request)
+    }
+
     @Test fun refusedTaskReturnsToTheFormWithANewKey() {
         val state = filled()
         var saved: SavedNewTask? = null

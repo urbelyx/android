@@ -288,7 +288,9 @@ fun WorkApp(
     /** Ядро ответило, но работать не даёт: вход не подтверждён. Это его слова, а не «сервер не отвечает». */
     var signInProblem by remember { mutableStateOf<String?>(null) }
     val missedUpdates = remember { MissedUpdates { listStale = it; if (!it) signInProblem = null } }
-    fun noteRefusal(failure: Exception) { signInProblem = (failure as? WorkerApiException)?.takeIf { it.signInClosed }?.message?.takeIf { it.isNotBlank() } }
+    /** Отказ во входе значит, что ядро отвечает: «Нет сети» снимаем, а список перечитаем, когда вход подтвердят. */
+    fun noteSignIn(problem: String?) { signInProblem = problem; if (problem != null) { offlineMode = false; missedUpdates.missed() } }
+    fun noteRefusal(failure: Exception) = noteSignIn(signInClosedText(failure))
     val quietRefresh = remember { QuietRefresh() }
     // Everything not yet confirmed by Core for this worker profile: the network chip and per-card «не отправлено».
     val pendingSummary by remember(profileKey) {
@@ -429,6 +431,12 @@ fun WorkApp(
                 if (offlineRepository.staffLists.assigneesOutdated(key, departmentId)) offlineRepository.staffLists.saveAssignees(key, departmentId, activeApi.assignees(activeToken, departmentId))
             } }
         } }
+        // Справочники форм «Новая заявка» и «Передать другой службе» — тоже заранее: без связи их уже не загрузить.
+        cacheKey?.let { key -> val rights = staffSession?.capabilities.orEmpty(); scope.launch { withContext(Dispatchers.IO) {
+            val lists = offlineRepository.staffLists
+            runCatching { if (CREATE_CAPABILITY in rights && lists.newTaskOptionsOutdated(key)) lists.saveNewTaskOptions(key, activeApi.newTaskOptions(activeToken)) }
+            runCatching { if ("application.handover" in rights && lists.servicesOutdated(key, "handover")) lists.saveServices(key, "handover", activeApi.handoverServices(activeToken)) }
+        } } }
         staffProfileKey?.let { key -> pendingReviewOperations = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReviews(key) } }
         // Подсказки — дополнение к очереди: их сбой очередь не ломает.
         aiSuggestions = if (staffSession?.hasModule("ai") == true) runCatching { withContext(Dispatchers.IO) { activeApi.aiSuggestions(activeToken) } }.getOrDefault(aiSuggestions) else emptyList()
@@ -452,7 +460,8 @@ fun WorkApp(
             notice = null; error = appContext.getString(R.string.staff_error_session)
         } else {
             // Телефон ещё не подтверждён или нужен код: «нет права» сбило бы с толку, у ядра готовое объяснение.
-            error = signInClosedText(failure)
+            noteRefusal(failure)
+            error = signInProblem
                 ?: StaffLanguage.error(appContext, (failure as? WorkerApiException)?.status, failure)
             // Сотруднику нет связи видно и на значке; вернётся — экран обновится сам, как у работника (catchUp).
             if (lostConnection(failure, staff = staffSession != null)) offlineMode = true
@@ -594,7 +603,7 @@ fun WorkApp(
             if (!newTask.canTakeBack(person)) { handoverNotice = "Сначала отправьте или уберите уже начатую заявку."; return@launch }
             val saved = withContext(Dispatchers.IO) { offlineRepository.takeBackNewTask(key, item.operationId) } ?: return@launch
             workersOpen = false; workerCard = null; foremanSelected = null; sectionState.close(); panel.close(); signals.close(); error = null; notice = null
-            newTask.takeBack(person, saved.draft, item.problem)
+            newTask.takeBack(person, saved.draft, item.problem, typedAt = saved.typedAt ?: item.createdAt)
         }
     }
     suspend fun executeReview(operation: PendingCompletionReviewEntity) {
@@ -913,6 +922,7 @@ fun WorkApp(
                     // Экран никто не трогал, а новых заявок он уже не видит: говорим об этом и запоминаем, что список надо перечитать.
                     missedUpdates.missed()
                     if (signals.unreachable && token == activeToken) offlineMode = true
+                    noteSignIn(signals.closed)
                 }
                 // Ядро снова отвечает: список и отметку обновляем сами.
                 else if (offlineMode || missedUpdates.pending) catchUp()
@@ -946,7 +956,8 @@ fun WorkApp(
         val person = staffSession?.id?.toString() ?: return
         scope.launch {
             var kept = false
-            val number = newTask.send({ body, key -> withContext(Dispatchers.IO) { activeApi.createTask(activeToken, body, key) } }, ::applyUnauthorized, offline = offlineMode) { saved, key, address ->
+            val number = newTask.send({ body, key -> withContext(Dispatchers.IO) { activeApi.createTask(activeToken, body, key) } }, ::applyUnauthorized, offline = offlineMode,
+                saidAt = { typed -> activeApi.coreTime(typed ?: System.currentTimeMillis()) }) { saved, key, address ->
                 val profile = staffProfileKey ?: offlineRepository.staffProfileKey(baseUrl, staffSession!!.id).also { staffProfileKey = it }
                 withContext(Dispatchers.IO) { offlineRepository.queueStaffCommand(profile, "POST", ru.urbelyx.staff.network.NEW_TASK_PATH, saved.encode(), "Новая заявка: $address", key) }
                 scheduleStaffSync()

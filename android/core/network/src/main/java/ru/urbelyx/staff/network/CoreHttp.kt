@@ -17,7 +17,7 @@ internal class CoreHttp(
     private val openConnection: (URL) -> HttpURLConnection,
 ) {
     /** На сколько часы телефона спешат против ядра по последнему ответу; 0 — ещё не спрашивали. */
-    @Volatile var clockAheadMs: Long = 0L
+    @Volatile var clockAheadMs: Long? = null
         private set
 
     val root: String = baseUrl.trim().trimEnd('/').also {

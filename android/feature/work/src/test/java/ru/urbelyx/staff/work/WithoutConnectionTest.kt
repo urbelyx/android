@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -167,6 +168,7 @@ class WithoutConnectionTest {
         assertEquals(listOf("Отправить", "Исправить", null), listOf(row(true, "Ждала").action?.first, row(false, "Отказ").action?.first, row(false, null).action?.first))
         show { SyncSheet(offline = false, rows = listOf(row(true, "Ждала")), onDismiss = {}) {} }
         compose.onNodeWithText("Нужно проверить").assertExists()
+        compose.onNodeWithTag("sync_send").assertIsNotEnabled()
         compose.onNodeWithTag("sync_action_0").performScrollTo().performClick()
         assertEquals(1, acted)
     }

@@ -82,7 +82,13 @@ class StaffListCache(private val dao: OfflineDao, private val now: () -> Long = 
 
     /** Список людей старше [maxAgeMs] или его нет: пора загрузить, пока связь есть. */
     suspend fun assigneesOutdated(profileKey: String, departmentId: Long, maxAgeMs: Long = 60 * 60 * 1000L): Boolean =
-        (dao.staffList(profileKey, "$ASSIGNEES$departmentId")?.savedAt ?: 0) < now() - maxAgeMs
+        outdated(profileKey, "$ASSIGNEES$departmentId", maxAgeMs)
+
+    /** То же для справочников новой заявки и передачи: без связи форма открывается и у того, кто её ещё не открывал. */
+    suspend fun newTaskOptionsOutdated(profileKey: String): Boolean = outdated(profileKey, NEW_TASK, HOUR_MS)
+    suspend fun servicesOutdated(profileKey: String, kind: String): Boolean = outdated(profileKey, "$SERVICES$kind", HOUR_MS)
+
+    private suspend fun outdated(profileKey: String, name: String, maxAgeMs: Long) = (dao.staffList(profileKey, name)?.savedAt ?: 0) < now() - maxAgeMs
 
     /**
      * Кто вошёл и что ему видно: чтобы без связи открыть приложение с сохранённым списком, а не выбрасывать на экран входа.
@@ -136,6 +142,7 @@ class StaffListCache(private val dao: OfflineDao, private val now: () -> Long = 
         private const val SESSION = "session"
         private const val SERVICES = "services:"
         private const val NEW_TASK = "new_task"
+        private const val HOUR_MS = 60 * 60 * 1000L
 
         private fun servicesJson(items: List<HandoverService>) = JSONArray(items.map { JSONObject().put("id", it.id).put("title", it.title) })
         private fun parseServices(rows: JSONArray) = (0 until rows.length()).map { rows.getJSONObject(it) }.map { HandoverService(it.getString("id"), it.getString("title")) }

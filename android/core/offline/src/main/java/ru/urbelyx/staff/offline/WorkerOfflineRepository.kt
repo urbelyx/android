@@ -530,6 +530,7 @@ class WorkerOfflineRepository(
      */
     suspend fun forgetSignedOut() {
         staffLists.clearAll()
+        dao.forgetSentWords()
         dao.cachedProfiles().forEach { saveApplications(it, emptyList()) }
     }
 

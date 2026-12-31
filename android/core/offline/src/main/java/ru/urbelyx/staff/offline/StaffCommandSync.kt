@@ -123,9 +123,10 @@ class StaffCommandProcessor(
         if (waited > NEW_TASK_FRESH_MS && !store.confirmed(command.operationId)) { store.failCommand(command, PendingSummary.NEW_TASK_HELD); return null }
         val saved = SavedNewTask.decode(command.body)
         if (saved.sent) return command.body
-        // Часы телефона могут врать: ждала столько-то, считая от времени ядра. Старше месяца ядро не примет.
-        val received = if (waited >= 60_000) saved.received(Instant.ofEpochMilli(now() - gateway.clockAheadMs() - waited.coerceAtMost(NEW_TASK_LONGEST_MS))) else saved
-        return received.copy(sent = true).encode().also { store.saveCommandBody(command, it) }
+        // Время пишем всегда: эта отправка может сорваться, а менять тело потом нельзя.
+        // Часы телефона могут врать: набрана столько-то назад, считая от времени ядра. Старше месяца ядро не примет.
+        val ago = (now() - (saved.typedAt ?: command.createdAt)).coerceIn(0, NEW_TASK_LONGEST_MS)
+        return saved.received(Instant.ofEpochMilli(now() - gateway.clockAheadMs() - ago)).copy(sent = true).encode().also { store.saveCommandBody(command, it) }
     }
 
     private companion object {

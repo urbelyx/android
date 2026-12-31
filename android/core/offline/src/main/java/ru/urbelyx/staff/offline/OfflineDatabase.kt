@@ -457,6 +457,10 @@ abstract class OfflineDao {
     @Query("UPDATE worker_attachment SET state = :state, operationId = :operationId, error = :error WHERE attachmentId = :attachmentId")
     abstract suspend fun queueAttachment(attachmentId: String, state: String, operationId: String, error: String?)
 
+    /** Слова уже отправленных записей после выхода на телефоне не нужны: они в ядре. */
+    @Query("UPDATE worker_outbox SET payload = '' WHERE state = 'ACKED' AND kind IN ('PROGRESS', 'WAIT', 'RESUME')")
+    abstract suspend fun forgetSentWords()
+
     @Query("SELECT COUNT(*) FROM worker_outbox WHERE profileKey = :profileKey AND state NOT IN ('ACKED', 'CANCELLED')")
     abstract suspend fun pendingCount(profileKey: String): Int
 

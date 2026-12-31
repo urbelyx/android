@@ -230,7 +230,10 @@ class StaffMobileApi(
     }
 
     /** На сколько часы телефона спешат против ядра: время, набранное без связи, ядро сверяет со своим. */
-    val clockAheadMs: Long get() = http.clockAheadMs
+    val clockAheadMs: Long get() = http.clockAheadMs ?: 0L
+
+    /** Время телефона по часам ядра; null — ядро ещё не отвечало, и насколько врут часы, неизвестно. */
+    fun coreTime(phoneMs: Long): java.time.Instant? = http.clockAheadMs?.let { java.time.Instant.ofEpochMilli(phoneMs - it) }
 
     /** Открытые подсказки помощника по задачам сотрудника. */
     fun aiSuggestions(token: String): List<AiSuggestion> = http.json("GET", "/ai/suggestions", token).toSuggestions()
