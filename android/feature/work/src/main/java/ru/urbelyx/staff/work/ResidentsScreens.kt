@@ -268,6 +268,9 @@ internal fun residentDebt(debt: AccountDebt?): String? {
     }
 }
 
+/** Без права на сумму видно только просрочку: текущее начисление ядро не показывает, поэтому «Нет» было бы неправдой. */
+internal fun noDebtText(card: AccountCard): String = if (card.debtHidden) "Просроченных месяцев нет" else "Нет"
+
 internal fun receiptLine(receipt: AccountReceipt): String? =
     listOfNotNull(receipt.toPay?.let { "к оплате ${rubles(it)}" }, receipt.charged?.let { "начислено ${rubles(it)}" })
         .takeIf { it.isNotEmpty() }?.joinToString(", ")?.replaceFirstChar(Char::uppercase)
@@ -292,7 +295,7 @@ private fun AccountBody(card: AccountCard, onTask: (Long) -> Unit, onHouse: (Str
     }
     Panel {
         val debt = residentDebt(card.debt)
-        InfoField("Долг", debt ?: "Нет", valueColor = if (debt != null) p.danger else null)
+        InfoField("Долг", debt ?: noDebtText(card), valueColor = if (debt != null) p.danger else null)
         card.debt?.powerOffSince?.let { InfoField("Свет отключён с", panelDay(it), valueColor = p.danger) }
         card.receipt?.let { r -> receiptLine(r)?.let { InfoField("Квитанция за ${panelMonth(r.period)}", it) } }
     }

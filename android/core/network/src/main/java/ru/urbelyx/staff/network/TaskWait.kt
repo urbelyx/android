@@ -30,7 +30,7 @@ data class TaskWait(val reason: String, val until: String, val note: String = ""
 }
 
 /** «ждёт материал до 30.12». Причину, которой приложение ещё не знает, не выдумываем: «отложена до 30.12». */
-internal fun waitWords(reason: String?, until: String?, today: LocalDate = LocalDate.now()): String {
+fun waitWords(reason: String?, until: String?, today: LocalDate = LocalDate.now()): String {
     val words = (WaitReason.entries.firstOrNull { it.code == reason } ?: WaitReason.NO_TIME).words
     val day = until?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() } ?: return words
     return "$words до ${day.format(if (day.year == today.year) DAY else DAY_AND_YEAR)}"
