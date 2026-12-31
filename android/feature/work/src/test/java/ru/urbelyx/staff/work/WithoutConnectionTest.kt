@@ -24,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import ru.urbelyx.staff.design.ui.StaffUiTheme
 import ru.urbelyx.staff.design.ui.SyncSheet
 import ru.urbelyx.staff.network.ApplicationDetails
@@ -160,7 +161,7 @@ class WithoutConnectionTest {
     }
 
     /** Давно набранную заявку человек отправляет сам, отклонённую возвращает в форму. */
-    @Test fun heldAndRefusedNewTasksHaveTheirOwnButtons() {
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE) fun heldAndRefusedNewTasksHaveTheirOwnButtons() {
         var acted = 0
         fun row(held: Boolean, problem: String?) = syncRow(PendingItem("n", 0, PendingItem.Kind.NEW_TASK, 1, problem, removable = problem != null, label = "Новая заявка: Учебная 1", held = held), null, onAct = { acted++ })
         assertEquals(listOf("Отправить", "Исправить", null), listOf(row(true, "Ждала").action?.first, row(false, "Отказ").action?.first, row(false, null).action?.first))
