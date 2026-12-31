@@ -22,6 +22,12 @@ class CoreOffersTest {
         assertEquals(false, item.free)
     }
 
+    @Test fun wordsOfTheDispatcherAreShownBeforeAccepting() {
+        val told = offer.replace("\"complexity\":2", "\"note\":\"Капает кран, нужна прокладка\",\"complexity\":2")
+        val stub = CoreStub(mapOf("GET /me/offers" to (200 to """{"items":[$told]}""")))
+        assertEquals("Капает кран, нужна прокладка", WorkerApi(ROOT) { stub.open(it) }.offers("o-1").single().note)
+    }
+
     @Test fun aFreeTaskIsTakenWithTheVersionThatWasRead() {
         val open = """{"taskId":"$TASK","version":3,"number":42,"title":"Вид работ уточняется","categories":[],"detail":null,"urgency":"emergency",
             "serviceName":"ЖЭУ-1","address":"ул. Учебная, 1","dueAt":"2030-01-01T10:00:00Z","complexity":3}"""

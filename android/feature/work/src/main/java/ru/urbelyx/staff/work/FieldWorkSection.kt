@@ -38,6 +38,16 @@ import java.util.Locale
 private fun ruDate(value: String?): String? = value?.takeIf { Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(it) }?.split("-")?.reversed()?.joinToString(".")
 private fun rubles(value: Double): String = String.format(Locale.forLanguageTag("ru-RU"), "%,.2f ₽", value)
 
+/** Сумму ядро отдаёт только тому, у кого право на долги (решение владельца 31.12.2026). Нет суммы — пишем, что долг есть, а не «0 ₽». */
+internal fun debtText(debt: Double?, months: Int?): String? {
+    val count = months ?: 0
+    return when {
+        debt != null && (debt > 0.0 || count > 0) -> "${rubles(debt)}, месяцев: $count"
+        debt == null && count > 0 -> "есть, месяцев: $count"
+        else -> null
+    }
+}
+
 /** Что сделать по задаче электромонтёру и на каком основании. */
 @Composable
 fun FieldWorkInfo(work: FieldWork) {
@@ -51,7 +61,7 @@ fun FieldWorkInfo(work: FieldWork) {
     }
     Panel {
         work.holderName?.let { InfoField("Лицевой счёт на", it) }
-        if ((work.debt ?: 0.0) > 0.0 || (work.months ?: 0) > 0) InfoField("Долг на дату выдачи", "${rubles(work.debt ?: 0.0)}, месяцев: ${work.months ?: 0}")
+        debtText(work.debt, work.months)?.let { InfoField("Долг на дату выдачи", it) }
         if (work.isCutoff) {
             val notice = listOfNotNull(ruDate(work.noticeDeliveredOn), work.noticeMethod).joinToString(", ")
             if (notice.isNotBlank()) InfoField("Уведомление доставлено", notice)

@@ -45,6 +45,14 @@ class CoreAccountsTest {
         assertNull(card.tasks.single().number)
     }
 
+    @Test fun hiddenMoneyIsNotZero() {
+        val (api, _) = api("GET /accounts/$id" to """{"id":"$id","number":"100200","houseId":null,"address":"ул. Учебная, 1","premise":"5","active":true,"payerDeceased":false,"phones":[],
+            "debt":{"period":"2030-01","amount":null,"months":3,"powerOffSince":null},"receipt":null,"payments":[],"hidden":["debt","charges","payments","receipts"],"meters":[],"tasks":[]}""",
+            "GET /houses/$id/card" to """{"id":"$id","address":"ул. Учебная, 1","accounts":10,"debtors":{"accounts":2,"amount":null},"metersOverdue":0,"openTasks":0,"tasks":[]}""")
+        assertEquals(AccountDebt(null, 3, null), api.account("t", id).debt)
+        assertNull(api.houseCard("t", id).debtorAmount)
+    }
+
     @Test fun ownRecordsAloneAreNotShown() {
         val own = """{"address":"Учебная 1","role":"own","live":true,"partner":null}"""
         assertTrue(api("GET /houses/$id/standing" to """{"records":[$own]}""").first.houseRecords("t", id).isEmpty())
