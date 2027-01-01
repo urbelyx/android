@@ -62,7 +62,7 @@ class NewAlarmTest {
 
     @Test fun twoAlarmsTakeOneNote() {
         compose.setContent { StaffUiTheme { AlarmNotes(here = true, listOf("газ"), listOf(task(7), task(8))) } }
-        compose.onNodeWithText("Авария по этой заявке и новая: №7, ул. Учебная, 7. И ещё: 1. Набранный текст сохранится.").assertExists()
+        compose.onNodeWithText("Авария по этой заявке и новая: №7, ул. Учебная, 7. И ещё: 1.").assertExists()
         compose.onNodeWithTag("alarm_here").assertDoesNotExist()
     }
 

@@ -622,12 +622,20 @@ fun CountBadge(count: Int, modifier: Modifier = Modifier) {
 fun ActionBar(primary: String, secondary: String? = null, primaryIcon: ImageVector? = null, onPrimary: () -> Unit = {}, onSecondary: () -> Unit = {}, primaryEnabled: Boolean = true, primaryTag: String? = null, secondaryEnabled: Boolean = true, secondaryTag: String? = null) {
     Column(Modifier.fillMaxWidth().background(p.surface)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
-        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (secondary != null) OutlinedButton(onClick = onSecondary, (secondaryTag?.let { Modifier.testTag(it) } ?: Modifier).weight(1f).heightIn(min = 56.dp), enabled = secondaryEnabled, shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(1.dp, p.line)) { Text(secondary, color = if (secondaryEnabled) p.ink else p.muted, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
-            Button(onClick = onPrimary, (primaryTag?.let { Modifier.testTag(it) } ?: Modifier).weight(if (secondary != null) 1.3f else 1f).heightIn(min = 56.dp), enabled = primaryEnabled, shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent, disabledContainerColor = p.line, disabledContentColor = p.muted)) {
+        val second: @Composable (Modifier) -> Unit = { place ->
+            if (secondary != null) OutlinedButton(onClick = onSecondary, (secondaryTag?.let { Modifier.testTag(it) } ?: Modifier).then(place).heightIn(min = 56.dp), enabled = secondaryEnabled, shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(1.dp, p.line)) { Text(secondary, color = if (secondaryEnabled) p.ink else p.muted, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+        }
+        val first: @Composable (Modifier) -> Unit = { place ->
+            Button(onClick = onPrimary, (primaryTag?.let { Modifier.testTag(it) } ?: Modifier).then(place).heightIn(min = 56.dp), enabled = primaryEnabled, shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent, disabledContainerColor = p.line, disabledContentColor = p.muted)) {
                 if (primaryIcon != null) { Icon(primaryIcon, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
                 Text(primary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
+        }
+        // Крупный шрифт: рядом двум кнопкам тесно, слова рвались бы («Отправи-ть»). Главная остаётся нижней, у большого пальца.
+        if (secondary != null && LocalDensity.current.fontScale > 1.5f) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            second(Modifier.fillMaxWidth()); first(Modifier.fillMaxWidth())
+        } else Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            second(Modifier.weight(1f)); first(Modifier.weight(if (secondary != null) 1.3f else 1f))
         }
     }
 }

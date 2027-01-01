@@ -89,8 +89,12 @@ internal fun SignalBlock(title: String, signals: List<StaffSignal>, state: Signa
 
 @Composable
 private fun SignalMessages(error: String?, notice: String?) {
-    if (error != null) ErrorMessage(error)
-    if (notice != null) SuccessMessage(notice)
+    if (error == null && notice == null) return
+    // Кнопка внизу высокой карточки: её верх, где встаёт ответ, мог уже уйти за экран.
+    Column(showWhenSaid(error to notice), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (error != null) ErrorMessage(error)
+        if (notice != null) SuccessMessage(notice)
+    }
 }
 
 /** Один сигнал: что случилось, кто принял, кому сообщили и что нажать. Кнопки — по отметкам ядра. */

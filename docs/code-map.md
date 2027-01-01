@@ -102,7 +102,7 @@
 | Замещения | `StandInsScreens.kt`, `StandInsState.kt` |
 | Журнал | `JournalScreen.kt`, `JournalState.kt`, `JournalTexts.kt` |
 | Раздел по описанию сервера | `ServerSection.kt` |
-| Связь и обновление | `WithoutConnection.kt`, `StateTopBar.kt`, `QuietRefresh.kt`, `MissedUpdates.kt`, `NetworkBack.kt` (сеть вернулась) |
+| Связь и обновление | `WithoutConnection.kt`, `StateTopBar.kt`, `QuietRefresh.kt`, `MissedUpdates.kt`, `NetworkBack.kt` (сеть вернулась), `KeepInView.kt` (поле над клавиатурой) |
 | Мелкие общие части | `StatusComponents.kt`, `ShortWords.kt`, `SettledTaps.kt`, `BackNavigation.kt`, `NotificationPermissionDialog.kt`, `WorkTheme.kt` |
 
 `next/NextDesign.kt` и модуль `feature/demo` содержат образцы на выдуманных данных, в работе не участвуют.

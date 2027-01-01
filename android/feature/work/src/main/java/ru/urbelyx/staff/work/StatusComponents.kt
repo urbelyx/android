@@ -86,7 +86,11 @@ fun SuccessMessage(text: String) {
 internal fun PinnedMessages(error: String?, saved: String?, alarmNotSent: (@Composable () -> Unit)? = null) {
     // «Тревога не ушла» закреплена первой: зелёное «Сохранено» рядом с ней успокаивало бы и отнимало место у карточки.
     if (alarmNotSent != null) Box(Modifier.fillMaxWidth().background(staffPalette.canvas).padding(horizontal = 16.dp, vertical = 8.dp)) { alarmNotSent() }
-    val notice = saved.takeIf { alarmNotSent == null }
+    // «Действие отправлено» прочли и хватит: закреплённое, оно закрывало бы отчёт, который печатают следом.
+    var read by remember(saved) { mutableStateOf(false) }
+    val sent = stringResource(ru.urbelyx.staff.design.R.string.staff_action_sent)
+    androidx.compose.runtime.LaunchedEffect(saved) { if (saved == sent) { kotlinx.coroutines.delay(SENT_SHOWN_MS); read = true } }
+    val notice = saved.takeIf { alarmNotSent == null && !read }
     var hidden by remember(error, notice) { mutableStateOf(false) }
     if (hidden || error == null && notice == null) return
     Row(Modifier.fillMaxWidth().background(staffPalette.canvas).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).testTag("pinned_message"), verticalAlignment = Alignment.CenterVertically) {
@@ -113,12 +117,14 @@ internal fun alarmChanged(shown: WorkerApplication?, fresh: List<WorkerApplicati
     return before != now && (StaffPriority.isEmergency(before) || StaffPriority.isEmergency(now))
 }
 
+private const val SENT_SHOWN_MS = 6_000L
+
 /** Обе аварии сразу говорим одной строкой: две над клавиатурой закрыли бы поле, в котором печатают. */
 @Composable
 internal fun AlarmNotes(here: Boolean, dangers: List<String>, fresh: List<WorkerApplication>) {
     if (here && fresh.isNotEmpty()) {
         val first = fresh.first()
-        PinnedAlarm("Авария по этой заявке и новая: ${first.publicNumber}, ${first.address.ifBlank { first.topic }}." + (if (fresh.size > 1) " И ещё: ${fresh.size - 1}." else "") + " Набранный текст сохранится.", "new_alarm")
+        PinnedAlarm("Авария по этой заявке и новая: ${first.publicNumber}, ${first.address.ifBlank { first.topic }}." + (if (fresh.size > 1) " И ещё: ${fresh.size - 1}." else ""), "new_alarm")
     } else if (here) AlarmHereNote(dangers)
     else if (fresh.isNotEmpty()) NewAlarmNote(fresh)
 }
