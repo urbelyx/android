@@ -107,10 +107,11 @@ class SignalScreenTest {
     /** Аварий две, карточки меняются местами: о какой вопрос, должно быть видно в самом вопросе. */
     @Test fun questionNamesTheEmergency() {
         show(gas)
-        compose.onNodeWithTag("signal_question_about").assertDoesNotExist()
+        // Без окна вопрос стоит внутри карточки, а она сливает свои тексты: смотрим дерево до слияния.
+        compose.onNodeWithTag("signal_question_about", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("signal_resolve_g").performClick()
-        compose.onNode(hasText("ул. Учебная, 1") and hasParent(hasTestTag("signal_question_about"))).assertExists()
-        compose.onNode(hasText("№412", substring = true) and hasParent(hasTestTag("signal_question_about"))).assertExists()
+        compose.onNode(hasText("ул. Учебная, 1") and hasParent(hasTestTag("signal_question_about")), useUnmergedTree = true).assertExists()
+        compose.onNode(hasText("№412", substring = true) and hasParent(hasTestTag("signal_question_about")), useUnmergedTree = true).assertExists()
     }
 
     @Test fun questionStaysWhenTheNeighbourEnds() {
