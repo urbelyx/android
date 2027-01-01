@@ -21,7 +21,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
 /** Клавиатура и закреплённые строки меняют высоту по кадрам: докручиваем, когда она остановилась. */
-private const val SETTLE_MS = 80L
+private const val KEYBOARD_SETTLE_MS = 80L
 
 /**
  * Пока внутри печатают, всё обведённое остаётся на виду: сама прокрутка держит только строку с курсором, а кнопка под полем уходит
@@ -37,7 +37,7 @@ internal fun keepInView(viewport: () -> Int = { 0 }): Modifier {
     val keyboard = WindowInsets.ime
     val density = LocalDensity.current
     LaunchedEffect(focused, keyboard, density) {
-        if (focused) snapshotFlow { Triple(keyboard.getBottom(density), viewport(), height) }.collectLatest { delay(SETTLE_MS); requester.bringIntoView() }
+        if (focused) snapshotFlow { Triple(keyboard.getBottom(density), viewport(), height) }.collectLatest { delay(KEYBOARD_SETTLE_MS); requester.bringIntoView() }
     }
     return Modifier.bringIntoViewRequester(requester).onFocusChanged { focused = it.hasFocus }.onSizeChanged { height = it.height }
 }
@@ -47,6 +47,6 @@ internal fun keepInView(viewport: () -> Int = { 0 }): Modifier {
 @Composable
 internal fun showWhenSaid(message: Any?): Modifier {
     val requester = remember { BringIntoViewRequester() }
-    LaunchedEffect(message) { if (message != null) { delay(SETTLE_MS); requester.bringIntoView() } }
+    LaunchedEffect(message) { if (message != null) { delay(KEYBOARD_SETTLE_MS); requester.bringIntoView() } }
     return Modifier.bringIntoViewRequester(requester)
 }
