@@ -626,7 +626,8 @@ fun WorkApp(
             notice = appContext.getString(if (operation.decision == "accept") R.string.staff_report_accepted_notice else R.string.staff_report_returned_notice)
         } catch (failure: Exception) {
             if (failure is WorkerApiException && failure.status == 401) applyUnauthorized(failure)
-            else if (failure is IOException) {
+            else if (answerUnknown(failure)) {
+                // Нет связи или ядро сбоит: решение ждёт в очереди и уходит само с тем же ключом.
                 withContext(Dispatchers.IO) { offlineRepository.resetCompletionReviewError(operation) }
                 scheduleStaffSync()
                 notice = appContext.getString(R.string.staff_saved_offline_will_send)
@@ -647,8 +648,8 @@ fun WorkApp(
                 error = failure.message
             } else {
                 withContext(Dispatchers.IO) {
-                    // Отказ в правах окончательный: в очереди стоит причина, и строку можно убрать. Остальное можно повторить из карточки.
-                    offlineRepository.failCompletionReview(operation, (failure as? WorkerApiException)?.takeIf { it.status == 403 }
+                    // Ядро ответило отказом: в очереди стоит причина, и строку можно убрать. Без понятного ответа решение уйдёт ещё раз.
+                    offlineRepository.failCompletionReview(operation, (failure as? WorkerApiException)?.takeIf { it.status in 400..499 }
                         ?.let { "Не выполнено. ${it.message}" } ?: ru.urbelyx.staff.offline.PendingSummary.REVIEW_FAILED)
                 }
                 pendingReviewOperations = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReviews(operation.profileKey) }
@@ -722,16 +723,18 @@ fun WorkApp(
                 notice = call(activeApi, activeToken, application.id, key)
                 cardActionKeys.remove(slot)
                 foremanSelected = runCatching { withContext(Dispatchers.IO) { activeApi.application(activeToken, application.id) } }.getOrDefault(foremanSelected)
+                // Слова действия подняли тревогу («Отложить» с опасностью в пояснении): сигнал нужен сразу, а не с очередным обновлением.
+                foremanSelected?.takeIf { it.id == application.id && StaffPriority.isEmergency(it.priority) != signals.alarmOfTask }?.let { signals.loadTask(activeToken, it.id) }
                 runCatching { refreshForemanList() }
             } catch (failure: WorkerApiException) {
                 // Ядро не ответило по существу: действие ждёт в очереди, а не пропадает вместе с экраном.
-                if (saved != null && (failure.status in setOf(408, 426, 429) || failure.status >= 500)) { keep(saved); return@launch }
+                if (saved != null && answerUnknown(failure)) { keep(saved); return@launch }
                 if (failure.status in 400..499 && failure.status != 401 && failure.status != 429) cardActionKeys.remove(slot)
                 // Заявка уже не та, что на экране (например, работу начали): показываем свежую, лишние кнопки уйдут.
                 val fresh = if (failure.status == 409) runCatching { withContext(Dispatchers.IO) { activeApi.application(activeToken, application.id) } }.getOrNull() else null
                 if (fresh != null) foremanSelected = fresh
                 // Слова отказа подняли тревогу: показываем её сразу, не дожидаясь очередного обновления.
-                if (failure.dangerHeard) signals.loadTask(activeToken, application.id)
+                if (failure.dangerHeard && foremanSelected?.id == application.id) signals.loadTask(activeToken, application.id)
                 if (failure.status == 401) applyUnauthorized(failure) else error = cardRefusal(failure, reread = fresh != null)
             } catch (_: IOException) {
                 if (saved != null) keep(saved) else error = "Нет связи. Повторите, когда появится интернет: действие не выполнится дважды."
@@ -1532,6 +1535,12 @@ fun WorkApp(
             profileKey?.let { profile -> withContext(Dispatchers.IO) { offlineRepository.saveApplication(profile, fresh) }; restoreCachedAssignments(profile) }
             if (selected?.application?.id == fresh.id) selected = selected?.copy(application = fresh)
         }
+        /** Карточка целиком: опасности с телефонами стоят не в самой заявке, одной её мало. */
+        suspend fun rereadCard() {
+            val whole = runCatching { withContext(Dispatchers.IO) { activeApi.application(activeToken, task.id) } }.getOrNull() ?: return
+            show(whole.application)
+            if (selected?.application?.id == task.id) selected = whole
+        }
         scope.launch {
             busy = true; error = null; notice = null
             suspend fun save() {
@@ -1546,11 +1555,13 @@ fun WorkApp(
                 val fresh = withContext(Dispatchers.IO) { call(activeApi, activeToken, task.id, key) }
                 cardActionKeys.remove(slot)
                 show(fresh)
+                // «Отложить» приняли, а ожидания нет: в пояснении назвали опасность, и она должна быть в карточке сразу.
+                if (payload != "resume" && fresh.wait == null) rereadCard()
                 notice = if (payload == "resume") WAIT_ENDED_NOTICE else waitNotice(fresh.wait)
             } catch (failure: WorkerApiException) {
-                if (failure.status in setOf(408, 426, 429) || failure.status >= 500) { save(); return@launch }
+                if (answerUnknown(failure)) { save(); return@launch }
                 if (failure.status in 400..499 && failure.status != 401 && failure.status != 429) cardActionKeys.remove(slot)
-                if (failure.status == 409) runCatching { show(withContext(Dispatchers.IO) { activeApi.application(activeToken, task.id) }.application) }
+                if (failure.status == 409 || failure.dangerHeard) rereadCard()
                 if (failure.status == 401) applyUnauthorized(failure) else error = failure.message
             } catch (_: IOException) {
                 save()
@@ -2604,6 +2615,9 @@ internal fun lostConnection(failure: Exception, staff: Boolean): Boolean = staff
 
 /** Закрыт сам вход (телефон не подтверждён, нужен новый пароль): ядро говорит, что делать. Остальные отказы — null. */
 internal fun signInClosedText(failure: Exception): String? = (failure as? WorkerApiException)?.takeIf { it.signInClosed }?.message?.takeIf { it.isNotBlank() }
+
+/** Ответа по существу не было (нет связи, сбой, перегрузка, пора обновиться): действие ждёт в очереди, повтор с тем же ключом безопасен. */
+internal fun answerUnknown(failure: Exception): Boolean = coreUnavailable(failure) || failure is WorkerApiException && failure.status in setOf(408, 426, 429)
 
 /** Ядро не ответило или ответило сбоем: список на экране мог устареть. */
 internal fun coreUnavailable(failure: Exception): Boolean = failure is IOException || (failure is WorkerApiException && failure.status >= 500)

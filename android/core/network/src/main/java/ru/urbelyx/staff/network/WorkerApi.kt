@@ -92,11 +92,11 @@ class WorkerApi(
     /** Убрать токен push этого входа (перед выходом). */
     fun unregisterPushDevice(token: String) { http.json("DELETE", "/me/device", token) }
 
-    /** Свои открытые заявки: назначенные, в работе и ждущие проверки. */
+    /** Свои открытые заявки: назначенные, в работе и ждущие проверки. Весь список: чего в нём нет, телефон считает чужим и стирает. */
     fun applications(token: String): List<WorkerApplication> {
         val me = CoreSessions.me(http, token).getString("userId")
-        val query = "?assigneeId=${CoreHttp.q(me)}&status=assigned&status=in_progress&status=done&sort=due&limit=100"
-        return tasks.list(token, query).map(CoreTasks::toWorker)
+        val query = "?assigneeId=${CoreHttp.q(me)}&status=assigned&status=in_progress&status=done&sort=due"
+        return tasks.listAll(token, query).first.map(CoreTasks::toWorker)
     }
 
     /** Заявки, которые мне предложили и на которые я ещё не ответил, и свободные, которые я могу взять сам. */

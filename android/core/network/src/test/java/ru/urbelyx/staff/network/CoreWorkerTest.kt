@@ -49,7 +49,7 @@ class CoreWorkerTest {
         api.logout(session.token)
 
         val calls = stub.calls.associateBy { "${it.requestMethod} ${it.url.path}" }
-        assertTrue(stub.paths().contains("GET /tasks?assigneeId=$ME&status=assigned&status=in_progress&status=done&sort=due&limit=100"))
+        assertTrue(stub.paths().contains("GET /tasks?assigneeId=$ME&status=assigned&status=in_progress&status=done&sort=due&limit=200"))
         assertEquals("start-key", calls["POST /tasks/$TASK/start"]!!.getRequestProperty("Idempotency-Key"))
         assertEquals(3, JSONObject(calls["POST /tasks/$TASK/start"]!!.text()).getInt("expectedVersion"))
         assertEquals("Жду прокладку", JSONObject(calls["POST /tasks/$TASK/notes"]!!.text()).getString("text"))
@@ -100,6 +100,19 @@ class CoreWorkerTest {
         val failure = assertThrows(WorkerApiException::class.java) { WorkerApi(ROOT) { stub.open(it) }.start("w-3", 41, "k") }
         assertEquals(409, failure.status)
         assertEquals("stale_version", failure.code)
+    }
+
+    /** Заявку, которой нет в списке, телефон считает чужой и стирает, поэтому список нужен весь. */
+    @Test
+    fun workerGetsEveryPageOfOwnTasks() {
+        val own = "/tasks?assigneeId=$ME&status=assigned&status=in_progress&status=done&sort=due&limit=200"
+        val second = CoreStub.task("in_progress").replace(TASK, "99999999-1111-4111-8111-111111111111").replace("\"number\":41", "\"number\":9170")
+        val stub = CoreStub(mapOf(
+            "GET /me" to (200 to CoreStub.me("tasks.complete" to "own")),
+            "GET $own" to (200 to """{"items":[${CoreStub.task("assigned")}],"total":2,"nextCursor":"дальше"}"""),
+            "GET $own&cursor=${CoreHttp.q("дальше")}" to (200 to """{"items":[$second],"total":2,"nextCursor":null}"""),
+        ))
+        assertEquals(listOf(41L, 9170L), WorkerApi(ROOT) { stub.open(it) }.applications("w-9170").map { it.id })
     }
 
     @Test

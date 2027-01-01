@@ -88,8 +88,6 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Номер сборки уходит в каждом запросе: ядро по нему требует обновиться (426).
-        ru.urbelyx.staff.network.CoreClient.appBuild = BuildConfig.VERSION_CODE
         // Номер установки и название телефона уходят при входе: по ним ядро узнаёт доверенный телефон
         // (подтверждение входа в панель «Это вы?»). Номер — случайный, один на установку, в резервную копию не попадает.
         ru.urbelyx.staff.network.CoreClient.device = installId() to

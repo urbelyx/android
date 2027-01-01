@@ -116,6 +116,8 @@ class FreshAfterOutageTest {
         assertTrue(coreUnavailable(java.io.IOException("нет сети")))
         assertTrue(coreUnavailable(WorkerApiException(503, "сбой")))
         assertFalse(coreUnavailable(WorkerApiException(409, "уже изменили")))
+        assertEquals("без ответа действие ждёт в очереди, отказ в неё не кладём", listOf(true, true, true, true, false, false),
+            listOf(503, 408, 426, 429, 403, 409).map { answerUnknown(WorkerApiException(it, "")) })
     }
 
     @Test fun numbersStayInSightWhenWorkersArrive() {

@@ -29,7 +29,7 @@ class CoreChainLiveTest {
         val chief = staff.login(System.getenv("CHAIN_CHIEF"), password, "").token
         val service = staff.departments(chief).single().id
 
-        assertTrue(staff.queue(chief, service, "new").any { it.id == number })
+        assertTrue(staff.wholeQueue(chief, service, "new").items.any { it.id == number })
         val person = staff.assignees(chief, service).single { it.id == CoreIds.number(System.getenv("CHAIN_WORKER_ID")) }
         assertEquals(person.id, staff.assign(chief, number, person.id, newOperationId()).assigneeUserId)
 

@@ -173,8 +173,8 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
         if (canAssign || canReview) {
             for (department in api.departments(token).take(MAX_DEPARTMENTS)) {
                 val here = me.capabilitiesIn(department.id)
-                if (canAssign && "application.update" in here) items += WorkItems.unassigned(api.queue(token, department.id, "new"))
-                if (canReview && "application.completion_review" in here) items += WorkItems.reports(api.queue(token, department.id, "awaiting_review"))
+                if (canAssign && "application.update" in here) items += WorkItems.unassigned(api.wholeQueue(token, department.id, "new").items)
+                if (canReview && "application.completion_review" in here) items += WorkItems.reports(api.wholeQueue(token, department.id, "awaiting_review").items)
             }
         }
         if (me.hasModule("ai")) items += WorkItems.aiSuggestions(api.aiSuggestions(token))

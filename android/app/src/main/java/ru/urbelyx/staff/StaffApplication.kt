@@ -8,6 +8,9 @@ import ru.urbelyx.staff.push.StaffPushConfig
 class StaffApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Номер сборки уходит в каждом запросе: ядро по нему требует обновиться (426). Ставим здесь, а не на экране:
+        // фоновая отправка и проверка новых заявок идут и тогда, когда приложение никто не открывал.
+        ru.urbelyx.staff.network.CoreClient.appBuild = BuildConfig.VERSION_CODE
         StaffPush.initialize(this, StaffPushConfig(
             firebaseAppId = BuildConfig.PUSH_FIREBASE_APP_ID,
             firebaseApiKey = BuildConfig.PUSH_FIREBASE_API_KEY,

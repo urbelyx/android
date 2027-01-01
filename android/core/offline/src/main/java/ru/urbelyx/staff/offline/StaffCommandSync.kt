@@ -8,7 +8,7 @@ import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
+import androidx.work.WorkInfo
 import androidx.work.WorkerParameters
 import ru.urbelyx.staff.network.NEW_TASK_PATH
 import ru.urbelyx.staff.network.SavedNewTask
@@ -86,7 +86,8 @@ class StaffCommandProcessor(
                 Outcome.AuthBlocked -> return PassResult.AUTH_BLOCKED
             }
         }
-        for (operation in store.pendingReviews(profileKey).filter { it.error == null }) {
+        // REVIEW_FAILED — ответа не было: решение уходит само с тем же ключом, дважды ядро его не выполнит.
+        for (operation in store.pendingReviews(profileKey).filter { it.error == null || it.error == PendingSummary.REVIEW_FAILED }) {
             when (val outcome = send { gateway.reviewSeen(operation.applicationId, operation.reportId, operation.decision, operation.note, operation.operationId, store.seenVersion(operation.operationId)) }) {
                 Outcome.Done -> store.clearReview(operation)
                 is Outcome.Refused -> store.failReview(operation, outcome.reason)
@@ -207,21 +208,19 @@ class StaffCommandSyncWorker(context: Context, params: WorkerParameters) : Corou
 
         /** Safe to call after every staff action: unique per profile, waits for the network, retries with backoff. */
         fun enqueue(context: Context, profileKey: String, userId: Long, appVersionName: String) =
-            enqueue(context, profileKey, userId, appVersionName, ExistingWorkPolicy.KEEP)
+            enqueue(context, profileKey, userId, appVersionName, ::actionSyncPolicy)
 
-        /** «Отправить» в окне очереди: сразу, без паузы после прошлых неудач. Вызывать не из главного потока. */
-        fun sendNow(context: Context, profileKey: String, userId: Long, appVersionName: String) {
-            val states = WorkManager.getInstance(context.applicationContext).getWorkInfosForUniqueWork("staff-commands-$profileKey").get().map { it.state }
-            enqueue(context, profileKey, userId, appVersionName, manualSyncPolicy(states))
-        }
+        /** «Отправить» в окне очереди: сразу, без паузы после прошлых неудач. */
+        fun sendNow(context: Context, profileKey: String, userId: Long, appVersionName: String) =
+            enqueue(context, profileKey, userId, appVersionName, ::manualSyncPolicy)
 
-        private fun enqueue(context: Context, profileKey: String, userId: Long, appVersionName: String, policy: ExistingWorkPolicy) {
+        private fun enqueue(context: Context, profileKey: String, userId: Long, appVersionName: String, policy: (List<WorkInfo.State>) -> ExistingWorkPolicy) {
             val request = OneTimeWorkRequestBuilder<StaffCommandSyncWorker>()
                 .setInputData(Data.Builder().putString(KEY_PROFILE, profileKey).putLong(KEY_USER, userId).putString(KEY_VERSION, appVersionName).build())
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, firstRetryPauseMs(), TimeUnit.MILLISECONDS)
                 .build()
-            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork("staff-commands-$profileKey", policy, request)
+            enqueueSync(context, "staff-commands-$profileKey", request, policy)
         }
     }
 }

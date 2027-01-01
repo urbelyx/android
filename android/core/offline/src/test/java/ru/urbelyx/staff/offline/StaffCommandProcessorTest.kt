@@ -302,6 +302,14 @@ class StaffCommandProcessorTest {
         assertNull(store.reviews.single().error)
     }
 
+    /** Решение, на которое экран не дождался ответа, уходит само, а не ждёт «Повторить». */
+    @Test fun unansweredReviewIsSentAgain() = runBlocking {
+        val store = FakeStore().apply { reviews += review("r1").copy(error = PendingSummary.REVIEW_FAILED); reviews += review("r2", 8).copy(error = "Не выполнено. Нет права на действие") }
+        val gateway = FakeGateway()
+        assertEquals(PassResult.COMPLETE, StaffCommandProcessor(store, gateway, key, 7).runPass())
+        assertEquals("отказ сам не повторяется", listOf("r2"), store.reviews.map { it.operationId })
+    }
+
     @Test fun serverErrorRetriesLater() = runBlocking {
         val store = FakeStore().apply { assignments += assignment("a1") }
         val gateway = FakeGateway(refuse = mapOf("a1" to WorkerApiException(503, "Недоступно")))
