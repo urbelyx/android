@@ -484,7 +484,7 @@ fun WorkApp(
         } else {
             // Не ответ ядра и не связь, значит, сбой в самом приложении: в журнал телефона идёт место, без текста и данных.
             if (failure !is WorkerApiException && failure !is IOException)
-                android.util.Log.w("UrbelyxAction", failure.javaClass.name + failure.stackTrace.take(12).joinToString("") { "\n  at $it" })
+                android.util.Log.w("StaffAction", failure.javaClass.name + failure.stackTrace.take(12).joinToString("") { "\n  at $it" })
             // Телефон ещё не подтверждён или нужен код: «нет права» сбило бы с толку, у ядра готовое объяснение.
             noteRefusal(failure)
             error = signInProblem
