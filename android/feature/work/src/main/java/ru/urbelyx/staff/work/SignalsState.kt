@@ -40,6 +40,8 @@ internal class SignalsState(private val api: SignalsApi?) {
     var notice by mutableStateOf<String?>(null); private set
     /** О какой опасности сообщение: на приёмке аварии стоят над списком, остальные сигналы под ним. */
     var aboutAlarm by mutableStateOf(false); private set
+    /** Которым в своём списке был нажатый сигнал. */
+    var pressedAt by mutableStateOf(0)
     private var noticeAt = 0L
     private var taskNumber: Long? = null
     /** Ключи нажатий, на которые ответ не пришёл: повтор уйдёт с тем же ключом и не выполнится дважды. */

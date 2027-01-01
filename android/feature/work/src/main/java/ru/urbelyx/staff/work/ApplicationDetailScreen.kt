@@ -5,10 +5,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
@@ -139,9 +135,7 @@ fun DetailScreen(
     val sendReport = { onComplete(task.id, if (fieldWork != null && fieldResult != null) fieldReportText(fieldWork, fieldResult, report) else report, fieldResult, performedAt) }
     val overdue = StaffLanguage.isOverdue(task.dueAt) && workerTone(task) !in setOf(Tone.DONE, Tone.REVIEW)
     val queuedOps = queued.filter { it.applicationId == task.id }
-    // Об аварии говорим и тому, кто печатает отчёт: строка встаёт над клавиатурой. Отступ под полосу навигации уже дал Scaffold.
-    val aboveKeyboard = if (newAlarms.isEmpty() && !alarmHere) Modifier else Modifier.consumeWindowInsets(WindowInsets.navigationBars).imePadding()
-    Column(Modifier.fillMaxSize().then(aboveKeyboard)) {
+    Column(Modifier.fillMaxSize()) {
     // Network and access state stay pinned above the scrolling card, visible at any scroll position.
     // С крупным шрифтом или под «Тревога не ушла» закреплённое закрыло бы всю заявку: тогда «Нет связи» прокручивается вместе с ней.
     val offlineText = stringResource(R.string.staff_offline_saved_data) + savedAt?.let { " Заявка показана на ${dataTime(it)}." }.orEmpty()
@@ -253,9 +247,9 @@ fun DetailScreen(
             }
         }
     }
-    if (alarmHere) AlarmHereNote(details.dangers)
-    if (newAlarms.isNotEmpty()) NewAlarmNote(newAlarms)
-    PinnedMessages(error, notice, if (wordsStuck) ({ DangerByPhone(stuck = true, departmentPhone = task.departmentPhone) }) else null)
+    AlarmNotes(here = alarmHere, details.dangers, newAlarms)
+    // Отчёт уже сохранён: просьба отправить его больше не верна, остальное в сообщении (кому передали) остаётся.
+    PinnedMessages(if (reported) withoutReportAsk(error, stringResource(R.string.staff_revoke_draft_preserved)) else error, notice, if (wordsStuck) ({ DangerByPhone(stuck = true, departmentPhone = task.departmentPhone) }) else null)
     // The main action stays at the thumb on the first screen; the rest of the card scrolls above it.
     when {
         canStart -> ActionBar(

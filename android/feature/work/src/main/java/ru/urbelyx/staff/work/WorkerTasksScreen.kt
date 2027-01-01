@@ -92,6 +92,8 @@ fun WorkerTasksScreen(
         WorkerFilter.RETURNED -> returned
         WorkerFilter.REVIEW -> review
     }.sortedWith(workerUrgencyOrder)
+    // Порученная авария важнее своих отчётов и обычных сигналов: без неё над ними работник её не видит без прокрутки.
+    val lifted = if (reports == null) emptyList() else shown.filter { open(it) && StaffPriority.isEmergency(it.priority) }
     val (free, offered) = offers.sortedBy { !it.emergency }.partition { it.free }
     val places = listOf(error, notice, reports != null, offered.map { it.key }, shown.rows(), free.map { it.key }, staleTasks.rows(), goneTasks.rows())
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().settledTaps(filter, places).testTag("worker_home")) { Column(Modifier.fillMaxSize()) {
@@ -112,14 +114,17 @@ fun WorkerTasksScreen(
             OfferCard(offer, enabled = offerBusy == null, onAccept = { onAcceptOffer(offer) }, onDecline = { onDeclineOffer(offer) },
                 modifier = Modifier.padding(horizontal = 16.dp))
         }
+        items(lifted, key = { "active-${it.id}" }) { task ->
+            WorkerTaskCard(task, unsent = task.id in unsentApplicationIds, stale = false, onClick = { onSelect(task) })
+        }
         if (reports != null) item(key = "reports") { Column(Modifier.padding(horizontal = 16.dp)) { reports() } }
-        if (offered.isNotEmpty() && shown.isNotEmpty()) item(key = "mine-title") { SectionTitle("Мои заявки", Modifier.padding(horizontal = 16.dp)) }
+        if (offered.isNotEmpty() && shown.size > lifted.size) item(key = "mine-title") { SectionTitle("Мои заявки", Modifier.padding(horizontal = 16.dp)) }
         if (shown.isEmpty() && staleTasks.isEmpty() && goneTasks.isEmpty() && (offers.isEmpty() || filter != WorkerFilter.ALL.ordinal && offered.isEmpty()) && !busy) item {
             ru.urbelyx.staff.design.ui.EmptyState(if (tasks.isEmpty()) "Назначенных заявок нет" else "По этому фильтру заявок нет",
                 if (tasks.isEmpty()) "Новые заявки появятся здесь, как только мастер их назначит." else "Выберите «Все», чтобы увидеть остальные.",
                 Modifier.padding(horizontal = 16.dp))
         }
-        items(shown, key = { "active-${it.id}" }) { task ->
+        items(shown - lifted.toSet(), key = { "active-${it.id}" }) { task ->
             WorkerTaskCard(task, unsent = task.id in unsentApplicationIds, stale = false, onClick = { onSelect(task) })
         }
         // Свободные — после своих: сначала то, что уже поручено. Отборы относятся к своим заявкам.

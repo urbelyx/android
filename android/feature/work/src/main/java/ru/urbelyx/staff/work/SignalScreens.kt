@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
@@ -62,7 +63,10 @@ private const val MAX_BASIS = 1000
 private const val STALE = "Нет связи с сервером. Список мог измениться."
 
 /** Что нужно экранам от сигналов: состояние, нажатие и куда вести. */
-internal class SignalActions(val act: (StaffSignal, SignalAction, SignalVerdict) -> Unit, val open: (StaffSignal) -> Unit)
+internal class SignalActions(val act: (StaffSignal, SignalAction, SignalVerdict) -> Unit, val open: (StaffSignal) -> Unit) {
+    /** Запоминает, которым в списке был сигнал: рядом с этим местом и покажем ответ. */
+    fun noting(state: SignalsState, index: Int) = SignalActions({ signal, action, verdict -> state.pressedAt = index; act(signal, action, verdict) }, open)
+}
 
 /** Сигналы над списком заявок или в карточке. Нет сигналов — нет и блока. */
 @Composable
@@ -70,10 +74,15 @@ internal fun SignalBlock(title: String, signals: List<StaffSignal>, state: Signa
     if (signals.isEmpty() && (!messages || state.notice == null && state.error == null)) return
     Column(Modifier.fillMaxWidth().testTag("signal_block"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle(title)
-        if (messages) SignalMessages(state.error, state.notice)
         val shown = if (inCard) signals else signals.take(maxOf(SHOWN_ABOVE_LIST, signals.count(SignalTexts::goingOn)))
         // Без ключа вопрос и набранный текст жили бы у места в списке: закончился соседний сигнал, и они пропали бы.
-        shown.forEach { key(it.id) { SignalCard(it, state.busy, actions, inCard = inCard) } }
+        // Сообщение — там, где нажали: принятый сигнал ушёл, на его месте уже следующий, а вверху блока ответа не видно.
+        val place = state.pressedAt.coerceIn(0, maxOf(0, shown.size - 1))
+        if (messages && shown.isEmpty()) SignalMessages(state.error, state.notice)
+        shown.forEachIndexed { index, signal ->
+            if (messages && index == place) SignalMessages(state.error, state.notice)
+            key(signal.id) { SignalCard(signal, state.busy, actions.noting(state, index), inCard = inCard) }
+        }
         if (onAll != null && signals.size > shown.size) SecondaryButton("Ещё сигналов: ${signals.size - shown.size}", onClick = onAll, height = 48.dp, modifier = Modifier.testTag("signal_more"))
     }
 }
@@ -96,11 +105,13 @@ internal fun SignalCard(signal: StaffSignal, busy: Boolean, actions: SignalActio
     Column(Modifier.fillMaxWidth().clip(shape).background(p.surface).border(if (alarm) 2.dp else 1.dp, if (alarm) p.danger else p.line, shape)
         .then(if (opens) Modifier.clickable(onClickLabel = "Открыть") { actions.open(signal) } else Modifier)
         .padding(horizontal = 16.dp, vertical = 12.dp).testTag("signal_${signal.id}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Крупный шрифт: время рядом с меткой рвалось бы посреди слова («Сегод-ня»), оно встаёт под ней.
+        val large = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
         Row(verticalAlignment = Alignment.CenterVertically) {
             StatusPill(SignalTexts.kind(signal), SignalTexts.tone(signal))
-            Spacer(Modifier.width(8.dp))
-            Text(StaffLanguage.dateTime(context, signal.openedAt), Modifier.weight(1f), color = p.muted, fontSize = 13.sp)
+            if (!large) { Spacer(Modifier.width(8.dp)); Text(StaffLanguage.dateTime(context, signal.openedAt), Modifier.weight(1f), color = p.muted, fontSize = 13.sp) }
         }
+        if (large) Text(StaffLanguage.dateTime(context, signal.openedAt), color = p.muted, fontSize = 13.sp)
         if (!inCard) {
             Text(signal.address.ifBlank { signal.title }, color = p.ink, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
             SignalTexts.meta(signal).takeIf { it.isNotBlank() }?.let { Text(it, color = p.muted, fontSize = 14.sp, lineHeight = 20.sp) }
@@ -213,14 +224,21 @@ internal fun SignalsScreen(state: SignalsState, tabs: List<SignalTab>, actions: 
         if (tabs.size > 1) FilterTabs(tabs.map { it.title to null }, tabs.indexOf(tab).coerceAtLeast(0), tags = tabs.map { "signals_tab_${it.name.lowercase()}" }, onSelect = { onTab(tabs[it]) })
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("signals_screen"), contentPadding = PaddingValues(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (state.stale) item { StaffMessage(state.closed ?: STALE, StatusTone.WARNING) }
-            item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { SignalMessages(state.error, state.notice) } }
+            val rows = state.list?.takeIf { tab != SignalTab.DIGEST }.orEmpty()
+            val place = state.pressedAt.coerceIn(0, maxOf(0, rows.size - 1))
+            if (rows.isEmpty()) item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { SignalMessages(state.error, state.notice) } }
             if (tab == SignalTab.DIGEST) digestItems(state, onOpenTask) else {
                 val list = state.list
                 when {
                     list == null -> if (!state.stale) item { EmptyState("Загрузка") }
                     // Не загрузилось — «Сигналов нет» было бы неправдой: авария может идти.
                     list.isEmpty() -> if (!state.stale) item { EmptyState(emptyTitle(tab), emptyText(tab)) }
-                    else -> items(list, key = { it.id }) { SignalCard(it, state.busy, actions) }
+                    else -> itemsIndexed(list, key = { _, signal -> signal.id }) { index, signal ->
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (index == place) SignalMessages(state.error, state.notice)
+                            SignalCard(signal, state.busy, actions.noting(state, index))
+                        }
+                    }
                 }
             }
         }

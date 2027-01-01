@@ -62,11 +62,13 @@ private fun ReportRow(report: TaskReport, own: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     Column(Modifier.fillMaxWidth().clip(shape).background(p.surface).border(1.dp, p.line, shape).clickable(onClickLabel = "Открыть отчёт", onClick = onClick)
         .padding(horizontal = 16.dp, vertical = 12.dp).testTag("report_row_${report.id}"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // Крупный шрифт: рядом с меткой номеру не хватает ширины, метка встаёт под ним.
+        val large = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Отчёт по №${report.taskNumber}", Modifier.weight(1f), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.width(8.dp))
-            StatusPill(label, tone)
+            Text("Отчёт по №${report.taskNumber}", Modifier.weight(1f), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = if (large) 2 else 1, overflow = TextOverflow.Ellipsis)
+            if (!large) { Spacer(Modifier.width(8.dp)); StatusPill(label, tone) }
         }
+        if (large) StatusPill(label, tone)
         if (!own && report.authorName.isNotBlank()) Text(report.authorName, color = p.muted, fontSize = 14.sp)
         Text(ReportTexts.line(report, own), color = p.ink, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
     }

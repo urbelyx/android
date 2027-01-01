@@ -343,7 +343,8 @@ fun TopBar(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null
         }
         Spacer(Modifier.width(4.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = onBar, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 22.sp)
+            // Крупный шрифт: номер заявки в конце заголовка не обрезаем, он переходит на вторую строку.
+            Text(title, color = onBar, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = if (LocalDensity.current.fontScale > 1.5f) 2 else 1, overflow = TextOverflow.Ellipsis, lineHeight = 22.sp)
             if (subtitle != null) Text(subtitle, color = onBar.copy(alpha = .78f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 16.sp)
         }
         Spacer(Modifier.width(8.dp))

@@ -32,6 +32,9 @@ internal class QuietRefresh {
 internal class RefreshPace(private val usual: Long, private val longest: Long, private val chance: () -> Double = Random::nextDouble) {
     private var pause = usual
 
+    /** Сеть вернулась: прежние неудачи больше не в счёт. */
+    fun reset() { pause = usual }
+
     fun next(succeeded: Boolean): Long {
         if (succeeded) { pause = usual; return usual }
         pause = (pause * 2).coerceAtMost(longest)

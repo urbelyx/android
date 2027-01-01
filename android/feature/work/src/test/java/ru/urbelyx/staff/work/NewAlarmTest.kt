@@ -60,6 +60,29 @@ class NewAlarmTest {
         compose.onNodeWithText("По этой заявке авария. Опасность: газ (подвал). Подробности вверху заявки, набранный текст на месте.").assertExists()
     }
 
+    @Test fun twoAlarmsTakeOneNote() {
+        compose.setContent { StaffUiTheme { AlarmNotes(here = true, listOf("газ"), listOf(task(7), task(8))) } }
+        compose.onNodeWithText("Авария по этой заявке и новая: №7, ул. Учебная, 7. И ещё: 1. Набранный текст сохранится.").assertExists()
+        compose.onNodeWithTag("alarm_here").assertDoesNotExist()
+    }
+
+    /** Отчёт сохранён: «кому передали» остаётся, просьба отправить отчёт уходит. */
+    @Test fun noAskForTheReportThatIsSaved() {
+        val ask = "Заявка уже не у вас. Если вы успели сделать работу, отправьте отчёт: его разберёт начальник."
+        assertEquals("Заявку передали: Иванов.", withoutReportAsk("Заявку передали: Иванов. Если вы успели сделать работу, отправьте отчёт: его разберёт начальник.", ask))
+        assertEquals(listOf(null, null, "Другое."), listOf(withoutReportAsk(ask, ask), withoutReportAsk(null, ask), withoutReportAsk("Другое.", ask)))
+    }
+
+    @Test fun workerSeesTheAlarmAboveReports() {
+        compose.setContent { StaffUiTheme {
+            WorkerTasksScreen(tasks = listOf(task(1), task(2, StaffPriority.EMERGENCY)), staleTasks = emptyList(), unsentApplicationIds = emptySet(), busy = false, error = null, onSelect = {},
+                reports = { Text("Отчёты") })
+        } }
+        fun y(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot().top
+        assertTrue(y("task_2") < top("Отчёты"))
+        assertTrue(top("Отчёты") < y("task_1"))
+    }
+
     /** Авария встаёт над отчётом, который печатают: клавиатура остаётся, следующие буквы попадают в него же. */
     @Test fun alarmDoesNotInterruptTyping() {
         val opened = task(9, status = "in_progress")
