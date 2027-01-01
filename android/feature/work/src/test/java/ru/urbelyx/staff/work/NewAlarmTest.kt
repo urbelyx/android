@@ -44,6 +44,11 @@ class NewAlarmTest {
         compose.onNodeWithText("Вам назначена авария №7: ул. Учебная, 7. И ещё: 1. Вернитесь в список, набранный текст сохранится.").assertExists()
     }
 
+    @Test fun noteAboutTheOpenTaskNamesTheDanger() {
+        compose.setContent { StaffUiTheme { AlarmHereNote(listOf("газ (подвал)")) } }
+        compose.onNodeWithText("По этой заявке авария. Опасность: газ (подвал). Подробности вверху заявки, набранный текст на месте.").assertExists()
+    }
+
     private fun queue(alarmOpen: Boolean) = compose.setContent { StaffUiTheme {
         ForemanQueueScreen(applications = emptyList(), departments = emptyList(), selectedDepartmentId = null, loading = false, error = null, onDepartmentSelected = {}, onRefresh = {}, onSelect = {},
             handovers = { Text("Передачи") }, reports = { Text("Сигналы") }, alarmOpen = alarmOpen)

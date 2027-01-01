@@ -118,7 +118,16 @@ internal fun alarmChanged(shown: WorkerApplication?, fresh: List<WorkerApplicati
 internal fun NewAlarmNote(alarms: List<WorkerApplication>) {
     val first = alarms.first()
     val more = if (alarms.size > 1) " И ещё: ${alarms.size - 1}." else ""
-    Box(Modifier.fillMaxWidth().background(staffPalette.canvas).padding(horizontal = 16.dp, vertical = 8.dp).testTag("new_alarm").semantics { liveRegion = LiveRegionMode.Assertive }) {
-        StaffMessage("Вам назначена авария ${first.publicNumber}: ${first.address.ifBlank { first.topic }}.$more Вернитесь в список, набранный текст сохранится.", StatusTone.DANGER)
-    }
+    PinnedAlarm("Вам назначена авария ${first.publicNumber}: ${first.address.ifBlank { first.topic }}.$more Вернитесь в список, набранный текст сохранится.", "new_alarm")
 }
+
+/** То же об открытой заявке. [dangers] — что назвали; пусто, если подробностей ядро не дало. */
+@Composable
+internal fun AlarmHereNote(dangers: List<String>) =
+    PinnedAlarm("По этой заявке авария." + (if (dangers.isEmpty()) "" else " Опасность: ${dangers.joinToString(", ")}.") + " Подробности вверху заявки, набранный текст на месте.", "alarm_here")
+
+@Composable
+private fun PinnedAlarm(text: String, tag: String) =
+    Box(Modifier.fillMaxWidth().background(staffPalette.canvas).padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag).semantics { liveRegion = LiveRegionMode.Assertive }) {
+        StaffMessage(text, StatusTone.DANGER)
+    }

@@ -186,7 +186,7 @@
     <string name="staff_assignment_unknown">Не удалось подтвердить назначение. Обновите заявку перед повтором.</string>
     <string name="staff_assignment_changed">Назначение изменилось. Обновите заявку.</string>
     <string name="staff_review_pending_title">Проверяем результат</string>
-    <string name="staff_review_pending_body">Решение сохранено на телефоне. Повторите отправку, когда появится связь.</string>
+    <string name="staff_review_pending_body">Решение сохранено на телефоне и уйдёт само, когда сервер ответит. Можно отправить и сейчас.</string>
     <string name="staff_pending_review_open">Открыть заявку для проверки</string>
 
     <!-- General errors, empty states, date and image labels -->

@@ -51,7 +51,7 @@ internal fun workerTone(task: WorkerApplication): Tone = when {
 
 internal const val GONE_TITLE = "Этих заявок у вас больше нет. На телефоне остались ваши записи, которые не отправлены."
 
-private enum class WorkerFilter { ALL, URGENT, RETURNED, REVIEW }
+internal enum class WorkerFilter { ALL, URGENT, RETURNED, REVIEW }
 
 /**
  * Worker home: one screen instead of «home + list». Summary tiles, quick filters and the shared
@@ -75,9 +75,12 @@ fun WorkerTasksScreen(
     reports: (@Composable () -> Unit)? = null,
     /** Заявки больше нет у работника, но на телефоне осталось неотправленное: текст, фото или отчёт. */
     goneTasks: List<WorkerApplication> = emptyList(),
+    /** Место в списке и вкладка живут дольше экрана: «Назад» из заявки возвращает туда, откуда её открыли. */
+    listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+    filterState: androidx.compose.runtime.MutableIntState = rememberSaveable { mutableIntStateOf(WorkerFilter.ALL.ordinal) },
 ) {
     val p = staffPalette
-    var filter by rememberSaveable { mutableIntStateOf(WorkerFilter.ALL.ordinal) }
+    var filter by filterState
     val open = { task: WorkerApplication -> workerTone(task) !in setOf(Tone.DONE, Tone.REVIEW) }
     val overdue = tasks.filter { open(it) && StaffLanguage.isOverdue(it.dueAt) }
     val urgent = tasks.filter { open(it) && (StaffLanguage.isOverdue(it.dueAt) || StaffLanguage.isDueToday(it.dueAt) || StaffPriority.isEmergency(it.priority)) }
@@ -95,7 +98,7 @@ fun WorkerTasksScreen(
     FilterTabs(listOf("Все" to tasks.size, "Срочно" to urgent.size, "Вернули" to returned.size, "Проверка" to review.size), filter,
         tags = listOf("worker_filter_all", "worker_filter_urgent", "worker_filter_returned", "worker_filter_review")) { filter = it }
     LazyColumn(
-        Modifier.fillMaxSize().testTag("worker_task_list"),
+        Modifier.fillMaxSize().testTag("worker_task_list"), state = listState,
         contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

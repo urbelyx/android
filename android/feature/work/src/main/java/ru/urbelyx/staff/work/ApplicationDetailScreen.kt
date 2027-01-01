@@ -105,6 +105,8 @@ fun DetailScreen(
     wordsStuck: Boolean = false,
     /** Аварии, которые назначили, пока открыта эта заявка. */
     newAlarms: List<WorkerApplication> = emptyList(),
+    /** Авария началась по этой самой заявке, пока она открыта: пометка стоит вверху, а человек может печатать отчёт внизу. */
+    alarmHere: Boolean = false,
 ) {
     val task = details.application
     // Черновик другой заявки сюда попасть не должен: его текст ушёл бы в чужой отчёт.
@@ -136,7 +138,7 @@ fun DetailScreen(
     val overdue = StaffLanguage.isOverdue(task.dueAt) && workerTone(task) !in setOf(Tone.DONE, Tone.REVIEW)
     val queuedOps = queued.filter { it.applicationId == task.id }
     // Об аварии говорим и тому, кто печатает отчёт: строка встаёт над клавиатурой. Отступ под полосу навигации уже дал Scaffold.
-    val aboveKeyboard = if (newAlarms.isEmpty()) Modifier else Modifier.consumeWindowInsets(WindowInsets.navigationBars).imePadding()
+    val aboveKeyboard = if (newAlarms.isEmpty() && !alarmHere) Modifier else Modifier.consumeWindowInsets(WindowInsets.navigationBars).imePadding()
     Column(Modifier.fillMaxSize().then(aboveKeyboard)) {
     // Network and access state stay pinned above the scrolling card, visible at any scroll position.
     // С крупным шрифтом или под «Тревога не ушла» закреплённое закрыло бы всю заявку: тогда «Нет связи» прокручивается вместе с ней.
@@ -247,6 +249,7 @@ fun DetailScreen(
             }
         }
     }
+    if (alarmHere) AlarmHereNote(details.dangers)
     if (newAlarms.isNotEmpty()) NewAlarmNote(newAlarms)
     PinnedMessages(error, notice, if (wordsStuck) ({ DangerByPhone(stuck = true, departmentPhone = task.departmentPhone) }) else null)
     // The main action stays at the thumb on the first screen; the rest of the card scrolls above it.
