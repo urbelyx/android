@@ -18,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
@@ -226,23 +225,17 @@ internal fun SignalsScreen(state: SignalsState, tabs: List<SignalTab>, actions: 
     val tab = state.tab ?: SignalTab.MINE
     Column(Modifier.fillMaxSize()) {
         if (tabs.size > 1) FilterTabs(tabs.map { it.title to null }, tabs.indexOf(tab).coerceAtLeast(0), tags = tabs.map { "signals_tab_${it.name.lowercase()}" }, onSelect = { onTab(tabs[it]) })
+        // Над списком, а не в нём: принятый сигнал переезжает, список едет за ним, и ответ внутри оставался бы за краем.
+        if (state.error != null || state.notice != null) Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp).testTag("signals_message")) { SignalMessages(state.error, state.notice) }
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("signals_screen"), contentPadding = PaddingValues(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (state.stale) item { StaffMessage(state.closed ?: STALE, StatusTone.WARNING) }
-            val rows = state.list?.takeIf { tab != SignalTab.DIGEST }.orEmpty()
-            val place = state.pressedAt.coerceIn(0, maxOf(0, rows.size - 1))
-            if (rows.isEmpty()) item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { SignalMessages(state.error, state.notice) } }
             if (tab == SignalTab.DIGEST) digestItems(state, onOpenTask) else {
                 val list = state.list
                 when {
                     list == null -> if (!state.stale) item { EmptyState("Загрузка") }
                     // Не загрузилось — «Сигналов нет» было бы неправдой: авария может идти.
                     list.isEmpty() -> if (!state.stale) item { EmptyState(emptyTitle(tab), emptyText(tab)) }
-                    else -> itemsIndexed(list, key = { _, signal -> signal.id }) { index, signal ->
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (index == place) SignalMessages(state.error, state.notice)
-                            SignalCard(signal, state.busy, actions.noting(state, index))
-                        }
-                    }
+                    else -> items(list, key = { it.id }) { SignalCard(it, state.busy, actions) }
                 }
             }
         }
