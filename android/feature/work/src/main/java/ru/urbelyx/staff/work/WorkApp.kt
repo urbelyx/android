@@ -126,6 +126,9 @@ private const val SIGNALS_SECTION = "signals"
 /** Сколько раз и как часто перечитывать открытую заявку, пока её пометка аварии не сойдётся с сигналами. */
 private const val CARD_REREADS = 3
 private const val CARD_REREAD_MS = 10_000L
+/** Ядро проходит по сигналам раз в пять секунд: трёх запросов хватает с запасом. */
+private const val SIGNAL_CATCH_UPS = 3
+private const val SIGNAL_CATCH_UP_MS = 2_500L
 
 private fun traceRoomUiCollector(context: Context, source: String) {
     if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
@@ -218,6 +221,9 @@ fun WorkApp(
     var queueFilter by remember { mutableStateOf("active") }
     // Живёт дольше экрана очереди: после карточки список остаётся на том же месте, с начала — только другая вкладка или другой человек.
     // Службу выбирают прямо в списке, под сигналами: экран остаётся на этой строке.
+    // Список исполнителя: место и вкладка остаются после «Назад» из заявки, у следующего вошедшего всё с начала.
+    val workerListState = androidx.compose.runtime.key(session?.login) { androidx.compose.foundation.lazy.rememberLazyListState() }
+    val workerFilter = androidx.compose.runtime.saveable.rememberSaveable(session?.login) { androidx.compose.runtime.mutableIntStateOf(WorkerFilter.ALL.ordinal) }
     val queueListState = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(staffSession?.id, queueFilter) { queueListState.scrollToItem(0) }
     var reviewReports by remember { mutableStateOf<List<StaffCompletionReport>>(emptyList()) }
@@ -295,6 +301,8 @@ fun WorkApp(
     fun noteRefusal(failure: Exception) = noteSignIn(signInClosedText(failure))
     val quietRefresh = remember { QuietRefresh() }
     var newAlarms by remember { mutableStateOf<List<WorkerApplication>>(emptyList()) }
+    /** Номер открытой заявки, по которой авария началась уже при открытой карточке. */
+    var alarmInOpenCard by remember { mutableStateOf<Long?>(null) }
     // Everything not yet confirmed by Core for this worker profile: the network chip and per-card «не отправлено».
     val pendingSummary by remember(profileKey) {
         profileKey?.let { offlineRepository.observePendingSummary(it) } ?: kotlinx.coroutines.flow.flowOf(ru.urbelyx.staff.offline.PendingSummary.Empty)
@@ -323,6 +331,16 @@ fun WorkApp(
         dataAt = active.minOfOrNull { it.cachedAt }
         staleApplications = stale.map { it.toApplication() }
         goneApplications = gone.filter { it.applicationId in unsent }.map { it.toApplication() }
+    }
+    /** Открытая карточка исполнителя целиком: названные опасности стоят не в самой заявке, одной её мало. Набранный отчёт остаётся. */
+    suspend fun rereadWorkerCard(id: Long) {
+        val activeApi = api ?: return
+        val activeToken = token ?: return
+        val whole = try { withContext(Dispatchers.IO) { activeApi.application(activeToken, id) } }
+            catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { return }
+        if (token != activeToken) return
+        profileKey?.let { key -> withContext(Dispatchers.IO) { offlineRepository.saveApplication(key, whole.application) }; restoreCachedAssignments(key) }
+        if (selected?.application?.id == id) { selected = whole; cardAt = System.currentTimeMillis() }
     }
     suspend fun refreshList() {
         val activeApi = api ?: throw IllegalArgumentException(appContext.getString(R.string.staff_no_server_profile))
@@ -456,12 +474,17 @@ fun WorkApp(
         withContext(Dispatchers.IO) { runCatching { offlineRepository.forgetSignedOut() } }
     }
     fun applyUnauthorized(failure: Exception) {
+        // Работу прервали (экран сменился, начали новый запрос): это не отказ, показывать человеку нечего.
+        if (failure is CancellationException) throw failure
         if (failure is WorkerApiException && failure.status == 401) {
             scope.launch { forgetSignedOut() }
             vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null;
             foremanSelected = null; selected = null; area = StaffArea.HOME; sectionState.close(); panel.clear()
             notice = null; error = appContext.getString(R.string.staff_error_session)
         } else {
+            // Не ответ ядра и не связь, значит, сбой в самом приложении: в журнал телефона идёт место, без текста и данных.
+            if (failure !is WorkerApiException && failure !is IOException)
+                android.util.Log.w("StaffAction", failure.javaClass.name + failure.stackTrace.take(12).joinToString("") { "\n  at $it" })
             // Телефон ещё не подтверждён или нужен код: «нет права» сбило бы с толку, у ядра готовое объяснение.
             noteRefusal(failure)
             error = signInProblem
@@ -627,7 +650,8 @@ fun WorkApp(
             notice = appContext.getString(if (operation.decision == "accept") R.string.staff_report_accepted_notice else R.string.staff_report_returned_notice)
         } catch (failure: Exception) {
             if (failure is WorkerApiException && failure.status == 401) applyUnauthorized(failure)
-            else if (failure is IOException) {
+            else if (answerUnknown(failure)) {
+                // Нет связи или ядро сбоит: решение ждёт в очереди и уходит само с тем же ключом.
                 withContext(Dispatchers.IO) { offlineRepository.resetCompletionReviewError(operation) }
                 scheduleStaffSync()
                 notice = appContext.getString(R.string.staff_saved_offline_will_send)
@@ -648,8 +672,8 @@ fun WorkApp(
                 error = failure.message
             } else {
                 withContext(Dispatchers.IO) {
-                    // Отказ в правах окончательный: в очереди стоит причина, и строку можно убрать. Остальное можно повторить из карточки.
-                    offlineRepository.failCompletionReview(operation, (failure as? WorkerApiException)?.takeIf { it.status == 403 }
+                    // Ядро ответило отказом: в очереди стоит причина, и строку можно убрать. Без понятного ответа решение уйдёт ещё раз.
+                    offlineRepository.failCompletionReview(operation, (failure as? WorkerApiException)?.takeIf { it.status in 400..499 }
                         ?.let { "Не выполнено. ${it.message}" } ?: ru.urbelyx.staff.offline.PendingSummary.REVIEW_FAILED)
                 }
                 pendingReviewOperations = withContext(Dispatchers.IO) { offlineRepository.pendingCompletionReviews(operation.profileKey) }
@@ -723,16 +747,18 @@ fun WorkApp(
                 notice = call(activeApi, activeToken, application.id, key)
                 cardActionKeys.remove(slot)
                 foremanSelected = runCatching { withContext(Dispatchers.IO) { activeApi.application(activeToken, application.id) } }.getOrDefault(foremanSelected)
+                // Слова действия подняли тревогу («Отложить» с опасностью в пояснении): сигнал нужен сразу, а не с очередным обновлением.
+                foremanSelected?.takeIf { it.id == application.id && StaffPriority.isEmergency(it.priority) != signals.alarmOfTask }?.let { signals.loadTask(activeToken, it.id) }
                 runCatching { refreshForemanList() }
             } catch (failure: WorkerApiException) {
                 // Ядро не ответило по существу: действие ждёт в очереди, а не пропадает вместе с экраном.
-                if (saved != null && (failure.status in setOf(408, 426, 429) || failure.status >= 500)) { keep(saved); return@launch }
+                if (saved != null && answerUnknown(failure)) { keep(saved); return@launch }
                 if (failure.status in 400..499 && failure.status != 401 && failure.status != 429) cardActionKeys.remove(slot)
                 // Заявка уже не та, что на экране (например, работу начали): показываем свежую, лишние кнопки уйдут.
                 val fresh = if (failure.status == 409) runCatching { withContext(Dispatchers.IO) { activeApi.application(activeToken, application.id) } }.getOrNull() else null
                 if (fresh != null) foremanSelected = fresh
                 // Слова отказа подняли тревогу: показываем её сразу, не дожидаясь очередного обновления.
-                if (failure.dangerHeard) signals.loadTask(activeToken, application.id)
+                if (failure.dangerHeard && foremanSelected?.id == application.id) signals.loadTask(activeToken, application.id)
                 if (failure.status == 401) applyUnauthorized(failure) else error = cardRefusal(failure, reread = fresh != null)
             } catch (_: IOException) {
                 if (saved != null) keep(saved) else error = "Нет связи. Повторите, когда появится интернет: действие не выполнится дважды."
@@ -831,7 +857,14 @@ fun WorkApp(
         if (session != null && staffSession == null && opened != null && !offlineMode) {
             val fresh = try { withContext(Dispatchers.IO) { activeApi.applications(activeToken) } }
                 catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
-            if (fresh != null && token == activeToken && selected?.application?.id == opened) newAlarms = alarmsSince(applications, fresh, opened)
+            if (fresh != null && token == activeToken && selected?.application?.id == opened) {
+                newAlarms = alarmsSince(applications, fresh, opened)
+                // Авария началась, подтверждена или закончилась по самой открытой заявке.
+                if (!busy && alarmChanged(selected?.application, fresh)) {
+                    rereadWorkerCard(opened)
+                    alarmInOpenCard = selected?.application?.takeIf { it.id == opened && StaffPriority.isEmergency(it.priority) }?.id
+                }
+            }
             return
         }
         try {
@@ -901,7 +934,14 @@ fun WorkApp(
     }
     // Заявку или отчёт закрыли: пока они были открыты, список не обновлялся.
     val workerListShown = selected == null && reports.open == null
-    LaunchedEffect(workerListShown) { newAlarms = emptyList(); quietRefresh.outdated(); if (workerListShown) refreshListQuietly() }
+    LaunchedEffect(workerListShown) {
+        // Человек возвращается на прежнее место, но новая авария важнее: она вверху списка, и список встаёт на неё.
+        val toTop = newAlarms.isNotEmpty() || workerListState.firstVisibleItemIndex == 0
+        newAlarms = emptyList(); alarmInOpenCard = null; quietRefresh.outdated()
+        if (!workerListShown) return@LaunchedEffect
+        refreshListQuietly()
+        if (toTop && !workerListState.isScrollInProgress) workerListState.scrollToItem(0)
+    }
     // Отправленное в фоне дошло до ядра: статусы на экране уже старые. Своё нажатие (busy) обновляет список само.
     // У сотрудника то же самое делает счётчик ждущих ниже.
     LaunchedEffect(deliveredInBackground) { if (deliveredInBackground > 0 && staffSession == null) { delay(500); catchUp() } }
@@ -1489,11 +1529,30 @@ fun WorkApp(
             delay(CARD_REREAD_MS)
         }
     }
+    // Сигнал ядро заводит и снимает не в том же запросе, что действие, а в течение нескольких секунд. Спрашиваем чаще, пока не догоним:
+    // иначе «Возможная авария» до двадцати секунд стоит без самой опасности, а после решения висят старые сигналы.
+    var signalsCaughtUpFor by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(foremanSelected?.id, foremanSelected?.status, StaffPriority.isEmergency(foremanSelected?.priority.orEmpty())) {
+        val number = foremanSelected?.id
+        val justOpened = signalsCaughtUpFor != number
+        signalsCaughtUpFor = number
+        if (number == null) return@LaunchedEffect
+        repeat(SIGNAL_CATCH_UPS) {
+            delay(SIGNAL_CATCH_UP_MS)
+            val shown = foremanSelected?.takeIf { it.id == number } ?: return@LaunchedEffect
+            if (justOpened && StaffPriority.isEmergency(shown.priority) == signals.alarmOfTask) return@LaunchedEffect
+            if (!offlineMode) token?.let { signals.refresh(it) }
+        }
+    }
     LaunchedEffect(noticeOperationId, queuedOperations) {
         val operationId = noticeOperationId ?: return@LaunchedEffect
         val operation = queuedOperations.firstOrNull { it.operationId == operationId } ?: return@LaunchedEffect
         if (operation.state == "ACKED") {
             notice = appContext.getString(if (staffSession != null && operation.kind == WorkerOfflineRepository.KIND_COMPLETE) R.string.staff_own_work_done else R.string.staff_action_sent)
+            noticeOperationId = null
+        } else if (operation.state in setOf(WorkerOfflineRepository.STATE_CONFLICT, WorkerOfflineRepository.STATE_RECONCILE, WorkerOfflineRepository.STATE_BLOCKED)) {
+            // Ядро отказало: «Отправим, когда появится связь» больше не верно, вместо него закреплена причина.
+            notice = null; error = operation.error ?: error
             noticeOperationId = null
         }
     }
@@ -1555,11 +1614,13 @@ fun WorkApp(
                 val fresh = withContext(Dispatchers.IO) { call(activeApi, activeToken, task.id, key) }
                 cardActionKeys.remove(slot)
                 show(fresh)
+                // «Отложить» приняли, а ожидания нет: в пояснении назвали опасность, и она должна быть в карточке сразу.
+                if (payload != "resume" && fresh.wait == null) rereadWorkerCard(task.id)
                 notice = if (payload == "resume") WAIT_ENDED_NOTICE else waitNotice(fresh.wait)
             } catch (failure: WorkerApiException) {
-                if (failure.status in setOf(408, 426, 429) || failure.status >= 500) { save(); return@launch }
+                if (answerUnknown(failure)) { save(); return@launch }
                 if (failure.status in 400..499 && failure.status != 401 && failure.status != 429) cardActionKeys.remove(slot)
-                if (failure.status == 409) runCatching { show(withContext(Dispatchers.IO) { activeApi.application(activeToken, task.id) }.application) }
+                if (failure.status == 409 || failure.dangerHeard) rereadWorkerCard(task.id)
                 if (failure.status == 401) applyUnauthorized(failure) else error = failure.message
             } catch (_: IOException) {
                 save()
@@ -1970,7 +2031,7 @@ fun WorkApp(
             val places = listOf(signals.mine.look(), signals.ofTask.look(), signals.list?.look(), signals.stale, signals.error, signals.notice,
                 offers.items.map { it.key }, queueRows, handoverInbox.map { it.id to it.state }, workersList.map { it.id },
                 reports.waiting.map { it.id }, reports.ofTask.map { it.id }, selected?.application?.status, foremanSelected?.let { it.status to it.priority },
-                error, notice, handoverNotice, offlineMode, wordsStuck, newAlarms.map { it.id }, panel.look(), houseNow.look())
+                error, notice, handoverNotice, offlineMode, wordsStuck, newAlarms.map { it.id }, alarmInOpenCard, panel.look(), houseNow.look())
             Box(Modifier.fillMaxSize().padding(insets).settledTaps(screenKey, places)) {
                 androidx.compose.runtime.key(screenKey) { ru.urbelyx.staff.design.ui.FadeIn {
                 if (pendingAppUpdate != null) {
@@ -2379,13 +2440,13 @@ fun WorkApp(
                                 onResume = { runWait("resume", { profile, seen, key -> offlineRepository.enqueueWait(profile, seen, null, "", "", "Продолжить ${seen.publicNumber}", key) }) { activeApi, activeToken, id, key -> activeApi.resumeTask(activeToken, id, key) } })
                         } },
                         failedPhotos = failedPhotos, readyPhotos = readyPhotos, photoProblem = photoProblem,
-                        savedAt = cardAt.takeIf { it > 0 }, wordsStuck = wordsStuck, newAlarms = newAlarms,
+                        savedAt = cardAt.takeIf { it > 0 }, wordsStuck = wordsStuck, newAlarms = newAlarms, alarmHere = alarmInOpenCard == selected!!.application.id,
                     )
                     else -> when (area) {
                         StaffArea.HOME, StaffArea.WORK -> WorkerTasksScreen(
                             tasks = applications,
                             staleTasks = staleApplications,
-                            goneTasks = goneApplications,
+                            goneTasks = goneApplications, listState = workerListState, filterState = workerFilter,
                             unsentApplicationIds = pendingSummary.items.mapTo(mutableSetOf()) { it.applicationId },
                             busy = loading,
                             error = error,
@@ -2519,7 +2580,8 @@ internal fun WorkerProfileScreen(user: WorkerSession, localLockEnabled: Boolean,
             androidx.compose.foundation.layout.Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(name, color = p.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text("${stringResource(R.string.staff_profile_login)}: ${user.login}", color = p.muted, fontSize = 13.sp)
+                // Ядро отдаёт вместо логина внутренний номер человека: он никому ничего не говорит.
+                if (!INTERNAL_ID.matches(user.login)) Text("${stringResource(R.string.staff_profile_login)}: ${user.login}", color = p.muted, fontSize = 13.sp)
                 Text(stringResource(R.string.staff_profile_verified), color = p.muted, fontSize = 13.sp)
             }
         }
@@ -2613,6 +2675,11 @@ internal fun lostConnection(failure: Exception, staff: Boolean): Boolean = staff
 
 /** Закрыт сам вход (телефон не подтверждён, нужен новый пароль): ядро говорит, что делать. Остальные отказы — null. */
 internal fun signInClosedText(failure: Exception): String? = (failure as? WorkerApiException)?.takeIf { it.signInClosed }?.message?.takeIf { it.isNotBlank() }
+
+private val INTERNAL_ID = Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+
+/** Ответа по существу не было (нет связи, сбой, перегрузка, пора обновиться): действие ждёт в очереди, повтор с тем же ключом безопасен. */
+internal fun answerUnknown(failure: Exception): Boolean = coreUnavailable(failure) || failure is WorkerApiException && failure.status in setOf(408, 426, 429)
 
 /** Ядро не ответило или ответило сбоем: список на экране мог устареть. */
 internal fun coreUnavailable(failure: Exception): Boolean = failure is IOException || (failure is WorkerApiException && failure.status >= 500)

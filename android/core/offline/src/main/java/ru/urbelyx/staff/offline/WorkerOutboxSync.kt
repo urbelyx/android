@@ -8,7 +8,7 @@ import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
+import androidx.work.WorkInfo
 import androidx.work.WorkerParameters
 import ru.urbelyx.staff.network.ApplicationDetails
 import ru.urbelyx.staff.network.NewTaskReport
@@ -320,22 +320,18 @@ class WorkerOutboxSyncWorker(context: Context, params: WorkerParameters) : Corou
         private const val KEY_PROFILE = "profile_key"
         private const val KEY_LOGIN = "profile_login"
 
-        fun enqueue(context: Context, profileKey: String, login: String) = enqueue(context, profileKey, login, ExistingWorkPolicy.KEEP)
+        fun enqueue(context: Context, profileKey: String, login: String) = enqueue(context, profileKey, login, ::actionSyncPolicy)
 
-        /** «Отправить» в окне очереди: сразу, без паузы после прошлых неудач. Вызывать не из главного потока. */
-        fun sendNow(context: Context, profileKey: String, login: String) {
-            val manager = WorkManager.getInstance(context.applicationContext)
-            val states = manager.getWorkInfosForUniqueWork("worker-outbox-$profileKey").get().map { it.state }
-            enqueue(context, profileKey, login, manualSyncPolicy(states))
-        }
+        /** «Отправить» в окне очереди: сразу, без паузы после прошлых неудач. */
+        fun sendNow(context: Context, profileKey: String, login: String) = enqueue(context, profileKey, login, ::manualSyncPolicy)
 
-        private fun enqueue(context: Context, profileKey: String, login: String, policy: ExistingWorkPolicy) {
+        private fun enqueue(context: Context, profileKey: String, login: String, policy: (List<WorkInfo.State>) -> ExistingWorkPolicy) {
             val request = OneTimeWorkRequestBuilder<WorkerOutboxSyncWorker>()
                 .setInputData(Data.Builder().putString(KEY_PROFILE, profileKey).putString(KEY_LOGIN, login).build())
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, firstRetryPauseMs(), TimeUnit.MILLISECONDS)
                 .build()
-            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork("worker-outbox-$profileKey", policy, request)
+            enqueueSync(context, "worker-outbox-$profileKey", request, policy)
         }
     }
 }

@@ -47,6 +47,8 @@ internal fun checkNewTask(draft: NewTaskDraft, options: NewTaskOptions?): NewTas
     return NewTaskCheck(target, buildList {
         if (draft.address.isBlank()) add("адрес")
         if (draft.text.isBlank()) add("что случилось")
+        // Городской номер без кода — пять цифр: короче бывает только недописанный.
+        if (draft.phone.isNotBlank() && draft.phone.count(Char::isDigit) < 5) add("телефон целиком")
         if (options == null || draft.workType == null) add("вид работ")
         if (target.choose && options?.own.orEmpty().none { it.id == draft.serviceId }) add("служба")
     })

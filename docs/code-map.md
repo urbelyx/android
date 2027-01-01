@@ -16,7 +16,7 @@
 | Файл | За что отвечает |
 |---|---|
 | `MainActivity.kt` | вход в приложение, сборка зависимостей, открытие по уведомлению |
-| `StaffApplication.kt` | запуск уведомлений с ключами из сборки |
+| `StaffApplication.kt` | номер сборки для всех запросов, запуск уведомлений с ключами из сборки |
 
 ## `core/design`, `core/model`
 
@@ -74,7 +74,7 @@
 | `ResidentPrivacy.kt` | убирает данные жителя, когда заявка больше не у работника | |
 | `NewWorkNotifications.kt` | проверка нового и местные уведомления (`NewWorkCheckWorker`) | |
 | `CompletionPayload.kt`, `PhotoPrep.kt`, `EncryptedAttachmentStore.kt` | состав отчёта, сжатие снимка, шифрованные фото | |
-| `OfflineDatabaseKeyVault.kt`, `ManualSync.kt` | ключ базы; отправка по кнопке и случайная пауза перед повтором (`firstRetryPauseMs`) | |
+| `OfflineDatabaseKeyVault.kt`, `ManualSync.kt` | ключ базы; когда ставить отправку: после действия, по кнопке, за идущей (`enqueueSync`); случайная пауза перед повтором (`firstRetryPauseMs`) | |
 
 ## `core/push`
 

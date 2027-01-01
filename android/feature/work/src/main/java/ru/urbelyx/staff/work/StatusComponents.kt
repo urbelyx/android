@@ -106,12 +106,28 @@ internal fun alarmsSince(known: List<WorkerApplication>, fresh: List<WorkerAppli
     fresh.filter { task -> task.id != opened && StaffPriority.isEmergency(task.priority) && task.status != "awaiting_review" &&
         known.none { it.id == task.id && StaffPriority.isEmergency(it.priority) } }
 
+/** По открытой заявке [shown] авария началась, подтверждена или закончилась. Об обычной срочности не спрашиваем: заявку под руками не меняем. */
+internal fun alarmChanged(shown: WorkerApplication?, fresh: List<WorkerApplication>): Boolean {
+    val before = shown?.priority ?: return false
+    val now = fresh.firstOrNull { it.id == shown.id }?.priority ?: return false
+    return before != now && (StaffPriority.isEmergency(before) || StaffPriority.isEmergency(now))
+}
+
 /** Закреплено под карточкой, чтобы ничего в ней не сдвинуть. Саму карточку не закрываем: в ней может быть набранный отчёт. */
 @Composable
 internal fun NewAlarmNote(alarms: List<WorkerApplication>) {
     val first = alarms.first()
     val more = if (alarms.size > 1) " И ещё: ${alarms.size - 1}." else ""
-    Box(Modifier.fillMaxWidth().background(staffPalette.canvas).padding(horizontal = 16.dp, vertical = 8.dp).testTag("new_alarm").semantics { liveRegion = LiveRegionMode.Assertive }) {
-        StaffMessage("Вам назначена авария ${first.publicNumber}: ${first.address.ifBlank { first.topic }}.$more Вернитесь в список, набранный текст сохранится.", StatusTone.DANGER)
-    }
+    PinnedAlarm("Вам назначена авария ${first.publicNumber}: ${first.address.ifBlank { first.topic }}.$more Вернитесь в список, набранный текст сохранится.", "new_alarm")
 }
+
+/** То же об открытой заявке. [dangers] — что назвали; пусто, если подробностей ядро не дало. */
+@Composable
+internal fun AlarmHereNote(dangers: List<String>) =
+    PinnedAlarm("По этой заявке авария." + (if (dangers.isEmpty()) "" else " Опасность: ${dangers.joinToString(", ")}.") + " Подробности вверху заявки, набранный текст на месте.", "alarm_here")
+
+@Composable
+private fun PinnedAlarm(text: String, tag: String) =
+    Box(Modifier.fillMaxWidth().background(staffPalette.canvas).padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag).semantics { liveRegion = LiveRegionMode.Assertive }) {
+        StaffMessage(text, StatusTone.DANGER)
+    }

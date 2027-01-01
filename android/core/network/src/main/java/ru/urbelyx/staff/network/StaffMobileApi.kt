@@ -282,16 +282,15 @@ class StaffMobileApi(
     fun departments(token: String): List<StaffDepartment> =
         people.services(token, CoreSessions.me(http, token)).map { StaffDepartment(CoreIds.number(it.getString("id")), it.optString("title")) }
 
-    /** Очередь для экрана: вся, а не первая сотня. Иначе одиночная авария с дальним сроком (ядро поднимает только групповые) терялась. */
+    /**
+     * Очередь службы: active — все открытые, new — без исполнителя, urgent — поднятые выше, awaiting_review — ждут проверки.
+     * Вся, а не первая сотня. Иначе одиночная авария с дальним сроком (ядро поднимает только групповые) терялась.
+     */
     fun wholeQueue(token: String, departmentId: Long, filter: String = "active"): StaffQueue =
         tasks.listAll(token, queueQuery(serviceParam(token, departmentId), filter, null)).let { (items, cutFrom) -> StaffQueue(items.map(CoreTasks::toForeman), cutFrom) }
 
     /** [ALL_SERVICES] — без отбора: ядро само отдаёт только то, что человеку положено видеть. */
     private fun serviceParam(token: String, departmentId: Long): String? = if (departmentId == ALL_SERVICES) null else people.serviceUuid(token, departmentId)
-
-    /** Начало очереди службы: active — все открытые, new — без исполнителя, urgent — поднятые выше, awaiting_review — ждут проверки. */
-    fun queue(token: String, departmentId: Long, filter: String = "active"): List<ForemanApplication> =
-        tasks.list(token, queueQuery(serviceParam(token, departmentId), filter, 100)).map(CoreTasks::toForeman)
 
     /**
      * Числа всех вкладок очереди сразу, теми же отборами, что и сами списки (по `total` ядра):

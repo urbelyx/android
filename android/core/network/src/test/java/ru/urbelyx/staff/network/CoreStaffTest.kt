@@ -34,9 +34,9 @@ class CoreStaffTest {
 
         val api = StaffMobileApi(ROOT) { core.open(it) }
         assertEquals("ЖЭУ-1", api.departments(session.token).single().name)
-        val queue = api.queue(session.token, CoreIds.number(SERVICE), "awaiting_review")
+        val queue = api.wholeQueue(session.token, CoreIds.number(SERVICE), "awaiting_review").items
         assertEquals("awaiting_review", queue.single().status)
-        assertTrue(core.paths().contains("GET /tasks?serviceId=$SERVICE&sort=due&limit=100&status=done"))
+        assertTrue(core.paths().contains("GET /tasks?serviceId=$SERVICE&sort=due&status=done&limit=200"))
     }
 
     /** Б6: мастер ЖЭУ-1, в соседней службе работник. Где действует право, называет ядро. */
@@ -379,7 +379,7 @@ class CoreStaffTest {
             "POST /tasks/$TASK/confirm" to (200 to CoreStub.task("closed")),
         ))
         val api = StaffMobileApi(ROOT) { core.open(it) }
-        api.queue("c-6", CoreIds.number(SERVICE))
+        api.wholeQueue("c-6", CoreIds.number(SERVICE))
         val stale = runCatching { api.reviewCompletion("c-6", 41, CoreIds.number(NOTE), "accept", "", "k-old") }.exceptionOrNull() as WorkerApiException
         assertEquals(409, stale.status)
         assertEquals("stale_report", stale.code)
@@ -397,7 +397,7 @@ class CoreStaffTest {
         fun refused(answer: Pair<Int, String>): Pair<CoreStub, WorkerApiException> {
             val core = stub(mapOf(reports, "POST /tasks/$TASK/return" to answer))
             val api = StaffMobileApi(ROOT) { core.open(it) }
-            api.queue("c-7", CoreIds.number(SERVICE))
+            api.wholeQueue("c-7", CoreIds.number(SERVICE))
             return core to runCatching { api.reviewCompletion("c-7", 41, CoreIds.number(NOTE), "return", " Пахнет газом ", "key-return", seenVersion = 3) }.exceptionOrNull() as WorkerApiException
         }
         val (core, heard) = refused(409 to """{"code":"stale_version","message":"Заявку уже изменили","requestId":"r","dangerHeard":true}""")
@@ -424,7 +424,7 @@ class CoreStaffTest {
     fun lostConnectionKeepsTheWordsInTheQueue() {
         val core = stub(mapOf("GET /tasks/$TASK/notes" to (200 to """{"items":[]}""")))
         val api = StaffMobileApi(ROOT) { url -> if (url.path.endsWith("/return")) throw java.io.IOException("нет связи") else core.open(url) }
-        api.queue("c-8", CoreIds.number(SERVICE))
+        api.wholeQueue("c-8", CoreIds.number(SERVICE))
         assertTrue(runCatching { api.reviewCompletion("c-8", 41, CoreIds.number(NOTE), "return", "Пахнет газом", "key-return") }.exceptionOrNull() is java.io.IOException)
     }
 
@@ -437,7 +437,7 @@ class CoreStaffTest {
         val api = StaffMobileApi(ROOT) { core.open(it) }
         api.me("c-7")
         val person = api.assignees("c-7", CoreIds.number(SERVICE)).single().id
-        api.queue("c-7", CoreIds.number(SERVICE))
+        api.wholeQueue("c-7", CoreIds.number(SERVICE))
         assertEquals(3, api.seenVersion(41))
         api.assign("c-7", 41, person, "k-a", seenVersion = 2)
         assertEquals(2, JSONObject(core.calls.last().text()).getInt("expectedVersion"))

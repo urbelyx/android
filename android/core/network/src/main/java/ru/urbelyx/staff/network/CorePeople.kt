@@ -35,7 +35,7 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
     fun worker(token: String, id: Long): StaffWorkerCard {
         val person = http.json("GET", "/people/${uuid(token, id)}", token)
         // Администратор и ответственный за сотрудников заявок не видят: ядро ответило бы 403, и карточка не открылась бы.
-        val open = if (!seesTasks(token)) emptyList() else tasks.list(token, "?assigneeId=${CoreHttp.q(person.getString("id"))}&status=assigned&status=in_progress&status=done&sort=due&limit=100")
+        val open = if (!seesTasks(token)) emptyList() else tasks.listAll(token, "?assigneeId=${CoreHttp.q(person.getString("id"))}&status=assigned&status=in_progress&status=done&sort=due").first
         val now = java.time.Instant.now()
         val channels = runCatching { http.json("GET", "/people/${person.getString("id")}/messenger", token).optJSONArray("items").objects() }.getOrDefault(emptyList())
         val load = workloads(token, listOf(person))

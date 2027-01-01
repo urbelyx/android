@@ -48,6 +48,8 @@ class NewTaskStateTest {
     @Test fun nothingIsSentUntilTheFormIsReady() {
         val state = NewTaskState().apply { openFor("1") }
         assertEquals(listOf("адрес", "что случилось", "вид работ"), checkNewTask(state.draft, options).missing)
+        assertEquals("недописанный телефон; городской без кода и пустой годятся", listOf(true, false, false),
+            listOf("15", "5-12-34", "").map { "телефон целиком" in checkNewTask(state.draft.copy(phone = it), options).missing })
         assertNull(state.send { 1 })
         assertTrue(calls.isEmpty())
         assertTrue(checkNewTask(filled().draft, options).ready)

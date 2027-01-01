@@ -416,12 +416,20 @@ data class Tile(val value: String, val label: String, val tone: Tone? = null)
 
 @Composable
 fun SummaryTiles(tiles: List<Tile>) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        tiles.forEach { tile ->
-            val c = tile.tone?.let { toneColor(it) } ?: p.ink
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp)) {
-                Text(tile.value, color = c, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text(tile.label, color = p.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    // Четыре плитки узкие: «Вне работы» с обычными полями обрезалось, а крупному шрифту («Свобод/ны») нужны две строки плиток.
+    val many = tiles.size > 3
+    val rows = if (many && LocalDensity.current.fontScale > 1.1f) tiles.chunked(2) else listOf(tiles)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        rows.forEach { row ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { tile ->
+                    val c = tile.tone?.let { toneColor(it) } ?: p.ink
+                    Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(14.dp)).background(p.surface).border(1.dp, p.line, RoundedCornerShape(14.dp))
+                        .padding(horizontal = if (many && rows.size == 1) 8.dp else 12.dp, vertical = 10.dp)) {
+                        Text(tile.value, color = c, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text(tile.label, color = p.muted, fontSize = 12.sp, maxLines = if (many) 2 else 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
         }
     }

@@ -105,6 +105,8 @@ fun DetailScreen(
     wordsStuck: Boolean = false,
     /** Аварии, которые назначили, пока открыта эта заявка. */
     newAlarms: List<WorkerApplication> = emptyList(),
+    /** Авария началась по этой самой заявке, пока она открыта: пометка стоит вверху, а человек может печатать отчёт внизу. */
+    alarmHere: Boolean = false,
 ) {
     val task = details.application
     // Черновик другой заявки сюда попасть не должен: его текст ушёл бы в чужой отчёт.
@@ -136,7 +138,7 @@ fun DetailScreen(
     val overdue = StaffLanguage.isOverdue(task.dueAt) && workerTone(task) !in setOf(Tone.DONE, Tone.REVIEW)
     val queuedOps = queued.filter { it.applicationId == task.id }
     // Об аварии говорим и тому, кто печатает отчёт: строка встаёт над клавиатурой. Отступ под полосу навигации уже дал Scaffold.
-    val aboveKeyboard = if (newAlarms.isEmpty()) Modifier else Modifier.consumeWindowInsets(WindowInsets.navigationBars).imePadding()
+    val aboveKeyboard = if (newAlarms.isEmpty() && !alarmHere) Modifier else Modifier.consumeWindowInsets(WindowInsets.navigationBars).imePadding()
     Column(Modifier.fillMaxSize().then(aboveKeyboard)) {
     // Network and access state stay pinned above the scrolling card, visible at any scroll position.
     // С крупным шрифтом или под «Тревога не ушла» закреплённое закрыло бы всю заявку: тогда «Нет связи» прокручивается вместе с ней.
@@ -147,7 +149,9 @@ fun DetailScreen(
         if (accessRevoked) StaffMessage(stringResource(R.string.staff_assignment_access_revoked), StatusTone.WARNING)
     }
     LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).testTag("application_detail_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 14.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
+        // Ключ у каждого блока: иначе появившаяся выше «Опасность» сдвигает номера, форма отчёта собирается заново,
+        // клавиатура закрывается, и набранное дальше в отчёт не попадает.
+        item(key = "topic") {
             Text(task.topic, color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold, lineHeight = 25.sp)
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -163,25 +167,25 @@ fun DetailScreen(
         }
         if (details.dangerEnds.isNotEmpty()) item(key = "danger_ends") { DangerEndNote(details.dangerEnds) }
         // Отчёт вернули: исполнитель должен видеть, что именно переделать (раньше видел только «Возвращён на доработку»). Наверху: с этого начинается работа.
-        if (task.completionReviewNote.isNotBlank()) item {
+        if (task.completionReviewNote.isNotBlank()) item(key = "return_reason") {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.warning.copy(alpha = .12f)).padding(14.dp).testTag("worker_return_reason")) {
                 Text(stringResource(R.string.staff_return_what_to_fix), color = p.warning, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(4.dp))
                 Text(task.completionReviewNote, color = p.ink, fontSize = 16.sp, lineHeight = 22.sp)
             }
         }
-        task.fieldWork?.let { work -> item { FieldWorkInfo(work) } }
-        if (overdue) item {
+        task.fieldWork?.let { work -> item(key = "field_work") { FieldWorkInfo(work) } }
+        if (overdue) item(key = "overdue") {
             Text("Срок истёк: ${formatWorkDeadline(task.dueAt)}", Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.danger.copy(alpha = .1f)).padding(14.dp), color = p.danger, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
         task.wait?.let { item(key = "wait_mark") { WaitMark(it) } }
         if (task.partner.isNotBlank()) item(key = "partner_mark") { PartnerMark(task.partner) }
-        if (attachmentCount > 0) item {
+        if (attachmentCount > 0) item(key = "photo_count") {
             Text(stringResource(R.string.staff_local_and_uploaded_photos, attachmentCount), Modifier.padding(horizontal = 4.dp), color = p.muted, fontSize = 13.sp)
         }
         // While a report can be sent the sync panel lives in the action item below, so it is composed next to the fields.
-        if (queuedOps.isNotEmpty() && !canReport) item { SyncPanel(queuedOps) }
-        item {
+        if (queuedOps.isNotEmpty() && !canReport) item(key = "sync_panel") { SyncPanel(queuedOps) }
+        item(key = "about") {
             Panel {
                 InfoField(stringResource(R.string.staff_address), task.address.ifBlank { stringResource(R.string.staff_address_unavailable) })
                 if (task.description.isNotBlank()) InfoField(stringResource(R.string.staff_description), task.description)
@@ -194,18 +198,18 @@ fun DetailScreen(
         if (task.residentPhone.isNotBlank() && !accessRevoked) item(key = "resident_phone") { CallResidentButton(task.residentPhone) }
         if (reports != null) item(key = "task_reports") { reports() }
         if (residentTalk != null) item(key = "resident_talk") { residentTalk() }
-        if (task.departmentPhone.isNotBlank()) item {
+        if (task.departmentPhone.isNotBlank()) item(key = "department_phone") {
             SecondaryButton("Позвонить в ЖЭУ · ${task.departmentPhone}", onClick = {
                 runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:${task.departmentPhone}"))) }
             }, modifier = Modifier.testTag("worker_call_department"), icon = Icons.Filled.Call, height = 50.dp)
         }
         if (waiting != null) item(key = "wait_actions") { waiting() }
-        if (task.completionReportState.isNotBlank()) item {
+        if (task.completionReportState.isNotBlank()) item(key = "report_state") {
             Text(stringResource(R.string.staff_report_state_line, StaffLanguage.reportState(context, task.completionReportState)),
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.accentSoft).padding(14.dp), color = p.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
         // One item on purpose: E2E tests use performScrollTo(), which needs both fields composed together.
-        if (canReport) item {
+        if (canReport) item(key = "report_form") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (queuedOps.isNotEmpty()) SyncPanel(queuedOps)
             SectionTitle(stringResource(R.string.staff_work_action))
@@ -247,6 +251,7 @@ fun DetailScreen(
             }
         }
     }
+    if (alarmHere) AlarmHereNote(details.dangers)
     if (newAlarms.isNotEmpty()) NewAlarmNote(newAlarms)
     PinnedMessages(error, notice, if (wordsStuck) ({ DangerByPhone(stuck = true, departmentPhone = task.departmentPhone) }) else null)
     // The main action stays at the thumb on the first screen; the rest of the card scrolls above it.
