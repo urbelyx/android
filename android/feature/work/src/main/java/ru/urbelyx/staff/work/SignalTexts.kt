@@ -66,9 +66,11 @@ internal object SignalTexts {
         else -> "Принять сигнал"
     }
 
-    /** Сначала то, что никто не принял, внутри — аварии, затем давние. */
+    /** Сначала все идущие аварии, и принятые: три просрочки не должны вытеснить их с экрана. Внутри — непринятые, затем давние. */
     fun sorted(signals: List<StaffSignal>): List<StaffSignal> =
-        signals.sortedWith(compareBy<StaffSignal>({ if (it.state == "open") 0 else 1 }, { if (it.kind == "emergency") 0 else 1 }, { it.openedAt }))
+        signals.sortedWith(compareBy<StaffSignal>({ if (goingOn(it)) 0 else 1 }, { if (it.state == "open") 0 else 1 }, { it.openedAt }))
+
+    fun goingOn(signal: StaffSignal): Boolean = signal.kind == "emergency" && signal.state != "ended"
 
     fun waiting(minutes: Long): String = when {
         minutes < 60 -> "$minutes мин."

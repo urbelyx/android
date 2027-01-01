@@ -71,7 +71,7 @@ internal fun SignalBlock(title: String, signals: List<StaffSignal>, state: Signa
     Column(Modifier.fillMaxWidth().testTag("signal_block"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle(title)
         SignalMessages(state.error, state.notice)
-        val shown = if (inCard) signals else signals.take(SHOWN_ABOVE_LIST)
+        val shown = if (inCard) signals else signals.take(maxOf(SHOWN_ABOVE_LIST, signals.count(SignalTexts::goingOn)))
         // Без ключа вопрос и набранный текст жили бы у места в списке: закончился соседний сигнал, и они пропали бы.
         shown.forEach { key(it.id) { SignalCard(it, state.busy, actions, inCard = inCard) } }
         if (onAll != null && signals.size > shown.size) SecondaryButton("Ещё сигналов: ${signals.size - shown.size}", onClick = onAll, height = 48.dp, modifier = Modifier.testTag("signal_more"))
