@@ -333,7 +333,7 @@ class WorkerOutboxSyncWorker(context: Context, params: WorkerParameters) : Corou
             val request = OneTimeWorkRequestBuilder<WorkerOutboxSyncWorker>()
                 .setInputData(Data.Builder().putString(KEY_PROFILE, profileKey).putString(KEY_LOGIN, login).build())
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, firstRetryPauseMs(), TimeUnit.MILLISECONDS)
                 .build()
             WorkManager.getInstance(context.applicationContext).enqueueUniqueWork("worker-outbox-$profileKey", policy, request)
         }

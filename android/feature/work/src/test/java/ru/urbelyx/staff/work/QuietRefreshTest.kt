@@ -54,7 +54,15 @@ class QuietRefreshTest {
     }
 
     @Test fun pauseGrowsOnFailuresOnly() {
-        val pace = RefreshPace(usual = 20, longest = 60)
+        val pace = RefreshPace(usual = 20, longest = 60, chance = { 0.0 })
         assertEquals(listOf(20L, 40L, 60L, 60L, 20L, 40L), listOf(true, false, false, false, true, false).map(pace::next))
+    }
+
+    /** Ядро пропало у всех сразу: вернуться к нему телефоны должны вразнобой, но обычный круг не меняется. */
+    @Test fun phonesComeBackAtDifferentMoments() {
+        val first = RefreshPace(usual = 20, longest = 60, chance = { 0.1 })
+        val second = RefreshPace(usual = 20, longest = 60, chance = { 0.9 })
+        assertEquals(listOf(20L, 42L, 63L, 63L), listOf(true, false, false, false).map(first::next))
+        assertEquals(listOf(20L, 58L, 87L, 87L), listOf(true, false, false, false).map(second::next))
     }
 }

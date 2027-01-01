@@ -2,6 +2,7 @@ package ru.urbelyx.staff.work
 
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.random.Random
 
 /**
  * Обновление списка без участия человека: пока идёт один запрос, второй ждёт, а ответ, который успел устареть
@@ -23,13 +24,17 @@ internal class QuietRefresh {
     }
 }
 
-/** Промежуток между обновлениями: без связи и при ошибках растёт, после удачи снова обычный. */
-internal class RefreshPace(private val usual: Long, private val longest: Long) {
+/**
+ * Промежуток между обновлениями: без связи и при ошибках растёт, после удачи снова обычный.
+ * После неудачи к нему добавляется случайная часть, до половины: иначе телефоны, потерявшие ядро в одну секунду,
+ * в одну секунду к нему и вернулись бы. [chance] — от 0 до 1.
+ */
+internal class RefreshPace(private val usual: Long, private val longest: Long, private val chance: () -> Double = Random::nextDouble) {
     private var pause = usual
 
     fun next(succeeded: Boolean): Long {
         if (succeeded) { pause = usual; return usual }
         pause = (pause * 2).coerceAtMost(longest)
-        return pause
+        return pause + (pause / 2 * chance()).toLong()
     }
 }
