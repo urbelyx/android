@@ -124,5 +124,6 @@ class NewAlarmTest {
         compose.onNodeWithTag("worker_submit_report").assertExists()
         compose.runOnIdle { reported = true }
         listOf("worker_submit_report", "worker_start", "worker_result_field").forEach { compose.onNodeWithTag(it).assertDoesNotExist() }
+        compose.onNodeWithText("Заявка уже не у вас. Ваш отчёт по ней сохранён.").assertExists()
     }
 }
