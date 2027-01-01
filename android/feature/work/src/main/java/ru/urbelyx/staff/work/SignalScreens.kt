@@ -66,11 +66,11 @@ internal class SignalActions(val act: (StaffSignal, SignalAction, SignalVerdict)
 
 /** Сигналы над списком заявок или в карточке. Нет сигналов — нет и блока. */
 @Composable
-internal fun SignalBlock(title: String, signals: List<StaffSignal>, state: SignalsState, actions: SignalActions, inCard: Boolean = false, onAll: (() -> Unit)? = null) {
-    if (signals.isEmpty() && state.notice == null && state.error == null) return
+internal fun SignalBlock(title: String, signals: List<StaffSignal>, state: SignalsState, actions: SignalActions, inCard: Boolean = false, onAll: (() -> Unit)? = null, messages: Boolean = true) {
+    if (signals.isEmpty() && (!messages || state.notice == null && state.error == null)) return
     Column(Modifier.fillMaxWidth().testTag("signal_block"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle(title)
-        SignalMessages(state.error, state.notice)
+        if (messages) SignalMessages(state.error, state.notice)
         val shown = if (inCard) signals else signals.take(maxOf(SHOWN_ABOVE_LIST, signals.count(SignalTexts::goingOn)))
         // Без ключа вопрос и набранный текст жили бы у места в списке: закончился соседний сигнал, и они пропали бы.
         shown.forEach { key(it.id) { SignalCard(it, state.busy, actions, inCard = inCard) } }

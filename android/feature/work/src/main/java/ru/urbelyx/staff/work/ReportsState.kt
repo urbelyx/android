@@ -23,6 +23,8 @@ internal class ReportsState(private val api: TaskReportsApi?) {
     var error by mutableStateOf<String?>(null); private set
     var notice by mutableStateOf<String?>(null); private set
     private var taskNumber: Long? = null
+    /** Последний отчёт по заявке, дошедший с этого телефона. Заявку могли забрать: её отчётов ядро уже не отдаст, а свой отдаст всегда. */
+    var sentReport: (Long) -> String? = { null }
 
     fun clear() { waiting = emptyList(); ofTask = emptyList(); taskNumber = null; close() }
     fun close() { open = null; error = null; notice = null }
@@ -37,9 +39,12 @@ internal class ReportsState(private val api: TaskReportsApi?) {
 
     suspend fun loadTask(token: String, number: Long) {
         if (taskNumber != number) { taskNumber = number; ofTask = emptyList() }
-        val loaded = quietly { api?.ofTask(token, number) } ?: return
+        val loaded = quietly { api?.ofTask(token, number)?.ifEmpty { own(api, token, number) } } ?: return
         if (taskNumber == number) ofTask = loaded.filter { it.state !in setOf("submitted", "replaced") }
     }
+
+    private fun own(source: TaskReportsApi, token: String, number: Long): List<TaskReport> =
+        sentReport(number)?.let { listOf(source.get(token, it)) } ?: waiting.filter { it.taskNumber == number }
 
     fun leaveTask() { taskNumber = null; ofTask = emptyList() }
 

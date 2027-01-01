@@ -318,7 +318,10 @@ fun WorkApp(
     var photoProblem by remember { mutableStateOf<String?>(null) }
     var storingPhotos by remember { mutableStateOf(false) }
     // Отчёты с телефона, которые сервер сохранил и ждёт по ним подтверждения или решения (договор 0.38.0).
-    val reports = remember(baseUrl, appVersionName) { ReportsState(runCatching { ru.urbelyx.staff.network.TaskReportsApi(baseUrl, appVersionName, handleAppUpdate) }.getOrNull()) }
+    val reports = remember(baseUrl, appVersionName) { ReportsState(runCatching { ru.urbelyx.staff.network.TaskReportsApi(baseUrl, appVersionName, handleAppUpdate) }.getOrNull()).apply {
+        sentReport = { number -> queuedOperations.filter { it.applicationId == number && it.kind == "COMPLETE" && it.state == "ACKED" }.maxByOrNull { it.createdAt }
+            ?.let { ru.urbelyx.staff.offline.QueuedReport.decode(it.payload)?.id } }
+    } }
     // Сигналы ядра (договор 0.37.0): кому сообщили, кто принял. Правила и сроки — в ядре.
     val signals = remember(baseUrl, appVersionName) { SignalsState(runCatching { ru.urbelyx.staff.network.SignalsApi(baseUrl, appVersionName, handleAppUpdate) }.getOrNull()) }
     suspend fun restoreCachedAssignments(key: String) {
@@ -1681,14 +1684,15 @@ fun WorkApp(
             else signals.mine.filterNot { signal -> signal.kind.startsWith(HANDOVER_SIGNAL) && handoverInbox.any { it.id == signal.subjectId } }
                 .filter { part == ListPart.ALL || SignalTexts.goingOn(it) == (part == ListPart.FIRST) }
         val reportList = if (part == ListPart.REST) null else reportsSlot(reportsTitle, reports.waiting)
-        val message = signals.notice != null || signals.error != null
+        // Сообщение о сделанном показываем один раз, в верхней части.
+        val message = part != ListPart.REST && (signals.notice != null || signals.error != null)
         if (shown.isEmpty() && !message && reportList == null) return null
         val actions = SignalActions(signalActions.act) { signal ->
             val known = applications.firstOrNull { staffSession == null && it.id == signal.taskNumber && !signal.kind.startsWith("report_") }
             if (known != null) openWorkerTask(known) else signalActions.open(signal)
         }
         return { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SignalBlock("Сигналы", shown, signals, actions, onAll = if (staffSession != null) ({ showSignals(SignalTab.MINE) }) else null)
+            SignalBlock("Сигналы", shown, signals, actions, onAll = if (staffSession != null) ({ showSignals(SignalTab.MINE) }) else null, messages = part != ListPart.REST)
             reportList?.invoke()
         } }
     }
