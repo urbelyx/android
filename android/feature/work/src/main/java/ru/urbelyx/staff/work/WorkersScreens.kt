@@ -147,7 +147,7 @@ fun WorkersListScreen(
     onlySection: Boolean = false,
 ) {
     val p = staffPalette
-    val tasksHidden = workers.any { it.tasksHidden }
+    val tasksHidden = workers.isNotEmpty() && workers.all { it.tasksHidden }
     LazyColumn(Modifier.fillMaxSize().testTag("workers_list"), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(top = 14.dp, bottom = 24.dp)) {
         // Пока список не загружен, вместо чисел прочерк: нули читались бы как «людей нет».
         // Место под плитки занято сразу: появись они после загрузки, список сдвинулся бы, и числа оказались бы выше экрана.
@@ -159,7 +159,7 @@ fun WorkersListScreen(
                 Tile(number(workers.count { !it.assignable }), "Не на связи", Tone.RETURNED),
             )) else SummaryTiles(listOf(
                 Tile(number(workers.size), "Всего"),
-                Tile(number(workers.count { it.assignable && it.state != "busy" }), "Свободны", Tone.DONE),
+                Tile(number(workers.count { it.assignable && it.state != "busy" && !it.tasksHidden }), "Свободны", Tone.DONE),
                 Tile(number(workers.count { !it.assignable }), "Вне работы", Tone.RETURNED),
                 Tile(number(workers.sumOf { it.load.overdue }), "Истёк срок", Tone.OVERDUE),
             ))
@@ -308,7 +308,8 @@ fun WorkerCardScreen(
                 }
             }
         }
-        if (!worker.tasksHidden) item {
+        // Занятость могли не показать, а сами заявки видны: тогда список остаётся с заголовком.
+        if (!worker.tasksHidden || card.applications.isNotEmpty()) item {
             SectionTitle("Заявки · ${card.applications.size}", padded) {
                 if (canHandOut && card.applications.any { it.transferable }) TextButton(onClick = { transfer = true }, enabled = !busy && peers.isNotEmpty(),
                     modifier = Modifier.testTag("worker_transfer")) { Text("Передать…", fontWeight = FontWeight.SemiBold) }

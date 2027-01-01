@@ -294,6 +294,7 @@ fun WorkApp(
     fun noteSignIn(problem: String?) { signInProblem = problem; if (problem != null) { offlineMode = false; missedUpdates.missed() } }
     fun noteRefusal(failure: Exception) = noteSignIn(signInClosedText(failure))
     val quietRefresh = remember { QuietRefresh() }
+    var newAlarms by remember { mutableStateOf<List<WorkerApplication>>(emptyList()) }
     // Everything not yet confirmed by Core for this worker profile: the network chip and per-card «не отправлено».
     val pendingSummary by remember(profileKey) {
         profileKey?.let { offlineRepository.observePendingSummary(it) } ?: kotlinx.coroutines.flow.flowOf(ru.urbelyx.staff.offline.PendingSummary.Empty)
@@ -322,6 +323,16 @@ fun WorkApp(
         dataAt = active.minOfOrNull { it.cachedAt }
         staleApplications = stale.map { it.toApplication() }
         goneApplications = gone.filter { it.applicationId in unsent }.map { it.toApplication() }
+    }
+    /** Открытая карточка исполнителя целиком: названные опасности стоят не в самой заявке, одной её мало. Набранный отчёт остаётся. */
+    suspend fun rereadWorkerCard(id: Long) {
+        val activeApi = api ?: return
+        val activeToken = token ?: return
+        val whole = try { withContext(Dispatchers.IO) { activeApi.application(activeToken, id) } }
+            catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { return }
+        if (token != activeToken) return
+        profileKey?.let { key -> withContext(Dispatchers.IO) { offlineRepository.saveApplication(key, whole.application) }; restoreCachedAssignments(key) }
+        if (selected?.application?.id == id) { selected = whole; cardAt = System.currentTimeMillis() }
     }
     suspend fun refreshList() {
         val activeApi = api ?: throw IllegalArgumentException(appContext.getString(R.string.staff_no_server_profile))
@@ -828,6 +839,18 @@ fun WorkApp(
     suspend fun refreshListQuietly() {
         val activeApi = api ?: return
         val activeToken = token ?: return
+        // Заявка открыта: список под ней не трогаем, но о новой аварии говорим. Не узнали — скажем в следующий раз.
+        val opened = selected?.application?.id
+        if (session != null && staffSession == null && opened != null && !offlineMode) {
+            val fresh = try { withContext(Dispatchers.IO) { activeApi.applications(activeToken) } }
+                catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
+            if (fresh != null && token == activeToken && selected?.application?.id == opened) {
+                newAlarms = alarmsSince(applications, fresh, opened)
+                // Авария началась, подтверждена или закончилась по самой открытой заявке.
+                if (!busy && alarmChanged(selected?.application, fresh)) rereadWorkerCard(opened)
+            }
+            return
+        }
         try {
             quietRefresh.run(
                 allowed = {
@@ -895,7 +918,7 @@ fun WorkApp(
     }
     // Заявку или отчёт закрыли: пока они были открыты, список не обновлялся.
     val workerListShown = selected == null && reports.open == null
-    LaunchedEffect(workerListShown) { quietRefresh.outdated(); if (workerListShown) refreshListQuietly() }
+    LaunchedEffect(workerListShown) { newAlarms = emptyList(); quietRefresh.outdated(); if (workerListShown) refreshListQuietly() }
     // Отправленное в фоне дошло до ядра: статусы на экране уже старые. Своё нажатие (busy) обновляет список само.
     // У сотрудника то же самое делает счётчик ждущих ниже.
     LaunchedEffect(deliveredInBackground) { if (deliveredInBackground > 0 && staffSession == null) { delay(500); catchUp() } }
@@ -1535,12 +1558,6 @@ fun WorkApp(
             profileKey?.let { profile -> withContext(Dispatchers.IO) { offlineRepository.saveApplication(profile, fresh) }; restoreCachedAssignments(profile) }
             if (selected?.application?.id == fresh.id) selected = selected?.copy(application = fresh)
         }
-        /** Карточка целиком: опасности с телефонами стоят не в самой заявке, одной её мало. */
-        suspend fun rereadCard() {
-            val whole = runCatching { withContext(Dispatchers.IO) { activeApi.application(activeToken, task.id) } }.getOrNull() ?: return
-            show(whole.application)
-            if (selected?.application?.id == task.id) selected = whole
-        }
         scope.launch {
             busy = true; error = null; notice = null
             suspend fun save() {
@@ -1556,12 +1573,12 @@ fun WorkApp(
                 cardActionKeys.remove(slot)
                 show(fresh)
                 // «Отложить» приняли, а ожидания нет: в пояснении назвали опасность, и она должна быть в карточке сразу.
-                if (payload != "resume" && fresh.wait == null) rereadCard()
+                if (payload != "resume" && fresh.wait == null) rereadWorkerCard(task.id)
                 notice = if (payload == "resume") WAIT_ENDED_NOTICE else waitNotice(fresh.wait)
             } catch (failure: WorkerApiException) {
                 if (answerUnknown(failure)) { save(); return@launch }
                 if (failure.status in 400..499 && failure.status != 401 && failure.status != 429) cardActionKeys.remove(slot)
-                if (failure.status == 409 || failure.dangerHeard) rereadCard()
+                if (failure.status == 409 || failure.dangerHeard) rereadWorkerCard(task.id)
                 if (failure.status == 401) applyUnauthorized(failure) else error = failure.message
             } catch (_: IOException) {
                 save()
@@ -1972,7 +1989,7 @@ fun WorkApp(
             val places = listOf(signals.mine.look(), signals.ofTask.look(), signals.list?.look(), signals.stale, signals.error, signals.notice,
                 offers.items.map { it.key }, queueRows, handoverInbox.map { it.id to it.state }, workersList.map { it.id },
                 reports.waiting.map { it.id }, reports.ofTask.map { it.id }, selected?.application?.status, foremanSelected?.let { it.status to it.priority },
-                error, notice, handoverNotice, offlineMode, wordsStuck, panel.look(), houseNow.look())
+                error, notice, handoverNotice, offlineMode, wordsStuck, newAlarms.map { it.id }, panel.look(), houseNow.look())
             Box(Modifier.fillMaxSize().padding(insets).settledTaps(screenKey, places)) {
                 androidx.compose.runtime.key(screenKey) { ru.urbelyx.staff.design.ui.FadeIn {
                 if (pendingAppUpdate != null) {
@@ -2267,7 +2284,7 @@ fun WorkApp(
                             listKnown = foremanListScope == "$foremanDepartmentId:$queueFilter", listState = queueListState, offline = offlineMode,
                             allServices = seesAllServices(staffSession, foremanDepartments),
                             pendingReviews = pendingReviewOperations,
-                            reports = listSlot("Отчёты ждут"),
+                            reports = listSlot("Отчёты ждут"), alarmOpen = signals.mine.any(SignalTexts::goingOn),
                             away = if (awayNoteShown(panel.away, offlineMode)) ({ AwayNote(panel.away) { panel.open(staffSession!!.id.toString(), AWAY_SECTION) } }) else null,
                             aiSuggestions = aiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(), aiEnabled = !busy,
                             onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
@@ -2381,7 +2398,7 @@ fun WorkApp(
                                 onResume = { runWait("resume", { profile, seen, key -> offlineRepository.enqueueWait(profile, seen, null, "", "", "Продолжить ${seen.publicNumber}", key) }) { activeApi, activeToken, id, key -> activeApi.resumeTask(activeToken, id, key) } })
                         } },
                         failedPhotos = failedPhotos, readyPhotos = readyPhotos, photoProblem = photoProblem,
-                        savedAt = cardAt.takeIf { it > 0 }, wordsStuck = wordsStuck,
+                        savedAt = cardAt.takeIf { it > 0 }, wordsStuck = wordsStuck, newAlarms = newAlarms,
                     )
                     else -> when (area) {
                         StaffArea.HOME, StaffArea.WORK -> WorkerTasksScreen(

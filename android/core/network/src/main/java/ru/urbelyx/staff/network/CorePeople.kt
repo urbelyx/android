@@ -28,17 +28,18 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
     fun workers(token: String, departmentId: Long?): List<StaffWorker> {
         val service = departmentId?.let { serviceUuid(token, it) }
         val list = http.json("GET", "/people" + CoreHttp.query("serviceId" to service, "active" to "true"), token).optJSONArray("items").objects()
-        val load = if (service != null) workloadOrNothing(token, service) else workloads(token, list)
-        return list.map { toWorker(token, it, load[it.getString("id")]) }
+        val load = if (service != null) Loads().also { it.add(service, workloadOrNull(token, service)) } else workloads(token, list)
+        return list.map { toWorker(token, it, load.of(it), load.unknown(it, service)) }
     }
 
     fun worker(token: String, id: Long): StaffWorkerCard {
         val person = http.json("GET", "/people/${uuid(token, id)}", token)
         // Администратор и ответственный за сотрудников заявок не видят: ядро ответило бы 403, и карточка не открылась бы.
-        val open = if (!seesTasks(token)) emptyList() else tasks.list(token, "?assigneeId=${CoreHttp.q(person.getString("id"))}&status=assigned&status=in_progress&status=done&sort=due&limit=100")
+        val open = if (!seesTasks(token)) emptyList() else tasks.listAll(token, "?assigneeId=${CoreHttp.q(person.getString("id"))}&status=assigned&status=in_progress&status=done&sort=due").first
         val now = java.time.Instant.now()
         val channels = runCatching { http.json("GET", "/people/${person.getString("id")}/messenger", token).optJSONArray("items").objects() }.getOrDefault(emptyList())
-        return StaffWorkerCard(toWorker(token, person, workloads(token, listOf(person))[person.getString("id")]).copy(channels = channels.map { row ->
+        val load = workloads(token, listOf(person))
+        return StaffWorkerCard(toWorker(token, person, load.of(person), load.unknown(person)).copy(channels = channels.map { row ->
             StaffWorkerChannel(row.optString("channel"), "MAX", linked = true, enabled = true, lastDeliveredAt = row.coreText("lastTestAt"), lastError = null)
         }), open.map { task ->
             val due = task.coreText("dueAt")
@@ -137,22 +138,39 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
      * Занятость, когда служба не выбрана. Ядро считает её по службам, но в каждой отдаёт все заявки человека,
      * поэтому хватает одной из его служб: спрашиваем самые людные, пока не узнаем про всех.
      */
-    private fun workloads(token: String, people: List<JSONObject>): Map<String, JSONObject> {
-        val found = mutableMapOf<String, JSONObject>()
-        val asked = mutableSetOf<String>()
+    private fun workloads(token: String, people: List<JSONObject>): Loads {
+        val found = Loads()
         while (true) {
-            val next = people.filter { it.getString("id") !in found }
-                .flatMap { it.optJSONArray("memberships").objects().map { m -> m.getString("serviceId") } }.filter { it !in asked }
+            val next = people.filter { found.of(it) == null }.flatMap(::servicesOf).filter { it !in found.asked }
                 .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: return found
-            asked += next
-            workloadOrNothing(token, next).forEach { (id, row) -> found.putIfAbsent(id, row) }
+            found.add(next, workloadOrNull(token, next))
         }
     }
 
-    /** Нет права на занятость этой службы — без неё. Обрыв связи не прячем: иначе все выглядели бы свободными. */
-    private fun workloadOrNothing(token: String, service: String): Map<String, JSONObject> = when {
-        !seesTasks(token) -> emptyMap()
-        else -> try { workload(token, service) } catch (refusal: WorkerApiException) { if (refusal.status in setOf(400, 403, 404)) emptyMap() else throw refusal }
+    private fun servicesOf(person: JSONObject): List<String> = person.optJSONArray("memberships").objects().map { it.getString("serviceId") }
+
+    /** Что ядро ответило о занятости. Отказ запоминаем: «занятость не показали» и «заявок нет» — разное. */
+    private inner class Loads {
+        private val rows = mutableMapOf<String, JSONObject>()
+        private val refused = mutableSetOf<String>()
+        val asked = mutableSetOf<String>()
+
+        fun add(service: String, answer: Map<String, JSONObject>?) {
+            asked += service
+            if (answer == null) refused += service else answer.forEach { (id, row) -> rows.putIfAbsent(id, row) }
+        }
+
+        fun of(person: JSONObject): JSONObject? = rows[person.getString("id")]
+
+        /** Строки нет, и ни одна его служба не ответила: отказ или служб у человека нет. Хоть одна ответила — он просто не исполнитель. */
+        fun unknown(person: JSONObject, service: String? = null): Boolean =
+            of(person) == null && (service?.let(::listOf) ?: servicesOf(person)).all { it in refused }
+    }
+
+    /** null — занятость этой службы человеку не показывают. Обрыв связи не прячем: иначе все выглядели бы свободными. */
+    private fun workloadOrNull(token: String, service: String): Map<String, JSONObject>? = when {
+        !seesTasks(token) -> null
+        else -> try { workload(token, service) } catch (refusal: WorkerApiException) { if (refusal.status in setOf(400, 403, 404)) null else throw refusal }
     }
 
     private fun workload(token: String, service: String): Map<String, JSONObject> =
@@ -160,12 +178,13 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
 
     private fun seesTasks(token: String): Boolean = CoreSessions.grants(CoreSessions.me(http, token)).containsKey("tasks.view")
 
-    private fun toWorker(token: String, person: JSONObject, load: JSONObject?): StaffWorker {
+    private fun toWorker(token: String, person: JSONObject, load: JSONObject?, unknown: Boolean): StaffWorker {
         val services = services(token, CoreSessions.me(http, token)).associate { it.getString("id") to it.optString("title") }
         val offline = person.optString("availability") == "offline"
         val absent = load?.optBoolean("absent") == true && !offline
         val labels = specialtyLabels(token)
-        val hidden = !seesTasks(token)
+        // Директор заявки видит, а занятость ядро отдаёт только тем, кто назначает: нули и «Свободен» были бы неправдой.
+        val hidden = unknown || !seesTasks(token)
         return StaffWorker(
             id = CoreIds.number(person.getString("id")),
             name = person.optString("name"),

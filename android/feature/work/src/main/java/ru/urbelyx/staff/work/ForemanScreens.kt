@@ -141,6 +141,11 @@ fun ForemanQueueScreen(
     handovers: (@Composable () -> Unit)? = null,
     /** Отчёты с телефонов, которые ждут подтверждения или решения; null — таких нет. */
     reports: (@Composable () -> Unit)? = null,
+    /**
+     * Среди сигналов в [reports] идёт авария, принятая или нет: тогда они первые. После «Принять» место не меняется:
+     * переезд закрыл бы вопрос «Что устранено?» вместе с набранным.
+     */
+    alarmOpen: Boolean = false,
     /** Заявки отсутствующих, которые надо раздать; null — таких нет. */
     away: (@Composable () -> Unit)? = null,
     /** Первым выбором — «Все службы»; тогда в карточке видно, чья заявка. */
@@ -193,6 +198,9 @@ fun ForemanQueueScreen(
                 }
             }
         }
+        // Авария важнее передач и раздачи: ниже них её не видно без прокрутки.
+        val reportsSlot = reports?.let { slot -> @Composable { Column(Modifier.padding(horizontal = 16.dp)) { slot() } } }
+        if (reportsSlot != null && alarmOpen) item(key = "reports") { reportsSlot() }
         if (away != null) item(key = "away") { Column(Modifier.padding(horizontal = 16.dp)) { away() } }
         if (handovers != null) item(key = "handovers") { Column(Modifier.padding(horizontal = 16.dp)) { handovers() } }
         // Подсказки ИИ-инженера по заявкам подразделений: «Да / Нет» прямо из очереди.
@@ -205,7 +213,7 @@ fun ForemanQueueScreen(
                 }
             }
         }
-        if (reports != null) item(key = "reports") { Column(Modifier.padding(horizontal = 16.dp)) { reports() } }
+        if (reportsSlot != null && !alarmOpen) item(key = "reports") { reportsSlot() }
         if (departments.size > 1) item {
             val choices = if (allServices) listOf(ru.urbelyx.staff.network.StaffDepartment(ru.urbelyx.staff.network.ALL_SERVICES, ALL_SERVICES_TITLE)) + departments else departments
             QuickFilters(choices.map { it.name to null }, choices.indexOfFirst { it.id == selectedDepartmentId }.coerceAtLeast(0),

@@ -1,11 +1,17 @@
 package ru.urbelyx.staff.work
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasParent
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -101,6 +107,39 @@ class SignalScreenTest {
         assertEquals(listOf("d1"), ended)
     }
 
+    /** Аварий две, карточки меняются местами: о какой вопрос, должно быть видно в самом вопросе. */
+    @Test fun questionNamesTheEmergency() {
+        show(gas)
+        // Без окна вопрос стоит внутри карточки, а она сливает свои тексты: смотрим дерево до слияния.
+        compose.onNodeWithTag("signal_question_about", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("signal_resolve_g").performClick()
+        compose.onNode(hasText("ул. Учебная, 1") and hasParent(hasTestTag("signal_question_about")), useUnmergedTree = true).assertExists()
+        compose.onNode(hasText("№412", substring = true) and hasParent(hasTestTag("signal_question_about")), useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun questionStaysWhenTheNeighbourEnds() {
+        val water = gas.copy(id = "w", taskNumber = 413, title = "Потоп", address = "ул. Учебная, 2")
+        val shown = mutableStateOf(listOf(gas, water))
+        compose.setContent { Inline { SignalBlock("Сигналы", shown.value, SignalsState(null), SignalActions({ s, _, verdict -> ended += s.id; basis += verdict.basis }, {})) } }
+        compose.onNodeWithTag("signal_resolve_w").performClick()
+        compose.onNodeWithTag("signal_basis").performTextInput("Перекрыли стояк")
+        shown.value = listOf(water)
+        compose.waitForIdle()
+        compose.onNodeWithTag("signal_resolve_sure").performClick()
+        assertEquals(listOf("w"), ended)
+        assertEquals(listOf("Перекрыли стояк"), basis)
+    }
+
+    /** Отчёты и просрочки не прячут идущую аварию под «Ещё сигналов»; аварий больше трёх — видны все. */
+    @Test fun goingEmergenciesAreAlwaysShown() {
+        val taken = (1..4).map { gas.copy(id = "e$it", state = "accepted") }
+        val other = (1..3).map { gas.copy(id = "o$it", kind = "overdue", canConfirm = false) }
+        compose.setContent { Inline { Column(Modifier.verticalScroll(rememberScrollState())) { SignalBlock("Сигналы", SignalTexts.sorted(other + taken), SignalsState(null), SignalActions({ _, _, _ -> }, {}), onAll = {}) } } }
+        taken.forEach { compose.onNodeWithTag("signal_${it.id}").assertExists() }
+        compose.onNodeWithTag("signal_o1").assertDoesNotExist()
+        compose.onNodeWithText("Ещё сигналов: 3").assertExists()
+    }
+
     @Test fun changedDangersTakeTheQuestionAway() {
         val shown = mutableStateOf(gas.copy(dangersVersion = "v1"))
         compose.setContent { Inline { SignalCard(shown.value, busy = false, actions = SignalActions({ _, action, verdict -> pressed += action; ended += verdict.dangers; basis += verdict.basis }, {})) } }
@@ -136,7 +175,7 @@ class SignalScreenTest {
     @Test fun notAcceptedEmergenciesComeFirst() {
         val old = gas.copy(id = "old", kind = "overdue", openedAt = "2026-12-22T05:00:00Z")
         val taken = gas.copy(id = "taken", state = "accepted", openedAt = "2026-12-21T05:00:00Z")
-        assertEquals(listOf("g", "old", "taken"), SignalTexts.sorted(listOf(taken, old, gas)).map { it.id })
+        assertEquals("принятая авария выше непринятой просрочки", listOf("g", "taken", "old"), SignalTexts.sorted(listOf(taken, old, gas)).map { it.id })
         assertEquals("№412 · Запах газа · ЖЭУ-1 · обращений: 2", SignalTexts.meta(gas))
         assertEquals(listOf("59 мин.", "47 ч", "3 дн."), listOf(59L, 47 * 60L, 72 * 60L).map(SignalTexts::waiting))
     }

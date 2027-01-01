@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
@@ -55,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.urbelyx.staff.network.ApplicationDetails
 import ru.urbelyx.staff.network.FieldResult
+import ru.urbelyx.staff.network.WorkerApplication
 import ru.urbelyx.staff.offline.WorkerDraftEntity
 import ru.urbelyx.staff.offline.WorkerOutboxEntity
 import ru.urbelyx.staff.design.R
@@ -98,6 +103,8 @@ fun DetailScreen(
     savedAt: Long? = null,
     /** Слова по этой заявке застряли на телефоне: об опасности надо звонить. */
     wordsStuck: Boolean = false,
+    /** Аварии, которые назначили, пока открыта эта заявка. */
+    newAlarms: List<WorkerApplication> = emptyList(),
 ) {
     val task = details.application
     // Черновик другой заявки сюда попасть не должен: его текст ушёл бы в чужой отчёт.
@@ -128,7 +135,9 @@ fun DetailScreen(
     val sendReport = { onComplete(task.id, if (fieldWork != null && fieldResult != null) fieldReportText(fieldWork, fieldResult, report) else report, fieldResult, performedAt) }
     val overdue = StaffLanguage.isOverdue(task.dueAt) && workerTone(task) !in setOf(Tone.DONE, Tone.REVIEW)
     val queuedOps = queued.filter { it.applicationId == task.id }
-    Column(Modifier.fillMaxSize()) {
+    // Об аварии говорим и тому, кто печатает отчёт: строка встаёт над клавиатурой. Отступ под полосу навигации уже дал Scaffold.
+    val aboveKeyboard = if (newAlarms.isEmpty()) Modifier else Modifier.consumeWindowInsets(WindowInsets.navigationBars).imePadding()
+    Column(Modifier.fillMaxSize().then(aboveKeyboard)) {
     // Network and access state stay pinned above the scrolling card, visible at any scroll position.
     // С крупным шрифтом или под «Тревога не ушла» закреплённое закрыло бы всю заявку: тогда «Нет связи» прокручивается вместе с ней.
     val offlineText = stringResource(R.string.staff_offline_saved_data) + savedAt?.let { " Заявка показана на ${dataTime(it)}." }.orEmpty()
@@ -238,6 +247,7 @@ fun DetailScreen(
             }
         }
     }
+    if (newAlarms.isNotEmpty()) NewAlarmNote(newAlarms)
     PinnedMessages(error, notice, if (wordsStuck) ({ DangerByPhone(stuck = true, departmentPhone = task.departmentPhone) }) else null)
     // The main action stays at the thumb on the first screen; the rest of the card scrolls above it.
     when {

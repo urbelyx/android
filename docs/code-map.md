@@ -40,7 +40,7 @@
 | `WorkerApi.kt` | то же для исполнителя (`WorkerApplication`), номера операций | через `Core…` |
 | `CoreTasks.kt` | список, карточка и действия заявки, ожидание, выбор вида работ | `/tasks`, `/tasks/{id}/…` |
 | `CoreNewTask.kt` | новая заявка: дома, службы, виды работ | `/houses`, `/services`, `/work-types`, `/tasks` |
-| `CorePeople.kt` | сотрудники, доступность, отсутствия, передача заявок человека | `/people…`, `/absences`, `/tasks/workload` |
+| `CorePeople.kt` | сотрудники, доступность, занятость (отказ ядра ≠ «свободен»), отсутствия, передача заявок человека | `/people…`, `/absences`, `/tasks/workload` |
 | `StaffWorkers.kt` | модели сотрудника (`StaffWorkerCard`, `WorkerAbsence`) | |
 | `CoreAway.kt` | заявки отсутствующих и раздача | `/absences`, `/people`, `/tasks/workload` |
 | `CoreStandIns.kt` | замещения, порядок заместителей, полномочия | `/responsible`, `/stand-ins`, `/deputy-order`, `/delegations` |
