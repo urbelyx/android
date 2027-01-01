@@ -137,9 +137,10 @@ private const val EVERY_MS = 60_000L
 
 /** Пока очередь на экране, сведения об отсутствующих обновляются сами, как в панели. */
 @Composable
-internal fun KeepAway(on: Boolean, state: AwayState, source: () -> AwaySource, onSignedOut: (Exception) -> Unit) {
+internal fun KeepAway(on: Boolean, state: AwayState, source: () -> AwaySource, onSignedOut: (Exception) -> Unit, signInOpen: Boolean = true) {
     val owner = LocalLifecycleOwner.current
-    if (on) LaunchedEffect(owner, state.changes) {
+    // Вход подтвердили: спрашиваем заново сразу, а не через минуту.
+    if (on) LaunchedEffect(owner, state.changes, signInOpen) {
         while (true) {
             if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) state.held.load(onSignedOut, quiet = state.held.value != null || state.held.error != null) { source().held() }
             delay(EVERY_MS)

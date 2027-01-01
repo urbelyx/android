@@ -5,10 +5,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
@@ -48,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -139,9 +136,7 @@ fun DetailScreen(
     val sendReport = { onComplete(task.id, if (fieldWork != null && fieldResult != null) fieldReportText(fieldWork, fieldResult, report) else report, fieldResult, performedAt) }
     val overdue = StaffLanguage.isOverdue(task.dueAt) && workerTone(task) !in setOf(Tone.DONE, Tone.REVIEW)
     val queuedOps = queued.filter { it.applicationId == task.id }
-    // Об аварии говорим и тому, кто печатает отчёт: строка встаёт над клавиатурой. Отступ под полосу навигации уже дал Scaffold.
-    val aboveKeyboard = if (newAlarms.isEmpty() && !alarmHere) Modifier else Modifier.consumeWindowInsets(WindowInsets.navigationBars).imePadding()
-    Column(Modifier.fillMaxSize().then(aboveKeyboard)) {
+    Column(Modifier.fillMaxSize()) {
     // Network and access state stay pinned above the scrolling card, visible at any scroll position.
     // С крупным шрифтом или под «Тревога не ушла» закреплённое закрыло бы всю заявку: тогда «Нет связи» прокручивается вместе с ней.
     val offlineText = stringResource(R.string.staff_offline_saved_data) + savedAt?.let { " Заявка показана на ${dataTime(it)}." }.orEmpty()
@@ -150,7 +145,8 @@ fun DetailScreen(
         if (pinOffline) StaffMessage(offlineText, StatusTone.WARNING)
         if (accessRevoked) StaffMessage(stringResource(if (reported) R.string.staff_assignment_revoked_reported else R.string.staff_assignment_access_revoked), StatusTone.WARNING)
     }
-    LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).testTag("application_detail_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 14.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var listHeight by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LazyColumn(Modifier.weight(1f).fillMaxWidth().onSizeChanged { listHeight = it.height }.padding(horizontal = 16.dp).testTag("application_detail_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 14.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Ключ у каждого блока: иначе появившаяся выше «Опасность» сдвигает номера, форма отчёта собирается заново,
         // клавиатура закрывается, и набранное дальше в отчёт не попадает.
         item(key = "topic") {
@@ -220,7 +216,7 @@ fun DetailScreen(
             OutlinedTextField(
                 value = progressReport,
                 onValueChange = { progressReport = it.take(2000); onDraftChanged(progressReport, report) },
-                modifier = Modifier.fillMaxWidth().testTag("worker_progress_field"),
+                modifier = keepInView { listHeight }.fillMaxWidth().testTag("worker_progress_field"),
                 label = { Text(stringResource(R.string.staff_progress_message)) },
                 placeholder = { Text(stringResource(R.string.staff_progress_placeholder)) },
                 minLines = 2, maxLines = 4, shape = StaffFieldShape, colors = staffFieldColors(), readOnly = accessRevoked,
@@ -240,7 +236,7 @@ fun DetailScreen(
             OutlinedTextField(
                 value = report,
                 onValueChange = { report = it.take(2000); onDraftChanged(progressReport, report) },
-                modifier = Modifier.fillMaxWidth().testTag("worker_result_field"),
+                modifier = keepInView { listHeight }.fillMaxWidth().testTag("worker_result_field"),
                 label = { Text(if (fieldWork != null) "Комментарий (необязательно)" else stringResource(R.string.staff_completion_result)) },
                 placeholder = { Text(stringResource(R.string.staff_completion_placeholder)) },
                 minLines = 3, maxLines = 5, shape = StaffFieldShape, colors = staffFieldColors(),
@@ -253,9 +249,11 @@ fun DetailScreen(
             }
         }
     }
-    if (alarmHere) AlarmHereNote(details.dangers)
-    if (newAlarms.isNotEmpty()) NewAlarmNote(newAlarms)
-    PinnedMessages(error, notice, if (wordsStuck) ({ DangerByPhone(stuck = true, departmentPhone = task.departmentPhone) }) else null)
+    AlarmNotes(here = alarmHere, details.dangers, newAlarms)
+    // Отчёт уже сохранён: просьба отправить его больше не верна, остальное в сообщении (кому передали) остаётся.
+    PinnedMessages(if (reported) withoutReportAsk(error, stringResource(R.string.staff_revoke_draft_preserved)) else error,
+        // Рядом с аварией «отправлено» не показываем: вместе они закрыли бы поле отчёта.
+        notice.takeIf { !alarmHere && newAlarms.isEmpty() }, if (wordsStuck) ({ DangerByPhone(stuck = true, departmentPhone = task.departmentPhone) }) else null)
     // The main action stays at the thumb on the first screen; the rest of the card scrolls above it.
     when {
         canStart -> ActionBar(

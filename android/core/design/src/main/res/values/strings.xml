@@ -113,7 +113,7 @@
     <string name="staff_sync_checking">Проверяем результат</string>
     <string name="staff_sync_confirmed">Отправлено</string>
     <string name="staff_sync_conflict">Нужно проверить заявку</string>
-    <string name="staff_saved_offline_will_send">Нет связи. Действие сохранено на телефоне и отправится само, когда появится сеть.</string>
+    <string name="staff_saved_offline_will_send">Сервер не ответил. Действие сохранено на телефоне и отправится само, когда он ответит.</string>
     <string name="staff_sync_access_ended">Доступ завершён. Черновик сохранён на телефоне.</string>
     <string name="staff_sync_failed_saved">Не удалось отправить. Данные сохранены на телефоне.</string>
     <string name="staff_sync_line">Без подтверждения: %1$d · отправлено: %2$d</string>

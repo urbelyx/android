@@ -107,15 +107,18 @@ internal fun OwnWorkActions(
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (work != null) FieldResultForm(work, outcome, meter, seal, enabled = enabled,
                 onOutcome = { outcome = it }, onMeterReading = { meter = it }, onSealNumber = { seal = it })
-            StaffTextField(result, { result = it.take(RESULT_MAX); onDraft(result) }, if (work != null) "Комментарий (необязательно)" else "Что сделано", singleLine = false, minLines = 3,
-                modifier = Modifier.testTag("own_work_result"))
             PerformedAtRow(performedAt, enabled = enabled) { performedAt = it }
             if (photos != null) PhotoButtons(photos, enabled = enabled, ready = local.readyPhotos, failed = local.failedPhotos, problem = local.photoProblem)
             Text(stringResource(R.string.staff_report_does_not_close), color = p.muted, fontSize = 13.sp)
-            PrimaryButton("Отправить отчёт", onClick = {
-                finishing = false
-                onComplete(if (work != null && field != null) fieldReportText(work, field, result) else result.trim(), field, performedAt)
-            }, enabled = enabled && ready, modifier = Modifier.testTag("own_work_confirm"))
+            // Поле и кнопка рядом и последними: пока печатают, над клавиатурой видно и то и другое.
+            Column(keepInView(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                StaffTextField(result, { result = it.take(RESULT_MAX); onDraft(result) }, if (work != null) "Комментарий (необязательно)" else "Что сделано", singleLine = false, minLines = 3,
+                    modifier = Modifier.testTag("own_work_result"))
+                PrimaryButton("Отправить отчёт", onClick = {
+                    finishing = false
+                    onComplete(if (work != null && field != null) fieldReportText(work, field, result) else result.trim(), field, performedAt)
+                }, enabled = enabled && ready, modifier = Modifier.testTag("own_work_confirm"))
+            }
             TextButton(onClick = { finishing = false }) { Text("Отмена", color = p.muted) }
         }
     }

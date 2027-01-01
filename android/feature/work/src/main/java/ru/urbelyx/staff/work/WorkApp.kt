@@ -17,10 +17,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -609,6 +611,19 @@ fun WorkApp(
         ru.urbelyx.staff.offline.StaffCommandSyncWorker.enqueue(appContext, key, profile.id, appVersionName)
         scope.launch { sendOwnWork() }
     }
+    /** Отправить ждущее сразу, а не после паузы, которую очередь выжидает после неудачных попыток (ManualSync.kt). */
+    fun sendWaiting() {
+        val staffKey = staffProfileKey; val staffId = staffSession?.id; val workerKey = profileKey; val login = session?.login
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                if (staffId != null) {
+                    staffKey?.let { ru.urbelyx.staff.offline.StaffCommandSyncWorker.sendNow(appContext, it, staffId, appVersionName) }
+                    sendOwnWork()
+                }
+                else if (workerKey != null && login != null) WorkerOutboxSyncWorker.sendNow(appContext, workerKey, login)
+            }
+        }
+    }
     /** «Убрать» в шторке очереди. Открытая карточка тоже забывает отказанное действие, иначе предложила бы повторить его. */
     suspend fun removePending(operationId: String) {
         val staffKey = staffProfileKey?.takeIf { staffSession != null }
@@ -965,6 +980,7 @@ fun WorkApp(
     // Пока приложение на экране, сигналы и список работника перечитываются сами, сразу при возвращении и дальше по кругу;
     // в фоне о новом сообщают уведомления.
     val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    val networkBack = rememberNetworkBack()
     LaunchedEffect(token, readinessRefreshKey) {
         val activeToken = token ?: run { signals.clear(); return@LaunchedEffect }
         val pace = RefreshPace(SIGNALS_REFRESH_MS, SIGNALS_REFRESH_LONGEST_MS)
@@ -983,8 +999,16 @@ fun WorkApp(
                 else if (offlineMode || missedUpdates.pending) catchUp()
                 else { refreshListQuietly(); refreshQueueQuietly() }
             }
-            delay(pace.next(succeeded = !signals.stale && !offlineMode && !missedUpdates.pending))
+            val healthy = !signals.stale && !offlineMode && !missedUpdates.pending
+            val pause = pace.next(succeeded = healthy)
+            // Сеть вернулась: проверяем сразу, иначе «Нет связи» висело бы до конца паузы.
+            if (healthy) delay(pause) else if (kotlinx.coroutines.withTimeoutOrNull(pause) { networkBack.receive() } != null) pace.reset()
         }
+    }
+    // Ядро снова отвечает: сохранённое уходит сразу. Пауза очереди после каждой неудачи удваивается и тянулась бы ещё минуты.
+    LaunchedEffect(session?.login, profileKey, staffProfileKey, ownWorkKey) {
+        var silent = false
+        snapshotFlow { offlineMode || listStale }.collect { now -> if (silent && !now) sendWaiting(); silent = now }
     }
     fun showSignals(tab: SignalTab) {
         workersOpen = false; workerCard = null; foremanSelected = null; newTask.close(); sectionState.close(); panel.close(); area = StaffArea.WORK; error = null; notice = null
@@ -1804,7 +1828,7 @@ fun WorkApp(
     val workersOnScreen by rememberWorkersShown({ staffSession }, { workersOpen }, { area })
     KeepAway(on = staffSession?.hasModule(AWAY_SECTION) == true && staffApi != null && token != null && !offlineMode && area in setOf(StaffArea.HOME, StaffArea.WORK) && foremanSelected == null &&
         !workersOnScreen && signals.tab == null && !sectionState.isOpen && reports.open == null && !newTask.shownTo(staffSession?.id?.toString()) && !panel.shownTo(staffSession?.id?.toString()),
-        state = panel.away, source = { CoreAwaySource(staffApi!!, token!!) }, onSignedOut = ::applyUnauthorized)
+        state = panel.away, source = { CoreAwaySource(staffApi!!, token!!) }, onSignedOut = ::applyUnauthorized, signInOpen = signInProblem == null)
     val backStep = backStep(
         signedIn = session != null, syncSheetOpen = syncSheetOpen, menuOpen = drawerState.isOpen, showReadiness = showReadiness, area = area,
         staffApplicationOpen = foremanSelected != null, workersOpen = workersOnScreen && !(workersAreHome(staffSession) && workerCard == null), workerCardOpen = workerCard != null,
@@ -2038,7 +2062,8 @@ fun WorkApp(
                 offers.items.map { it.key }, queueRows, handoverInbox.map { it.id to it.state }, workersList.map { it.id },
                 reports.waiting.map { it.id }, reports.ofTask.map { it.id }, selected?.application?.status, foremanSelected?.let { it.status to it.priority },
                 error, notice, handoverNotice, offlineMode, wordsStuck, newAlarms.map { it.id }, alarmInOpenCard, panel.look(), houseNow.look())
-            Box(Modifier.fillMaxSize().padding(insets).settledTaps(screenKey, places)) {
+            // Клавиатура сжимает любой экран, а не закрывает его: поле, в котором печатают, и кнопка под ним остаются на виду.
+            Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding().settledTaps(screenKey, places)) {
                 androidx.compose.runtime.key(screenKey) { ru.urbelyx.staff.design.ui.FadeIn {
                 if (pendingAppUpdate != null) {
                     val update = pendingAppUpdate!!
@@ -2493,20 +2518,7 @@ fun WorkApp(
                 offline = offlineMode, stale = listStale, dataTime = dataAt?.let { dataTime(it) }, refusal = signInProblem,
                 rows = summary.items.map { item -> syncRow(item, numbers[item.applicationId], onAct = { actOnPending(item) }) { scope.launch { removePending(item.operationId) } } },
                 onDismiss = { syncSheetOpen = false },
-                onSend = {
-                    // Сразу, а не после паузы, которую очередь выжидает после неудачных попыток (ManualSync.kt).
-                    val staffKey = staffProfileKey; val staffId = staffSession?.id; val workerKey = profileKey; val login = session?.login
-                    scope.launch(Dispatchers.IO) {
-                        runCatching {
-                            if (staffId != null) {
-                                staffKey?.let { ru.urbelyx.staff.offline.StaffCommandSyncWorker.sendNow(appContext, it, staffId, appVersionName) }
-                                sendOwnWork()
-                            }
-                            else if (workerKey != null && login != null) WorkerOutboxSyncWorker.sendNow(appContext, workerKey, login)
-                        }
-                    }
-                    syncSheetOpen = false
-                },
+                onSend = { sendWaiting(); syncSheetOpen = false },
             )
         }
         }
