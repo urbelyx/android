@@ -2265,7 +2265,7 @@ fun WorkApp(
                             listKnown = foremanListScope == "$foremanDepartmentId:$queueFilter", listState = queueListState, offline = offlineMode,
                             allServices = seesAllServices(staffSession, foremanDepartments),
                             pendingReviews = pendingReviewOperations,
-                            reports = listSlot("Отчёты ждут"), alarmOpen = signals.mine.any { it.kind == "emergency" && it.state == "open" },
+                            reports = listSlot("Отчёты ждут"), alarmOpen = signals.mine.any { it.kind == "emergency" && it.state != "ended" },
                             away = if (awayNoteShown(panel.away, offlineMode)) ({ AwayNote(panel.away) { panel.open(staffSession!!.id.toString(), AWAY_SECTION) } }) else null,
                             aiSuggestions = aiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(), aiEnabled = !busy,
                             onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },

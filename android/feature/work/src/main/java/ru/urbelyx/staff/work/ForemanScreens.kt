@@ -141,7 +141,10 @@ fun ForemanQueueScreen(
     handovers: (@Composable () -> Unit)? = null,
     /** Отчёты с телефонов, которые ждут подтверждения или решения; null — таких нет. */
     reports: (@Composable () -> Unit)? = null,
-    /** Среди сигналов в [reports] есть авария, которую никто не принял: тогда они первые. */
+    /**
+     * Среди сигналов в [reports] идёт авария, принятая или нет: тогда они первые. После «Принять» место не меняется:
+     * переезд закрыл бы вопрос «Что устранено?» вместе с набранным.
+     */
     alarmOpen: Boolean = false,
     /** Заявки отсутствующих, которые надо раздать; null — таких нет. */
     away: (@Composable () -> Unit)? = null,
@@ -195,7 +198,7 @@ fun ForemanQueueScreen(
                 }
             }
         }
-        // Непринятая авария важнее передач и раздачи: ниже них её не видно без прокрутки.
+        // Авария важнее передач и раздачи: ниже них её не видно без прокрутки.
         val reportsSlot = reports?.let { slot -> @Composable { Column(Modifier.padding(horizontal = 16.dp)) { slot() } } }
         if (reportsSlot != null && alarmOpen) item(key = "reports") { reportsSlot() }
         if (away != null) item(key = "away") { Column(Modifier.padding(horizontal = 16.dp)) { away() } }
