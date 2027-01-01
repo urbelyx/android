@@ -74,7 +74,7 @@
 | `ResidentPrivacy.kt` | убирает данные жителя, когда заявка больше не у работника | |
 | `NewWorkNotifications.kt` | проверка нового и местные уведомления (`NewWorkCheckWorker`) | |
 | `CompletionPayload.kt`, `PhotoPrep.kt`, `EncryptedAttachmentStore.kt` | состав отчёта, сжатие снимка, шифрованные фото | |
-| `OfflineDatabaseKeyVault.kt`, `ManualSync.kt` | ключ базы, отправка по кнопке | |
+| `OfflineDatabaseKeyVault.kt`, `ManualSync.kt` | ключ базы; отправка по кнопке и случайная пауза перед повтором (`firstRetryPauseMs`) | |
 
 ## `core/push`
 

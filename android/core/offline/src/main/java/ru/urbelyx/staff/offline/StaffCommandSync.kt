@@ -219,7 +219,7 @@ class StaffCommandSyncWorker(context: Context, params: WorkerParameters) : Corou
             val request = OneTimeWorkRequestBuilder<StaffCommandSyncWorker>()
                 .setInputData(Data.Builder().putString(KEY_PROFILE, profileKey).putLong(KEY_USER, userId).putString(KEY_VERSION, appVersionName).build())
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, firstRetryPauseMs(), TimeUnit.MILLISECONDS)
                 .build()
             WorkManager.getInstance(context.applicationContext).enqueueUniqueWork("staff-commands-$profileKey", policy, request)
         }

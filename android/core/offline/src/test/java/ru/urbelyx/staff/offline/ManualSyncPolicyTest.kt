@@ -11,4 +11,7 @@ class ManualSyncPolicyTest {
     @Test fun nothingQueuedStartsNow() = assertEquals(ExistingWorkPolicy.REPLACE, manualSyncPolicy(emptyList()))
     @Test fun finishedWorkIsReplaced() = assertEquals(ExistingWorkPolicy.REPLACE, manualSyncPolicy(listOf(WorkInfo.State.SUCCEEDED, WorkInfo.State.FAILED)))
     @Test fun runningSyncIsNotInterrupted() = assertEquals(ExistingWorkPolicy.KEEP, manualSyncPolicy(listOf(WorkInfo.State.RUNNING)))
+
+    /** Повторы разных телефонов расходятся, но не раньше 30 секунд и не позже минуты. */
+    @Test fun firstRetryIsDifferentOnEachPhone() = assertEquals(listOf(30_000L, 45_000L, 60_000L), listOf(0.0, 0.5, 1.0).map(::firstRetryPauseMs))
 }
