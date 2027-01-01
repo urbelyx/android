@@ -98,6 +98,8 @@ fun DetailScreen(
     savedAt: Long? = null,
     /** Слова по этой заявке застряли на телефоне: об опасности надо звонить. */
     wordsStuck: Boolean = false,
+    /** Аварии, которые назначили, пока открыта эта заявка. */
+    newAlarms: List<WorkerApplication> = emptyList(),
 ) {
     val task = details.application
     // Черновик другой заявки сюда попасть не должен: его текст ушёл бы в чужой отчёт.
@@ -238,6 +240,7 @@ fun DetailScreen(
             }
         }
     }
+    if (newAlarms.isNotEmpty()) NewAlarmNote(newAlarms)
     PinnedMessages(error, notice, if (wordsStuck) ({ DangerByPhone(stuck = true, departmentPhone = task.departmentPhone) }) else null)
     // The main action stays at the thumb on the first screen; the rest of the card scrolls above it.
     when {

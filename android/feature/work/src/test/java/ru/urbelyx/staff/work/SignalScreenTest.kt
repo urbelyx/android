@@ -6,6 +6,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasParent
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -99,6 +102,28 @@ class SignalScreenTest {
         compose.onNodeWithTag("signal_resolve_sure").performClick()
         assertEquals(listOf(SignalAction.RESOLVE), pressed)
         assertEquals(listOf("d1"), ended)
+    }
+
+    /** Аварий две, карточки меняются местами: о какой вопрос, должно быть видно в самом вопросе. */
+    @Test fun questionNamesTheEmergency() {
+        show(gas)
+        compose.onNodeWithTag("signal_question_about").assertDoesNotExist()
+        compose.onNodeWithTag("signal_resolve_g").performClick()
+        compose.onNode(hasText("ул. Учебная, 1") and hasParent(hasTestTag("signal_question_about"))).assertExists()
+        compose.onNode(hasText("№412", substring = true) and hasParent(hasTestTag("signal_question_about"))).assertExists()
+    }
+
+    @Test fun questionStaysWhenTheNeighbourEnds() {
+        val water = gas.copy(id = "w", taskNumber = 413, title = "Потоп", address = "ул. Учебная, 2")
+        val shown = mutableStateOf(listOf(gas, water))
+        compose.setContent { Inline { SignalBlock("Сигналы", shown.value, SignalsState(null), SignalActions({ s, _, verdict -> ended += s.id; basis += verdict.basis }, {})) } }
+        compose.onNodeWithTag("signal_resolve_w").performClick()
+        compose.onNodeWithTag("signal_basis").performTextInput("Перекрыли стояк")
+        shown.value = listOf(water)
+        compose.waitForIdle()
+        compose.onNodeWithTag("signal_resolve_sure").performClick()
+        assertEquals(listOf("w"), ended)
+        assertEquals(listOf("Перекрыли стояк"), basis)
     }
 
     @Test fun changedDangersTakeTheQuestionAway() {

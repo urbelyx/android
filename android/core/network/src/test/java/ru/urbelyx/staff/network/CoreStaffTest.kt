@@ -155,6 +155,23 @@ class CoreStaffTest {
         assertTrue(absence.getString("endsAt").startsWith("2030-01-04T00:00:00"))
     }
 
+    /** Директору ядро занятость не отдаёт: «Свободен» и нули были бы неправдой. */
+    @Test
+    fun refusedWorkloadIsNotShownAsFree() {
+        val person = """{"id":"$PERSON","name":"Пётр","memberships":[{"serviceId":"$SERVICE"}],"active":true,"hasLogin":true}"""
+        val core = stub(mapOf(
+            "GET /people?active=true" to (200 to """{"items":[$person]}"""),
+            "GET /people?serviceId=$SERVICE&active=true" to (200 to """{"items":[$person]}"""),
+            "GET /tasks/workload?serviceId=$SERVICE" to (403 to """{"code":"forbidden","message":"Нет прав"}"""),
+        ))
+        val api = StaffMobileApi(ROOT) { core.open(it) }
+        api.me("c-refused")
+        for (worker in listOf(api.workers("c-refused", null).single(), api.workers("c-refused", CoreIds.number(SERVICE)).single())) {
+            assertTrue(worker.tasksHidden)
+            assertEquals("На связи", worker.statusLabel)
+        }
+    }
+
     /** Без выбранной службы и в карточке все были «Свободен», даже больной и занятый. */
     @Test
     fun workloadIsShownWithoutChosenService() {

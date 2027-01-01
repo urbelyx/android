@@ -294,6 +294,7 @@ fun WorkApp(
     fun noteSignIn(problem: String?) { signInProblem = problem; if (problem != null) { offlineMode = false; missedUpdates.missed() } }
     fun noteRefusal(failure: Exception) = noteSignIn(signInClosedText(failure))
     val quietRefresh = remember { QuietRefresh() }
+    var newAlarms by remember { mutableStateOf<List<WorkerApplication>>(emptyList()) }
     // Everything not yet confirmed by Core for this worker profile: the network chip and per-card «не отправлено».
     val pendingSummary by remember(profileKey) {
         profileKey?.let { offlineRepository.observePendingSummary(it) } ?: kotlinx.coroutines.flow.flowOf(ru.urbelyx.staff.offline.PendingSummary.Empty)
@@ -825,6 +826,14 @@ fun WorkApp(
     suspend fun refreshListQuietly() {
         val activeApi = api ?: return
         val activeToken = token ?: return
+        // Заявка открыта: список под ней не трогаем, но о новой аварии говорим. Не узнали — скажем в следующий раз.
+        val opened = selected?.application?.id
+        if (session != null && staffSession == null && opened != null && !offlineMode) {
+            val fresh = try { withContext(Dispatchers.IO) { activeApi.applications(activeToken) } }
+                catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
+            if (fresh != null && token == activeToken && selected?.application?.id == opened) newAlarms = alarmsSince(applications, fresh, opened)
+            return
+        }
         try {
             quietRefresh.run(
                 allowed = {
@@ -892,7 +901,7 @@ fun WorkApp(
     }
     // Заявку или отчёт закрыли: пока они были открыты, список не обновлялся.
     val workerListShown = selected == null && reports.open == null
-    LaunchedEffect(workerListShown) { quietRefresh.outdated(); if (workerListShown) refreshListQuietly() }
+    LaunchedEffect(workerListShown) { newAlarms = emptyList(); quietRefresh.outdated(); if (workerListShown) refreshListQuietly() }
     // Отправленное в фоне дошло до ядра: статусы на экране уже старые. Своё нажатие (busy) обновляет список само.
     // У сотрудника то же самое делает счётчик ждущих ниже.
     LaunchedEffect(deliveredInBackground) { if (deliveredInBackground > 0 && staffSession == null) { delay(500); catchUp() } }
@@ -1961,7 +1970,7 @@ fun WorkApp(
             val places = listOf(signals.mine.look(), signals.ofTask.look(), signals.list?.look(), signals.stale, signals.error, signals.notice,
                 offers.items.map { it.key }, queueRows, handoverInbox.map { it.id to it.state }, workersList.map { it.id },
                 reports.waiting.map { it.id }, reports.ofTask.map { it.id }, selected?.application?.status, foremanSelected?.let { it.status to it.priority },
-                error, notice, handoverNotice, offlineMode, wordsStuck, panel.look(), houseNow.look())
+                error, notice, handoverNotice, offlineMode, wordsStuck, newAlarms.map { it.id }, panel.look(), houseNow.look())
             Box(Modifier.fillMaxSize().padding(insets).settledTaps(screenKey, places)) {
                 androidx.compose.runtime.key(screenKey) { ru.urbelyx.staff.design.ui.FadeIn {
                 if (pendingAppUpdate != null) {
@@ -2256,7 +2265,7 @@ fun WorkApp(
                             listKnown = foremanListScope == "$foremanDepartmentId:$queueFilter", listState = queueListState, offline = offlineMode,
                             allServices = seesAllServices(staffSession, foremanDepartments),
                             pendingReviews = pendingReviewOperations,
-                            reports = listSlot("Отчёты ждут"),
+                            reports = listSlot("Отчёты ждут"), alarmOpen = signals.mine.any { it.kind == "emergency" && it.state == "open" },
                             away = if (awayNoteShown(panel.away, offlineMode)) ({ AwayNote(panel.away) { panel.open(staffSession!!.id.toString(), AWAY_SECTION) } }) else null,
                             aiSuggestions = aiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(), aiEnabled = !busy,
                             onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
@@ -2370,7 +2379,7 @@ fun WorkApp(
                                 onResume = { runWait("resume", { profile, seen, key -> offlineRepository.enqueueWait(profile, seen, null, "", "", "Продолжить ${seen.publicNumber}", key) }) { activeApi, activeToken, id, key -> activeApi.resumeTask(activeToken, id, key) } })
                         } },
                         failedPhotos = failedPhotos, readyPhotos = readyPhotos, photoProblem = photoProblem,
-                        savedAt = cardAt.takeIf { it > 0 }, wordsStuck = wordsStuck,
+                        savedAt = cardAt.takeIf { it > 0 }, wordsStuck = wordsStuck, newAlarms = newAlarms,
                     )
                     else -> when (area) {
                         StaffArea.HOME, StaffArea.WORK -> WorkerTasksScreen(

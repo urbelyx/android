@@ -27,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -71,7 +72,8 @@ internal fun SignalBlock(title: String, signals: List<StaffSignal>, state: Signa
         SectionTitle(title)
         SignalMessages(state.error, state.notice)
         val shown = if (inCard) signals else signals.take(SHOWN_ABOVE_LIST)
-        shown.forEach { SignalCard(it, state.busy, actions, inCard = inCard) }
+        // Без ключа вопрос и набранный текст жили бы у места в списке: закончился соседний сигнал, и они пропали бы.
+        shown.forEach { key(it.id) { SignalCard(it, state.busy, actions, inCard = inCard) } }
         if (onAll != null && signals.size > shown.size) SecondaryButton("Ещё сигналов: ${signals.size - shown.size}", onClick = onAll, height = 48.dp, modifier = Modifier.testTag("signal_more"))
     }
 }
@@ -182,6 +184,11 @@ private fun EndQuestion(signal: StaffSignal, basisState: MutableState<String>, t
         title = { Text(if (many) title.second else title.first, color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Аварий бывает несколько, и карточки меняются местами: о какой вопрос, видно в самом вопросе.
+                Column(Modifier.testTag("signal_question_about")) {
+                    Text(signal.address.ifBlank { signal.title }, color = p.ink, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+                    SignalTexts.meta(signal).takeIf { it.isNotBlank() }?.let { Text(it, color = p.muted, fontSize = 14.sp, lineHeight = 20.sp) }
+                }
                 Text(if (many) "Об остальном сигнал продолжится." else text, color = p.ink, fontSize = 15.sp, lineHeight = 21.sp)
                 if (many) signal.dangers.forEach { danger ->
                     val on = danger.id in chosen
