@@ -95,7 +95,7 @@
 | Сотрудники | `WorkersScreens.kt`, `AbsenceList.kt` (продлить, закончить, убрать отсутствие) |
 | Заявки отсутствующих | `AwayScreens.kt`, `AwayState.kt` |
 | Сигналы | `SignalScreens.kt`, `SignalsState.kt`, `SignalTexts.kt`, `SignalWorks.kt` и `SignalCrews.kt` («Кто делает») |
-| Отчёты | `ReportScreens.kt`, `ReportsState.kt`, `ReportTexts.kt`, `PhotoPicker.kt`, `CameraCaptureJournal.kt` |
+| Отчёты | `ReportScreens.kt`, `ReportsState.kt` (отчёт по заявке, которую забрали, берётся по номеру из очереди телефона), `ReportTexts.kt`, `PhotoPicker.kt`, `CameraCaptureJournal.kt` |
 | Разделы панели | `PanelScreen.kt`, `PanelState.kt` (`askServer`, `Loaded`): общая рамка, новый раздел добавлять через неё |
 | Жители и дома | `ResidentsScreens.kt`, `ResidentsState.kt`, `HouseNowBlock.kt`, `HouseNowTexts.kt`, `ResidentTalkCard.kt` |
 | Отключения | `OutagesScreens.kt`, `OutageForms.kt`, `OutagesState.kt`, `OutageTexts.kt` |

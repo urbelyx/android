@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
+import ru.urbelyx.staff.network.WorkerApiException
 import ru.urbelyx.staff.network.AccountCard
 import ru.urbelyx.staff.network.AccountLinks
 import ru.urbelyx.staff.network.AccountList
@@ -16,6 +17,10 @@ import ru.urbelyx.staff.network.HouseRecordLine
 import ru.urbelyx.staff.network.LinkDecision
 import ru.urbelyx.staff.network.LinkStatus
 import ru.urbelyx.staff.network.StaffMobileApi
+
+/** Не 404 и не 403: у них в разделах свои общие слова. */
+private const val HOUSE_CLOSED = 410
+private const val HOUSE_NOT_YOURS = "Карточка этого дома вам не открыта: он закреплён за другим участком или участок ему ещё не указан."
 
 /** Откуда «Жители» берут данные; в проверках подменяется. */
 internal interface ResidentsSource {
@@ -33,7 +38,10 @@ internal class CoreResidents(private val api: StaffMobileApi, private val token:
     override fun accounts(query: String, offset: Int) = api.findAccounts(token, query, offset)
     override fun account(id: String) = api.account(token, id)
     override fun houses(query: String) = api.findHouseCards(token, query)
-    override fun house(id: String) = api.houseCard(token, id)
+    override fun house(id: String) = try { api.houseCard(token, id) } catch (failure: WorkerApiException) {
+        // Поиск ядро ведёт по всем домам, а карточку отдаёт только своему участку: «не найдено» сбило бы с толку.
+        throw if (failure.status == 404) WorkerApiException(HOUSE_CLOSED, HOUSE_NOT_YOURS) else failure
+    }
     override fun records(houseId: String) = api.houseRecords(token, houseId)
     override fun chats(houseId: String) = api.houseChats(token, houseId)
     override fun links(status: LinkStatus) = api.accountLinks(token, status)

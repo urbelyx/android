@@ -38,6 +38,8 @@ internal class SignalsState(private val api: SignalsApi?) {
     var busy by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
     var notice by mutableStateOf<String?>(null); private set
+    /** О какой опасности сообщение: на приёмке аварии стоят над списком, остальные сигналы под ним. */
+    var aboutAlarm by mutableStateOf(false); private set
     private var noticeAt = 0L
     private var taskNumber: Long? = null
     /** Ключи нажатий, на которые ответ не пришёл: повтор уйдёт с тем же ключом и не выполнится дважды. */
@@ -91,7 +93,7 @@ internal class SignalsState(private val api: SignalsApi?) {
         if (busy) return
         val press = "${signal.id}:${action.path}:${signal.dangersVersion}:${verdict.dangers.joinToString(",")}:${verdict.basis}"
         val key = unanswered.getOrPut(press) { UUID.randomUUID().toString() }
-        busy = true; forgetMessage()
+        busy = true; forgetMessage(); aboutAlarm = SignalTexts.goingOn(signal)
         try {
             withContext(Dispatchers.IO) { source.act(token, signal.id, action, key, signal.dangersVersion, verdict) }
             unanswered.remove(press)

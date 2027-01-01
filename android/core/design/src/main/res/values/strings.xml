@@ -107,6 +107,7 @@
     <!-- Offline and synchronization states -->
     <string name="staff_offline_saved_data">Нет связи. Показаны сохранённые данные; новые действия сохраняются на телефоне.</string>
     <string name="staff_assignment_access_revoked">Заявка уже не у вас. Если вы успели сделать работу, отправьте отчёт: его разберёт начальник.</string>
+    <string name="staff_assignment_revoked_reported">Заявка уже не у вас. Ваш отчёт по ней сохранён.</string>
     <string name="staff_sync_pending">Ожидает отправки</string>
     <string name="staff_sync_sending">Отправляется</string>
     <string name="staff_sync_checking">Проверяем результат</string>
