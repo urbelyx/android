@@ -148,7 +148,7 @@ fun DetailScreen(
     val pinOffline = offline && !wordsStuck && LocalDensity.current.fontScale < 1.5f
     if (pinOffline || accessRevoked) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (pinOffline) StaffMessage(offlineText, StatusTone.WARNING)
-        if (accessRevoked) StaffMessage(stringResource(R.string.staff_assignment_access_revoked), StatusTone.WARNING)
+        if (accessRevoked) StaffMessage(stringResource(if (reported) R.string.staff_assignment_revoked_reported else R.string.staff_assignment_access_revoked), StatusTone.WARNING)
     }
     LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp).testTag("application_detail_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 14.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Ключ у каждого блока: иначе появившаяся выше «Опасность» сдвигает номера, форма отчёта собирается заново,

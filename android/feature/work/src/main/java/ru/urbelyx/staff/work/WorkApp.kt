@@ -1684,15 +1684,16 @@ fun WorkApp(
             else signals.mine.filterNot { signal -> signal.kind.startsWith(HANDOVER_SIGNAL) && handoverInbox.any { it.id == signal.subjectId } }
                 .filter { part == ListPart.ALL || SignalTexts.goingOn(it) == (part == ListPart.FIRST) }
         val reportList = if (part == ListPart.REST) null else reportsSlot(reportsTitle, reports.waiting)
-        // Сообщение о сделанном показываем один раз, в верхней части.
-        val message = part != ListPart.REST && (signals.notice != null || signals.error != null)
+        // Сообщение о сделанном показываем один раз и там, где нажали.
+        val messageHere = part == ListPart.ALL || signals.aboutAlarm == (part == ListPart.FIRST)
+        val message = messageHere && (signals.notice != null || signals.error != null)
         if (shown.isEmpty() && !message && reportList == null) return null
         val actions = SignalActions(signalActions.act) { signal ->
             val known = applications.firstOrNull { staffSession == null && it.id == signal.taskNumber && !signal.kind.startsWith("report_") }
             if (known != null) openWorkerTask(known) else signalActions.open(signal)
         }
         return { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SignalBlock("Сигналы", shown, signals, actions, onAll = if (staffSession != null) ({ showSignals(SignalTab.MINE) }) else null, messages = part != ListPart.REST)
+            SignalBlock("Сигналы", shown, signals, actions, onAll = if (staffSession != null) ({ showSignals(SignalTab.MINE) }) else null, messages = messageHere)
             reportList?.invoke()
         } }
     }
