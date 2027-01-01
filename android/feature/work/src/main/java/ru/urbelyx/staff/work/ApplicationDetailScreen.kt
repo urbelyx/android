@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.urbelyx.staff.network.ApplicationDetails
 import ru.urbelyx.staff.network.FieldResult
+import ru.urbelyx.staff.network.WorkerApplication
 import ru.urbelyx.staff.offline.WorkerDraftEntity
 import ru.urbelyx.staff.offline.WorkerOutboxEntity
 import ru.urbelyx.staff.design.R

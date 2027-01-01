@@ -162,11 +162,9 @@ internal class CorePeople(private val http: CoreHttp, private val tasks: CoreTas
 
         fun of(person: JSONObject): JSONObject? = rows[person.getString("id")]
 
-        /** Строки нет, потому что ядро отказало по всем его службам. Хоть одна ответила — человек просто не исполнитель. */
-        fun unknown(person: JSONObject, service: String? = null): Boolean {
-            val about = (service?.let(::listOf) ?: servicesOf(person)).filter { it in asked }
-            return of(person) == null && about.isNotEmpty() && about.all { it in refused }
-        }
+        /** Строки нет, и ни одна его служба не ответила: отказ или служб у человека нет. Хоть одна ответила — он просто не исполнитель. */
+        fun unknown(person: JSONObject, service: String? = null): Boolean =
+            of(person) == null && (service?.let(::listOf) ?: servicesOf(person)).all { it in refused }
     }
 
     /** null — занятость этой службы человеку не показывают. Обрыв связи не прячем: иначе все выглядели бы свободными. */
