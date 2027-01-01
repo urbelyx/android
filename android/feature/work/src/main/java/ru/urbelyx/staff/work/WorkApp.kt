@@ -474,12 +474,17 @@ fun WorkApp(
         withContext(Dispatchers.IO) { runCatching { offlineRepository.forgetSignedOut() } }
     }
     fun applyUnauthorized(failure: Exception) {
+        // Работу прервали (экран сменился, начали новый запрос): это не отказ, показывать человеку нечего.
+        if (failure is CancellationException) throw failure
         if (failure is WorkerApiException && failure.status == 401) {
             scope.launch { forgetSignedOut() }
             vault.clear(); token = null; session = null; staffSession = null; applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap(); handoverInbox = emptyList(); handoverNotice = null;
             foremanSelected = null; selected = null; area = StaffArea.HOME; sectionState.close(); panel.clear()
             notice = null; error = appContext.getString(R.string.staff_error_session)
         } else {
+            // Не ответ ядра и не связь, значит, сбой в самом приложении: в журнал телефона идёт место, без текста и данных.
+            if (failure !is WorkerApiException && failure !is IOException)
+                android.util.Log.w("UrbelyxAction", failure.javaClass.name + failure.stackTrace.take(12).joinToString("") { "\n  at $it" })
             // Телефон ещё не подтверждён или нужен код: «нет права» сбило бы с толку, у ядра готовое объяснение.
             noteRefusal(failure)
             error = signInProblem

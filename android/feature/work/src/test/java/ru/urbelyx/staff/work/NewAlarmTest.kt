@@ -1,9 +1,18 @@
 package ru.urbelyx.staff.work
 
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -12,6 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import ru.urbelyx.staff.design.ui.StaffUiTheme
+import ru.urbelyx.staff.network.ApplicationDetails
 import ru.urbelyx.staff.network.StaffPriority
 import ru.urbelyx.staff.network.WorkerApplication
 
@@ -47,6 +57,25 @@ class NewAlarmTest {
     @Test fun noteAboutTheOpenTaskNamesTheDanger() {
         compose.setContent { StaffUiTheme { AlarmHereNote(listOf("газ (подвал)")) } }
         compose.onNodeWithText("По этой заявке авария. Опасность: газ (подвал). Подробности вверху заявки, набранный текст на месте.").assertExists()
+    }
+
+    /** Авария встаёт над отчётом, который печатают: клавиатура остаётся, следующие буквы попадают в него же. */
+    @Test fun alarmDoesNotInterruptTyping() {
+        val opened = task(9, status = "in_progress")
+        var details by mutableStateOf(ApplicationDetails(opened, emptyList()))
+        var alarm by mutableStateOf(false)
+        compose.setContent { StaffUiTheme {
+            DetailScreen(details, busy = false, error = null, notice = null, onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _ -> }, draft = null, queued = emptyList(),
+                attachmentCount = 0, offline = false, onDraftChanged = { _, _ -> }, onPhotosSelected = { _, _ -> }, createCameraCaptureUri = { null }, cleanupCameraCapture = {}, alarmHere = alarm)
+        } }
+        val field = compose.onNodeWithTag("worker_result_field")
+        field.performScrollTo().performClick(); field.performTextInput("Перекрыл")
+        field.assertIsFocused()
+        compose.runOnIdle { details = ApplicationDetails(opened.copy(priority = StaffPriority.EMERGENCY), emptyList(), listOf("газ")); alarm = true }
+        compose.onNodeWithTag("task_dangers", useUnmergedTree = true).assertExists()
+        field.assertIsFocused()
+        field.performTextInput(" стояк")
+        field.assertTextContains("Перекрыл стояк")
     }
 
     private fun queue(alarmOpen: Boolean) = compose.setContent { StaffUiTheme {
