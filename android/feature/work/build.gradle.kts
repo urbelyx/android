@@ -57,6 +57,6 @@ tasks.withType<Test>().configureEach {
 tasks.withType<Test>().configureEach {
     failFast = true
     // При первом отказе печатаем потоки машины проверок: кто занят.
-    doFirst { Thread { Thread.sleep(150_000); runCatching { ProcessBuilder("sh", "-c", "for p in $(jps -l | grep -i GradleWorkerMain | cut -d' ' -f1); do echo DUMP $p; jstack $p | grep -A60 'Test worker\\|Main Thread\\|SDK '; top -b -n1 | head -15; free -m; done").inheritIO().start() } }.apply { isDaemon = true }.start() }
+    doFirst { Thread { Thread.sleep(150_000); runCatching { ProcessBuilder("sh", "-c", "for p in $(jps -l | grep -i GradleWorkerMain | cut -d' ' -f1); do echo DUMP \$p; jstack \$p | grep -A60 'Test worker\\|Main Thread\\|SDK '; top -b -n1 | head -15; free -m; done").inheritIO().start() } }.apply { isDaemon = true }.start() }
     testLogging { events("started", "failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
