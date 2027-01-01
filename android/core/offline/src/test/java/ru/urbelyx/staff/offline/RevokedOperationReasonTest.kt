@@ -25,9 +25,9 @@ class RevokedOperationReasonTest {
     @Test fun plainNotFoundKeepsOldText() {
         val failure = WorkerApiException(404, "Заявка недоступна этому аккаунту.", "not_found")
         assertFalse(failure.isApplicationTransferred)
-        assertEquals("Заявка недоступна текущему профилю; проверьте назначение", revokedOperationReason(failure))
+        assertEquals("Заявка больше не ваша или закрыта. Уточните у мастера.", revokedOperationReason(failure))
     }
 
     @Test fun olderCoreWithoutCodeKeepsOldText() =
-        assertEquals("Заявка недоступна текущему профилю; проверьте назначение", revokedOperationReason(WorkerApiException(404, "x")))
+        assertEquals("Заявка больше не ваша или закрыта. Уточните у мастера.", revokedOperationReason(WorkerApiException(404, "x")))
 }

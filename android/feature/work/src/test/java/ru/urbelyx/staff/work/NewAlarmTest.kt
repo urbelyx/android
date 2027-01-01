@@ -1,0 +1,47 @@
+package ru.urbelyx.staff.work
+
+import androidx.compose.material3.Text
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import ru.urbelyx.staff.design.ui.StaffUiTheme
+import ru.urbelyx.staff.network.StaffPriority
+import ru.urbelyx.staff.network.WorkerApplication
+
+/** Новая авария заметна, что бы ни было открыто: у работника в чужой карточке, у начальника над передачами. Данные выдуманные. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h1600dp-xxhdpi")
+class NewAlarmTest {
+    @get:Rule val compose = createComposeRule()
+
+    private fun task(id: Long, priority: String = StaffPriority.NORMAL, status: String = "new") =
+        WorkerApplication(id, "№$id", "Течь", priority, status, "ул. Учебная, $id", "", "", "", "", "", "", "", "")
+
+    @Test fun onlyNewAlarmsOfOtherTasks() {
+        val known = listOf(task(1), task(2, StaffPriority.EMERGENCY), task(3))
+        val fresh = listOf(task(1, StaffPriority.EMERGENCY), task(2, StaffPriority.EMERGENCY_CONFIRMED), task(3, StaffPriority.EMERGENCY), task(4, StaffPriority.EMERGENCY),
+            task(5), task(6, StaffPriority.EMERGENCY, "awaiting_review"))
+        assertEquals("открытая, известная, обычная и сданная не в счёт", listOf(3L, 4L), alarmsSince(known, fresh, opened = 1).map { it.id })
+    }
+
+    @Test fun noteNamesTheAlarm() {
+        compose.setContent { StaffUiTheme { NewAlarmNote(listOf(task(7), task(8))) } }
+        compose.onNodeWithText("Вам назначена авария №7: ул. Учебная, 7. И ещё: 1. Вернитесь в список, набранный текст сохранится.").assertExists()
+    }
+
+    private fun queue(alarmOpen: Boolean) = compose.setContent { StaffUiTheme {
+        ForemanQueueScreen(applications = emptyList(), departments = emptyList(), selectedDepartmentId = null, loading = false, error = null, onDepartmentSelected = {}, onRefresh = {}, onSelect = {},
+            handovers = { Text("Передачи") }, reports = { Text("Сигналы") }, alarmOpen = alarmOpen)
+    } }
+    private fun top(text: String) = compose.onNodeWithText(text).getUnclippedBoundsInRoot().top
+
+    @Test fun openAlarmStandsAboveHandovers() { queue(alarmOpen = true); assertTrue(top("Сигналы") < top("Передачи")) }
+    @Test fun withoutAlarmTheOrderIsTheSame() { queue(alarmOpen = false); assertTrue(top("Сигналы") > top("Передачи")) }
+}

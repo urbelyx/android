@@ -351,4 +351,4 @@ internal fun revokedOperationReason(failure: WorkerApiException, kind: String = 
             WorkerOfflineRepository.KIND_WAIT, WorkerOfflineRepository.KIND_RESUME -> " Откладывать её больше не нужно."
             else -> " Ваш отчёт не отправлен и сохранён на телефоне."
         }
-    else "Заявка недоступна текущему профилю; проверьте назначение"
+    else "Заявка больше не ваша или закрыта. Уточните у мастера."
