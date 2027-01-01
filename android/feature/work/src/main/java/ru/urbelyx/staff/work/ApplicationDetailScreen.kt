@@ -107,6 +107,8 @@ fun DetailScreen(
     newAlarms: List<WorkerApplication> = emptyList(),
     /** Авария началась по этой самой заявке, пока она открыта: пометка стоит вверху, а человек может печатать отчёт внизу. */
     alarmHere: Boolean = false,
+    /** Заявка уже не у работника, а его отчёт по ней сохранён: второй ядро не возьмёт, начинать тоже нечего. */
+    reported: Boolean = false,
 ) {
     val task = details.application
     // Черновик другой заявки сюда попасть не должен: его текст ушёл бы в чужой отчёт.
@@ -129,9 +131,9 @@ fun DetailScreen(
     }
     val photoPicker = rememberPhotoPicker(task.id, createCameraCaptureUri, takePendingCameraCapture, onPhotosSelected)
     val p = staffPalette
-    val canReport = task.status in setOf("new", "in_progress", "needs_clarification") && task.completionReportState != "awaiting_review"
+    val canReport = !reported && task.status in setOf("new", "in_progress", "needs_clarification") && task.completionReportState != "awaiting_review"
     // «Начать» уже нажато и ждёт связи: второй раз не предлагаем, что оно ждёт, видно в строке отправки.
-    val canStart = task.status in setOf("new", "needs_clarification") && queued.none { it.applicationId == task.id && it.kind == "START" && it.state in setOf("PENDING", "SENDING", "UNKNOWN") }
+    val canStart = !reported && task.status in setOf("new", "needs_clarification") && queued.none { it.applicationId == task.id && it.kind == "START" && it.state in setOf("PENDING", "SENDING", "UNKNOWN") }
     // Заявка уже не у работника: действия с ней закрыты, но отчёт о сделанном он сдать может — решит ответственный.
     val reportReady = !busy && if (fieldWork != null) fieldResult != null && fieldResult.missing(fieldWork) == null else report.trim().length >= 5
     val sendReport = { onComplete(task.id, if (fieldWork != null && fieldResult != null) fieldReportText(fieldWork, fieldResult, report) else report, fieldResult, performedAt) }

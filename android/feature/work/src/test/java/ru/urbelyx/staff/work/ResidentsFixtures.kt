@@ -37,7 +37,7 @@ internal class FakeResidents : ResidentsSource {
         listOf(AccountMeter("m1", "Холодная вода", "000111", "2029-06-01", true, "125", "2029-12-20"), AccountMeter("m2", "Электричество", "000222", "2035-06-01", false, null, null)),
         tasks, "pending", null,
     ))
-    override fun houses(query: String) = answer("houses $query", listOf(HouseChoice("h1", "ул. Учебная, 15"), HouseChoice("h2", "ул. Учебная, 15А")))
+    override fun houses(query: String) = answer("houses $query", listOf(HouseChoice("h1", "ул. Учебная, 15", "s1"), HouseChoice("h2", "ул. Учебная, 15А", "s1")))
     override fun house(id: String) = answer("house $id", HouseCard("h1", "ул. Учебная, 15", "ЖЭУ-1", 5, 4, 1978, 80, 6, 54_321.0, 12, 2, tasks))
     override fun records(houseId: String) = answer("records $houseId", listOf(HouseRecordLine("Учебная 15", "наш раздел", true), HouseRecordLine("Учебная 15", "Соседняя организация, управляет домами", false)))
     override fun chats(houseId: String) = answer("chats $houseId", listOf(HouseChatInfo("c", "Учебная 15", listOf(HouseTopic("x", "Пахнет газом во втором подъезде", true, 3, "заявка №41", "2030-01-02T10:00:00Z")))))

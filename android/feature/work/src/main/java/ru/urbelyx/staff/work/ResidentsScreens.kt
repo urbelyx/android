@@ -139,7 +139,7 @@ private fun LazyListScope.houses(panel: PanelState, state: ResidentsState) {
     when {
         found == null -> hint(state, state.houses, "Найдите дом", "Наберите улицу и номер дома.")
         found.result.isEmpty() -> item(key = "empty") { EmptyState("Не нашли", "Проверьте улицу и номер дома.", Modifier.testTag("residents_empty")) }
-        else -> items(found.result, key = { it.id }) { house -> PlaceRow(house.address, null, "house_${house.id}") { panel.show(PanelCard(PanelPage.HOUSE, house.id)) } }
+        else -> items(found.result, key = { it.id }) { house -> PlaceRow(house.address, if (house.serviceId == null) "Участок не указан" else null, "house_${house.id}") { panel.show(PanelCard(PanelPage.HOUSE, house.id)) } }
     }
 }
 

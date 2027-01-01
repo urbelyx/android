@@ -22,6 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import ru.urbelyx.staff.design.ui.StaffUiTheme
 import ru.urbelyx.staff.network.ApplicationDetails
+import ru.urbelyx.staff.network.ForemanApplication
 import ru.urbelyx.staff.network.StaffPriority
 import ru.urbelyx.staff.network.WorkerApplication
 
@@ -86,4 +87,42 @@ class NewAlarmTest {
 
     @Test fun openAlarmStandsAboveHandovers() { queue(alarmOpen = true); assertTrue(top("Сигналы") < top("Передачи")) }
     @Test fun withoutAlarmTheOrderIsTheSame() { queue(alarmOpen = false); assertTrue(top("Сигналы") > top("Передачи")) }
+
+    private fun staff(id: Long, priority: String, status: String = "new") = ForemanApplication(id = id, publicNumber = "№$id", status = status, priority = priority, topic = "Тема $id", address = "ул. Учебная, $id",
+        description = "", createdAt = "", updatedAt = "", dueAt = "2030-01-01T10:00:00Z", departmentId = 1, departmentName = "ЖЭУ-1", assigneeUserId = null, assigneeName = "", completionReportState = "")
+
+    /** Мастеру сигнала об аварии не шлют: сама заявка с газом стоит выше «Не взяли в работу», остальные на своём месте. */
+    @Test fun masterSeesTheAlarmAboveOtherSignals() {
+        compose.setContent { StaffUiTheme {
+            ForemanQueueScreen(applications = listOf(staff(1, StaffPriority.NORMAL), staff(2, StaffPriority.EMERGENCY)), departments = emptyList(), selectedDepartmentId = null, loading = false, error = null,
+                onDepartmentSelected = {}, onRefresh = {}, onSelect = {}, reports = { Text("Не взяли в работу") })
+        } }
+        assertTrue(top("Тема 2") < top("Не взяли в работу"))
+        assertTrue(top("Не взяли в работу") < top("Тема 1"))
+    }
+
+    /** Приёмка: над отчётами только аварии, остальные сигналы под ними и ничего не показано дважды. */
+    @Test fun reviewListStandsAboveOtherSignals() {
+        compose.setContent { StaffUiTheme {
+            ForemanQueueScreen(applications = listOf(staff(3, StaffPriority.NORMAL, "awaiting_review")), departments = emptyList(), selectedDepartmentId = null, loading = false, error = null,
+                onDepartmentSelected = {}, onRefresh = {}, onSelect = {}, filter = "awaiting_review", showDispatchFilters = true, alarmOpen = true,
+                reports = { Text("Все сигналы") }, reviewTop = { Text("Авария идёт") }, reviewRest = { Text("Просрочено") })
+        } }
+        assertTrue(top("Авария идёт") < top("Тема 3"))
+        assertTrue(top("Тема 3") < top("Просрочено"))
+        compose.onNodeWithText("Все сигналы").assertDoesNotExist()
+    }
+
+    /** Заявку забрали, отчёт по ней сохранён: второй не примут, кнопок нет. */
+    @Test fun nothingToSendAfterTheReportOnATakenTask() {
+        var reported by mutableStateOf(false)
+        compose.setContent { StaffUiTheme {
+            DetailScreen(ApplicationDetails(task(10), emptyList()), busy = false, error = null, notice = null, onBack = {}, onStart = {}, onProgress = { _, _ -> }, onComplete = { _, _, _, _ -> }, draft = null,
+                queued = emptyList(), attachmentCount = 0, offline = false, accessRevoked = true, onDraftChanged = { _, _ -> }, onPhotosSelected = { _, _ -> }, createCameraCaptureUri = { null },
+                cleanupCameraCapture = {}, reported = reported)
+        } }
+        compose.onNodeWithTag("worker_submit_report").assertExists()
+        compose.runOnIdle { reported = true }
+        listOf("worker_submit_report", "worker_start", "worker_result_field").forEach { compose.onNodeWithTag(it).assertDoesNotExist() }
+    }
 }

@@ -1675,11 +1675,12 @@ fun WorkApp(
                                 }
 }
     /** Над списком заявок: сначала сигналы, потом отчёты. Свой отчёт работник видит в «Отчётах» — второй раз о нём не пишем. */
-    fun listSlot(reportsTitle: String): (@Composable () -> Unit)? {
+    fun listSlot(reportsTitle: String, part: ListPart = ListPart.ALL): (@Composable () -> Unit)? {
         // Передача с кнопками уже стоит в списке передач: сигнал о ней рядом был бы повтором.
         val shown = if (staffSession == null) signals.mine.filter { it.kind != "report_confirm" }
             else signals.mine.filterNot { signal -> signal.kind.startsWith(HANDOVER_SIGNAL) && handoverInbox.any { it.id == signal.subjectId } }
-        val reportList = reportsSlot(reportsTitle, reports.waiting)
+                .filter { part == ListPart.ALL || SignalTexts.goingOn(it) == (part == ListPart.FIRST) }
+        val reportList = if (part == ListPart.REST) null else reportsSlot(reportsTitle, reports.waiting)
         val message = signals.notice != null || signals.error != null
         if (shown.isEmpty() && !message && reportList == null) return null
         val actions = SignalActions(signalActions.act) { signal ->
@@ -2327,6 +2328,7 @@ fun WorkApp(
                             allServices = seesAllServices(staffSession, foremanDepartments),
                             pendingReviews = pendingReviewOperations,
                             reports = listSlot("Отчёты ждут"), alarmOpen = signals.mine.any(SignalTexts::goingOn),
+                            reviewTop = listSlot("Отчёты ждут", ListPart.FIRST), reviewRest = listSlot("", ListPart.REST),
                             away = if (awayNoteShown(panel.away, offlineMode)) ({ AwayNote(panel.away) { panel.open(staffSession!!.id.toString(), AWAY_SECTION) } }) else null,
                             aiSuggestions = aiSuggestions, pendingAiIds = pendingAiDecisions.map { it.suggestionId }.toSet(), aiEnabled = !busy,
                             onAiDecide = { suggestion, accept -> scope.launch { decideAiSuggestion(suggestion, accept) } },
@@ -2432,6 +2434,7 @@ fun WorkApp(
                             ResidentTalkCard(talk, enabled = true, loadPhoto = { photoId, small -> api!!.residentPhoto(token!!, selected!!.application.id, photoId, small) }, onRead = null)
                         } },
                         reports = reportsSlot("Отчёты по заявке", reports.ofTask),
+                        reported = selectedAssignmentState != "ACTIVE" && reports.ofTask.any { it.authorId == reportUser && it.state in SETTLED_REPORTS },
                         waiting = selected!!.application.takeIf { selectedAssignmentState == "ACTIVE" && canWait(it.status, it.priority) }?.let { task -> @Composable {
                             val waitingDecision = pendingSummary.decisionFor(task.id)?.takeIf { !busy }
                             waitingDecision?.takeIf { it.label.isNotBlank() }?.let { DecisionWaiting(it) }
@@ -2675,6 +2678,9 @@ internal fun lostConnection(failure: Exception, staff: Boolean): Boolean = staff
 
 /** Закрыт сам вход (телефон не подтверждён, нужен новый пароль): ядро говорит, что делать. Остальные отказы — null. */
 internal fun signInClosedText(failure: Exception): String? = (failure as? WorkerApiException)?.takeIf { it.signInClosed }?.message?.takeIf { it.isNotBlank() }
+
+/** Что из сигналов и отчётов показать над списком: всё, только аварии с отчётами или остальные сигналы. */
+private enum class ListPart { ALL, FIRST, REST }
 
 private val INTERNAL_ID = Regex("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 

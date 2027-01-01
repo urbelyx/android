@@ -146,6 +146,9 @@ fun ForemanQueueScreen(
      * переезд закрыл бы вопрос «Что устранено?» вместе с набранным.
      */
     alarmOpen: Boolean = false,
+    /** На приёмке список важнее сигналов: над ним только аварии, отчёты с телефонов и передачи, остальные сигналы под ним. */
+    reviewTop: (@Composable () -> Unit)? = null,
+    reviewRest: (@Composable () -> Unit)? = null,
     /** Заявки отсутствующих, которые надо раздать; null — таких нет. */
     away: (@Composable () -> Unit)? = null,
     /** Первым выбором — «Все службы»; тогда в карточке видно, чья заявка. */
@@ -182,6 +185,38 @@ fun ForemanQueueScreen(
     // Иначе она съезжала, и второе касание попадало на «Подтвердить аварию» в сигнале выше.
     // Новая вкладка открывается с начала, там это место не нужно: короткий список пролистывался бы до пустого экрана.
     var serviceChosen by remember(filter) { mutableStateOf(false) }
+    val card: @Composable (ForemanApplication) -> Unit = { item ->
+        val here = rightsIn?.invoke(item.departmentId)
+        val assignable = canAssign && (here == null || "application.update" in here) && item.assigneeUserId == null && open(item) && item.status != "closed"
+        val reviewable = canReview && (here == null || "application.completion_review" in here) && foremanTone(item) == Tone.REVIEW
+        ForemanApplicationCard(item, showService = allServices && selectedDepartmentId == ru.urbelyx.staff.network.ALL_SERVICES, onClick = { onSelect(item) }, action = when {
+            // Как в панели: сначала вид работ, от него зависят служба и срок. Без связи его не выбрать, назначить можно.
+            assignable && item.needsWorkType && !offline -> ({ CardButton(CHOOSE_WORK_TYPE, Icons.Filled.Build, primary = true, tag = "foreman_classify_inline_${item.id}") { onSelect(item) } })
+            assignable -> ({ CardButton("Назначить", Icons.Filled.PersonAdd, primary = true, tag = "foreman_assign_inline_${item.id}") { onAssign(item) } })
+            reviewable -> ({ CardButton("Проверить отчёт", Icons.Filled.CheckCircle, primary = true, tag = "foreman_review_inline_${item.id}") { onSelect(item) } })
+            else -> null
+        })
+    }
+    val lifted = if (alarmOpen || reviewing || (reports == null && away == null && handovers == null && aiSuggestions.isEmpty())) emptyList()
+        else shown.filter { StaffPriority.isEmergency(it.priority) && foremanTone(it) != Tone.DONE }
+    val reportsSlot = reports?.let { slot -> @Composable { Column(Modifier.padding(horizontal = 16.dp)) { slot() } } }
+    /** Всё, что ждёт решения, но не авария: над списком, а на приёмке под ним. */
+    fun androidx.compose.foundation.lazy.LazyListScope.below() {
+        if (away != null) item(key = "away") { Column(Modifier.padding(horizontal = 16.dp)) { away() } }
+        if (handovers != null && !reviewing) item(key = "handovers") { Column(Modifier.padding(horizontal = 16.dp)) { handovers() } }
+        // Подсказки ИИ-инженера по заявкам подразделений: «Да / Нет» прямо из очереди.
+        if (aiSuggestions.isNotEmpty()) item {
+            Column(Modifier.padding(horizontal = 16.dp).testTag("ai_suggestions"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Подсказки ИИ-инженера · ${aiSuggestions.size}", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                aiSuggestions.forEach { suggestion ->
+                    AiSuggestionCard(suggestion, pending = suggestion.id in pendingAiIds, enabled = aiEnabled,
+                        onAccept = { onAiDecide(suggestion, true) }, onReject = { onAiDecide(suggestion, false) }, onOpenApplication = { onAiOpen(suggestion) })
+                }
+            }
+        }
+        if (reviewing && reviewRest != null) item(key = "review_rest") { Column(Modifier.padding(horizontal = 16.dp)) { reviewRest() } }
+        else if (reportsSlot != null && !alarmOpen && !(reviewing && reviewTop != null)) item(key = "reports") { reportsSlot() }
+    }
     LazyColumn(Modifier.fillMaxSize().settledTaps(listOf(filter, localTab, selectedDepartmentId), shown.rows()).testTag("foreman_queue"), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.testTag("foreman_summary")) {
@@ -198,27 +233,20 @@ fun ForemanQueueScreen(
                 }
             }
         }
-        // Авария важнее передач и раздачи: ниже них её не видно без прокрутки.
-        val reportsSlot = reports?.let { slot -> @Composable { Column(Modifier.padding(horizontal = 16.dp)) { slot() } } }
-        if (reportsSlot != null && alarmOpen) item(key = "reports") { reportsSlot() }
-        if (away != null) item(key = "away") { Column(Modifier.padding(horizontal = 16.dp)) { away() } }
-        if (handovers != null) item(key = "handovers") { Column(Modifier.padding(horizontal = 16.dp)) { handovers() } }
-        // Подсказки ИИ-инженера по заявкам подразделений: «Да / Нет» прямо из очереди.
-        if (aiSuggestions.isNotEmpty()) item {
-            Column(Modifier.padding(horizontal = 16.dp).testTag("ai_suggestions"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Подсказки ИИ-инженера · ${aiSuggestions.size}", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                aiSuggestions.forEach { suggestion ->
-                    AiSuggestionCard(suggestion, pending = suggestion.id in pendingAiIds, enabled = aiEnabled,
-                        onAccept = { onAiDecide(suggestion, true) }, onReject = { onAiDecide(suggestion, false) }, onOpenApplication = { onAiOpen(suggestion) })
-                }
-            }
-        }
-        if (reportsSlot != null && !alarmOpen) item(key = "reports") { reportsSlot() }
-        if (departments.size > 1) item {
+        // Сразу под вкладками: всё, что ниже, появляется и пропадает само и сдвигало бы выбор из-под пальца.
+        if (departments.size > 1) item(key = "services") {
             val choices = if (allServices) listOf(ru.urbelyx.staff.network.StaffDepartment(ru.urbelyx.staff.network.ALL_SERVICES, ALL_SERVICES_TITLE)) + departments else departments
             QuickFilters(choices.map { it.name to null }, choices.indexOfFirst { it.id == selectedDepartmentId }.coerceAtLeast(0),
                 onSelect = { serviceChosen = true; onDepartmentSelected(choices[it].id) }, tags = choices.map { "foreman_department_${it.id}" })
         }
+        // Авария важнее передач и раздачи: ниже них её не видно без прокрутки.
+        if (reportsSlot != null && alarmOpen && !reviewing) item(key = "reports") { reportsSlot() }
+        if (reviewing && reviewTop != null) item(key = "review_top") { Column(Modifier.padding(horizontal = 16.dp)) { reviewTop() } }
+        // Ответ другой службе ждут минуты: и на приёмке он над списком.
+        if (reviewing && handovers != null) item(key = "handovers") { Column(Modifier.padding(horizontal = 16.dp)) { handovers() } }
+        // Сигнал об аварии получают диспетчер и начальник. Мастеру его не шлют, и без этого заявка с газом стояла бы ниже «Не взяли в работу».
+        items(lifted, key = { it.id }) { card(it) }
+        if (!reviewing) below()
         items(pendingReviews, key = { "pending-review-${it.applicationId}" }) { operation ->
             Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.warning.copy(alpha = .12f))
                 .clickable { onOpenPendingReview(operation) }.padding(14.dp).testTag("ads_pending_review_${operation.applicationId}"), verticalAlignment = Alignment.CenterVertically) {
@@ -247,18 +275,8 @@ fun ForemanQueueScreen(
                 else "Показаны ${applications.size} заявок из $cutFrom. Чтобы увидеть остальные, выберите " + if (allServices && selectedDepartmentId == ru.urbelyx.staff.network.ALL_SERVICES) "одну службу." else "другую вкладку.",
                 Modifier.padding(horizontal = 16.dp).testTag("queue_cut"), color = p.muted, fontSize = 14.sp)
         }
-        items(shown, key = { it.id }) { item ->
-            val here = rightsIn?.invoke(item.departmentId)
-            val assignable = canAssign && (here == null || "application.update" in here) && item.assigneeUserId == null && open(item) && item.status != "closed"
-            val reviewable = canReview && (here == null || "application.completion_review" in here) && foremanTone(item) == Tone.REVIEW
-            ForemanApplicationCard(item, showService = allServices && selectedDepartmentId == ru.urbelyx.staff.network.ALL_SERVICES, onClick = { onSelect(item) }, action = when {
-                // Как в панели: сначала вид работ, от него зависят служба и срок. Без связи его не выбрать, назначить можно.
-                assignable && item.needsWorkType && !offline -> ({ CardButton(CHOOSE_WORK_TYPE, Icons.Filled.Build, primary = true, tag = "foreman_classify_inline_${item.id}") { onSelect(item) } })
-                assignable -> ({ CardButton("Назначить", Icons.Filled.PersonAdd, primary = true, tag = "foreman_assign_inline_${item.id}") { onAssign(item) } })
-                reviewable -> ({ CardButton("Проверить отчёт", Icons.Filled.CheckCircle, primary = true, tag = "foreman_review_inline_${item.id}") { onSelect(item) } })
-                else -> null
-            })
-        }
+        items(shown - lifted.toSet(), key = { it.id }) { card(it) }
+        if (reviewing) below()
         if (serviceChosen && shown.size < SHORT_LIST) item(key = "short_list_space") { Spacer(Modifier.fillParentMaxHeight()) }
     }
 }

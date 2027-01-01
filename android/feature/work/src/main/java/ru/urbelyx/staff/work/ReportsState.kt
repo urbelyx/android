@@ -11,6 +11,9 @@ import ru.urbelyx.staff.network.TaskReport
 import ru.urbelyx.staff.network.TaskReportsApi
 import ru.urbelyx.staff.network.WorkerApiException
 
+/** Отчёт на разборе или уже решён в пользу работника: новый по тому же назначению ядро не примет. */
+internal val SETTLED_REPORTS = setOf("awaiting_review", "accepted", "recheck")
+
 /** Отчёты с сервера: что ждёт, отчёты открытой заявки и открытый отчёт. Решения — только при связи: они опираются на свежие данные. */
 internal class ReportsState(private val api: TaskReportsApi?) {
     var waiting by mutableStateOf<List<TaskReport>>(emptyList()); private set
