@@ -52,3 +52,9 @@ dependencies {
 tasks.withType<Test>().configureEach {
     systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
 }
+
+// ВРЕМЕННО, для поиска причины: порядок проверок и полный текст отказа. Убрать до слияния.
+tasks.withType<Test>().configureEach {
+    failFast = true
+    testLogging { events("started", "failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+}

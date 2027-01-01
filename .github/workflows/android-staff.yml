@@ -44,7 +44,9 @@ jobs:
 
       - name: Run unit tests and build installable debug APK
         working-directory: android
-        run: ./gradlew --no-daemon clean :app:testDebugUnitTest :core:brand:testDebugUnitTest :core:model:testDebugUnitTest :core:network:testDebugUnitTest :core:offline:testDebugUnitTest :core:push:testDebugUnitTest :feature:work:testDebugUnitTest :feature:work:verifyRoborazziDebug :feature:demo:testDebugUnitTest :app:assembleDebug
+        run: |
+          ./gradlew :feature:work:compileDebugUnitTestKotlin -q
+          for i in 1 2 3 4 5 6 7 8; do echo "ROUND $i"; timeout 400 ./gradlew :feature:work:testDebugUnitTest --rerun || { jps -l; for p in $(jps -l | grep -i worker | cut -d' ' -f1); do jstack $p | head -120; done; exit 1; }; done
 
       - name: Upload screenshot differences
         if: failure()
