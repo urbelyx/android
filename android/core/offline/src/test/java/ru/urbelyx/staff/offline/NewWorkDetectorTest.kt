@@ -52,11 +52,66 @@ class NewWorkDetectorTest {
         assertTrue("unassigned:7" in result.seen)
     }
 
-    /** Время отправки в списке совпадает со временем в самом уведомлении: показанное через push второй раз не звонит. */
+    /** Ключ — время вызова, а не отправки: пока Google не ответил, времени отправки в списке нет, и один вызов звонил бы дважды. */
     @Test fun deliveredSignalHasTheSameKeyAsItsPush() {
+        val waiting = signal("open", "2026-12-23T05:00:00+00:00")
         val sent = signal("open", "2026-12-23T05:00:00+00:00", "2026-12-23T05:00:03.250+00:00")
-        assertEquals("signal:s1:1798002003250", sent.alertKey("me"))
+        assertEquals("signal:s1:1798002000000", waiting.alertKey("me"))
+        assertEquals(waiting.alertKey("me"), sent.alertKey("me"))
         assertEquals("signal:s1:1798002300000", signal("open", "2026-12-23T05:05:00Z", "2026-12-23T05:00:03.250Z").alertKey("me"))
+    }
+
+    @Test fun oneCallRingsOnceWhicheverWayItCameFirst() {
+        val first = SignalCalls.claim(setOf("assigned:7", "signal:s2:50"), "signal:s1:100")!!
+        assertEquals(setOf("assigned:7", "signal:s2:50", "signal:s1:100"), first)
+        assertEquals(null, SignalCalls.claim(first, "signal:s1:100"))
+        // Повтор ядра — новый вызов, он звонит. Задержавшийся прежний после него — уже нет.
+        val again = SignalCalls.claim(first, "signal:s1:200")!!
+        assertEquals(setOf("assigned:7", "signal:s2:50", "signal:s1:200"), again)
+        assertEquals(null, SignalCalls.claim(again, "signal:s1:100"))
+    }
+
+    @Test fun callThatCameDuringTheRequestIsNotForgotten() {
+        val asked = setOf("signal:s1:100", "assigned:7")
+        assertEquals(setOf("assigned:7", "signal:s3:300"), SignalCalls.keep(asked + "signal:s3:300", asked, setOf("assigned:7")))
+    }
+
+    /** «Показывать всё» в Android печатает уведомление целиком на заблокированном экране: адреса в нём быть не должно. */
+    @Test fun addressNeverGoesIntoANotification() {
+        val items = WorkItems.signals(listOf(signal("open", "2026-12-23T05:00:00Z")), "me") + WorkItems.worker(listOf(worker(9).copy(address = "ул. Тайная, 5", completionReportState = "returned")))
+        assertEquals(3, items.size)
+        assertTrue(items.none { "ул." in it.text || "ул." in it.title || "ул." in it.lockText })
+    }
+
+    @Test fun tapOpensTheApplicationItself() {
+        assertEquals(NoticeOpen("application", 7, type = "emergency", signalId = "s1"), WorkItems.signals(listOf(signal("open", "2026-12-23T05:00:00Z")), "me").single().open)
+        assertEquals(NoticeOpen("application", 9), WorkItems.worker(listOf(worker(9))).single().open)
+        val base = signal("open", "2026-12-23T05:00:00Z")
+        assertEquals(NoticeOpen("report", 7, "t1", "report_review", "s1"), WorkItems.openSignal(base.copy(kind = "report_review")))
+        // Саму заявку принимающая служба до согласия не видит: решают в списке передач.
+        assertEquals("home", WorkItems.openSignal(base.copy(kind = "transfer_request")).screen)
+        assertEquals("home", WorkItems.openSignal(base.copy(taskNumber = null)).screen)
+    }
+
+    @Test fun onlyFinishedSignalsLeaveTheShade() {
+        assertTrue(WorkNotices.finished("s1", 10, setOf("s2"), 20))
+        assertTrue(!WorkNotices.finished("s2", 10, setOf("s2"), 20))
+        // Пришло, пока спрашивали: в ответе его быть не могло.
+        assertTrue(!WorkNotices.finished("s3", 30, setOf("s2"), 20))
+        assertTrue(!WorkNotices.finished(null, 10, emptySet(), 20))
+    }
+
+    @Test fun lostConnectionIsTriedAgainAndARefusalIsNot() {
+        assertTrue(NewWorkCheckWorker.worthRetry(java.net.UnknownHostException()))
+        assertTrue(NewWorkCheckWorker.worthRetry(ru.urbelyx.staff.network.WorkerApiException(503, "")))
+        assertTrue(!NewWorkCheckWorker.worthRetry(ru.urbelyx.staff.network.WorkerApiException(401, "")))
+    }
+
+    @Test fun signOutIsKeptUntilTheCoreAnswers() {
+        assertTrue(PendingSignOuts.settled(null))
+        assertTrue(PendingSignOuts.settled(ru.urbelyx.staff.network.WorkerApiException(401, "")))
+        assertTrue(!PendingSignOuts.settled(ru.urbelyx.staff.network.WorkerApiException(503, "")))
+        assertTrue(!PendingSignOuts.settled(java.io.IOException()))
     }
 
     @Test fun onlyWorkersOwnTasksThatLeftAreClearedFromShade() {

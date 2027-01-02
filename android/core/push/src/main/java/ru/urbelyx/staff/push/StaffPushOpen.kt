@@ -1,22 +1,18 @@
 package ru.urbelyx.staff.push
 
 import android.content.Intent
+import ru.urbelyx.staff.offline.NoticeOpen
+import ru.urbelyx.staff.offline.NoticeOpen.Companion.EXTRA_APPLICATION
+import ru.urbelyx.staff.offline.NoticeOpen.Companion.EXTRA_REQUEST
+import ru.urbelyx.staff.offline.NoticeOpen.Companion.EXTRA_SCREEN
+import ru.urbelyx.staff.offline.NoticeOpen.Companion.EXTRA_SIGNAL
+import ru.urbelyx.staff.offline.NoticeOpen.Companion.EXTRA_TYPE
 
 /** Что открыть по нажатию на уведомление. Передаётся в MainActivity через extras намерения. */
 data class StaffPushOpen(val screen: String, val applicationId: Long?, val requestId: String, val type: String, val signalId: String = "") {
     companion object {
-        private const val EXTRA_SCREEN = "ru.urbelyx.staff.push.SCREEN"
-        private const val EXTRA_APPLICATION = "ru.urbelyx.staff.push.APPLICATION_ID"
-        private const val EXTRA_REQUEST = "ru.urbelyx.staff.push.REQUEST_ID"
-        private const val EXTRA_TYPE = "ru.urbelyx.staff.push.TYPE"
-        private const val EXTRA_SIGNAL = "ru.urbelyx.staff.push.SIGNAL_ID"
-
-        fun put(intent: Intent, message: StaffPushMessage): Intent = intent
-            .putExtra(EXTRA_SCREEN, message.screen)
-            .putExtra(EXTRA_APPLICATION, message.applicationId ?: 0L)
-            .putExtra(EXTRA_REQUEST, message.requestId)
-            .putExtra(EXTRA_TYPE, message.type)
-            .putExtra(EXTRA_SIGNAL, message.signalId)
+        fun put(intent: Intent, message: StaffPushMessage): Intent =
+            NoticeOpen(message.screen, message.applicationId, message.requestId, message.type, message.signalId).put(intent)
 
         /** null — намерение не от уведомления. */
         fun from(intent: Intent?): StaffPushOpen? {

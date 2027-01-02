@@ -20,6 +20,8 @@ data class StaffPushMessage(
     /** Сигнал ядра (modules/signals): его принимают, а пока не приняли — повторяют. */
     val signalId: String = "",
     val sentAt: String = "",
+    /** Когда ядро позвало человека: то же время, что в списке сигналов. У повтора — новое. */
+    val calledAt: String = "",
 ) {
     val isSessionRevoked: Boolean get() = type == TYPE_SESSION_REVOKED
 
@@ -44,11 +46,15 @@ data class StaffPushMessage(
     }
 
     /**
-     * Что фоновая проверка уже не должна показывать. У сигнала ключ со временем отправки: повтор того же сигнала — новый ключ.
+     * Вызов по сигналу: тот же ключ у фоновой проверки, повтор того же сигнала — новый ключ. Ядро без `calledAt` называет
+     * только время отправки, тогда проверка может позвонить о том же ещё раз.
      */
-    val deliveredKeys: List<String> get() = listOfNotNull(pollingKey, signalId.takeIf { it.isNotEmpty() }?.let { id ->
-        ru.urbelyx.staff.network.signalMillis(sentAt)?.let { ru.urbelyx.staff.network.StaffSignal.alertKeyOf(id, it) }
-    })
+    val signalKey: String? get() = signalId.takeIf { it.isNotEmpty() }?.let { id ->
+        (ru.urbelyx.staff.network.signalMillis(calledAt) ?: ru.urbelyx.staff.network.signalMillis(sentAt))?.let { ru.urbelyx.staff.network.StaffSignal.alertKeyOf(id, it) }
+    }
+
+    /** Что фоновая проверка уже не должна показывать. */
+    val deliveredKeys: List<String> get() = listOfNotNull(pollingKey, signalKey)
 
     /** Стабильный id уведомления: одно событие по одной заявке — одна строка в шторке. Повтор сигнала заменяет прежнюю строку и звонит снова. */
     val notificationKey: String get() = signalId.takeIf { it.isNotEmpty() }?.let { "signal:$it" } ?: pollingKey ?: listOf(type, applicationId?.toString().orEmpty(), requestId).joinToString(":")
@@ -106,6 +112,7 @@ data class StaffPushMessage(
                 sessionKind = data["sessionKind"]?.takeIf { it == "staff" || it == "worker" }.orEmpty(),
                 signalId = data["signalId"]?.takeIf { REQUEST_ID.matches(it) }.orEmpty(),
                 sentAt = data["sentAt"].orEmpty().take(40),
+                calledAt = data["calledAt"].orEmpty().take(40),
             )
         }
 

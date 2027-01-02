@@ -80,6 +80,21 @@ class SessionVault(context: Context) {
 
     fun readAccountType(): String = preferences.getString("account_type", "worker") ?: "worker"
 
+    /** Зашифровать тем же ключом то, что хранится отдельно от входа (выход, не дошедший до ядра). */
+    fun seal(text: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        return Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(cipher.doFinal(text.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+    }
+
+    /** null — запись повреждена или ключ другой. */
+    fun unseal(sealed: String): String? = runCatching {
+        val (iv, encrypted) = sealed.split(":").also { require(it.size == 2) }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
+        String(cipher.doFinal(Base64.decode(encrypted, Base64.NO_WRAP)), Charsets.UTF_8)
+    }.getOrNull()
+
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
