@@ -151,7 +151,9 @@ object StaffPush {
             return
         }
         if (message.type == StaffPushMessage.TYPE_OFFER) mutableEvents.tryEmit(StaffPushEvent.OffersChanged)
-        message.deliveredKeys.forEach { NewWorkCheckWorker.markDelivered(app, it) }
+        // Об этом вызове уже позвонила фоновая проверка (связь с ядром вернулась раньше, чем с Google), или пришёл старый вызов после нового.
+        if (message.signalKey?.let { NewWorkCheckWorker.claimCall(app, it) } == false) return
+        message.pollingKey?.let { NewWorkCheckWorker.markDelivered(app, it) }
         StaffPushNotifier.show(app, message)
     }
 

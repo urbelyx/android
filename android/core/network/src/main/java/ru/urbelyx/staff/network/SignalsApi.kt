@@ -70,13 +70,13 @@ data class StaffSignal(
 ) {
     /**
      * Ключ последнего обращения к человеку: повтор того же сигнала — новый ключ, поэтому он звонит снова.
-     * Время совпадает с `sentAt` в самом уведомлении: показанное через push фоновая проверка не повторяет.
+     * Время вызова совпадает с `calledAt` в самом уведомлении: каким бы путём человек ни узнал первым, второй не звонит.
+     * Время отправки для этого не годится: до ответа Google его в списке нет, и один вызов получил бы два ключа.
      */
     fun alertKey(personId: String): String? {
         if (state != "open") return null
         val me = recipients.firstOrNull { it.personId == personId } ?: return null
-        val notified = signalMillis(me.notifiedAt) ?: return null
-        return alertKeyOf(id, signalMillis(me.sentAt)?.takeIf { it >= notified } ?: notified)
+        return signalMillis(me.notifiedAt)?.let { alertKeyOf(id, it) }
     }
 
     companion object {

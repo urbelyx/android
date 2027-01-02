@@ -72,7 +72,7 @@
 | `StaffListCache.kt`, `StaffCardJson.kt` | сохранённые списки и карточки | `StaffListCache` |
 | `PendingSummary.kt` | экран «Неотправленное» | |
 | `ResidentPrivacy.kt` | убирает данные жителя, когда заявка больше не у работника | |
-| `NewWorkNotifications.kt` | проверка нового и местные уведомления (`NewWorkCheckWorker`) | |
+| `NewWorkNotifications.kt` | проверка нового и местные уведомления (`NewWorkCheckWorker`); один вызов — один звонок (`SignalCalls`) | |
 | `WorkNotices.kt` | что открыть по нажатию (`NoticeOpen`), убрать уведомления при выходе и о принятых сигналах | |
 | `PendingSignOut.kt` | выход без связи: хранит ключ входа зашифрованным и досылает (`SignOutWorker`) | |
 | `CompletionPayload.kt`, `PhotoPrep.kt`, `EncryptedAttachmentStore.kt` | состав отчёта, сжатие снимка, шифрованные фото | |

@@ -52,11 +52,28 @@ class NewWorkDetectorTest {
         assertTrue("unassigned:7" in result.seen)
     }
 
-    /** Время отправки в списке совпадает со временем в самом уведомлении: показанное через push второй раз не звонит. */
+    /** Ключ — время вызова, а не отправки: пока Google не ответил, времени отправки в списке нет, и один вызов звонил бы дважды. */
     @Test fun deliveredSignalHasTheSameKeyAsItsPush() {
+        val waiting = signal("open", "2026-12-23T05:00:00+00:00")
         val sent = signal("open", "2026-12-23T05:00:00+00:00", "2026-12-23T05:00:03.250+00:00")
-        assertEquals("signal:s1:1798002003250", sent.alertKey("me"))
+        assertEquals("signal:s1:1798002000000", waiting.alertKey("me"))
+        assertEquals(waiting.alertKey("me"), sent.alertKey("me"))
         assertEquals("signal:s1:1798002300000", signal("open", "2026-12-23T05:05:00Z", "2026-12-23T05:00:03.250Z").alertKey("me"))
+    }
+
+    @Test fun oneCallRingsOnceWhicheverWayItCameFirst() {
+        val first = SignalCalls.claim(setOf("assigned:7", "signal:s2:50"), "signal:s1:100")!!
+        assertEquals(setOf("assigned:7", "signal:s2:50", "signal:s1:100"), first)
+        assertEquals(null, SignalCalls.claim(first, "signal:s1:100"))
+        // Повтор ядра — новый вызов, он звонит. Задержавшийся прежний после него — уже нет.
+        val again = SignalCalls.claim(first, "signal:s1:200")!!
+        assertEquals(setOf("assigned:7", "signal:s2:50", "signal:s1:200"), again)
+        assertEquals(null, SignalCalls.claim(again, "signal:s1:100"))
+    }
+
+    @Test fun callThatCameDuringTheRequestIsNotForgotten() {
+        val asked = setOf("signal:s1:100", "assigned:7")
+        assertEquals(setOf("assigned:7", "signal:s3:300"), SignalCalls.keep(asked + "signal:s3:300", asked, setOf("assigned:7")))
     }
 
     /** «Показывать всё» в Android печатает уведомление целиком на заблокированном экране: адреса в нём быть не должно. */

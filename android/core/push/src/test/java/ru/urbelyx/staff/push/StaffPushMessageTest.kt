@@ -171,6 +171,13 @@ class StaffPushMessageTest {
         assertFalse(first.deliveredKeys == again.deliveredKeys)
     }
 
+    /** Отправка могла удаться не с первого раза: ключ считается от вызова, как в списке сигналов. */
+    @Test fun signalKeyIsTheTimeOfTheCallNotOfTheSending() {
+        val late = signal("emergency", "emergency", "2026-12-23T05:03:30.000Z", "screen" to "task", "number" to "577", "calledAt" to "2026-12-23T05:00:00.000Z")
+        assertEquals("signal:3f2b8c1e-0000-4000-8000-000000000009:1798002000000", late.signalKey)
+        assertNull(StaffPushMessage.parse(data("type" to "assigned", "number" to "577", "calledAt" to "2026-12-23T05:00:00.000Z"))!!.signalKey)
+    }
+
     @Test fun signalsThatNeedAnAnswerUseTheUrgentChannel() {
         for (type in listOf("escalated", "unclassified", "not_accepted", "needs_manual", "transfer_request", "transfer_dispute", "outage_check", "unparsed")) {
             val message = signal(type, "escalated", "2026-12-23T05:00:00.000Z", "screen" to "home")

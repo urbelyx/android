@@ -62,6 +62,23 @@ object NewWorkDetector {
         before.orEmpty().filterTo(mutableSetOf()) { it !in current && (it.startsWith("assigned:") || it.startsWith("returned:")) }
 }
 
+/** Вызовы по сигналам, о которых телефон уже позвонил, неважно каким путём. Ключ — `signal:<сигнал>:<время вызова>`. */
+internal object SignalCalls {
+    fun isCall(key: String) = key.startsWith("signal:")
+
+    /** Записать вызов. null — об этом вызове или о более новом по тому же сигналу уже звонили: второй раз не надо. */
+    fun claim(rung: Set<String>, key: String): Set<String>? {
+        val signal = key.substringBeforeLast(':') + ":"
+        val at = key.substringAfterLast(':').toLongOrNull() ?: return rung + key
+        val earlier = rung.filterTo(mutableSetOf()) { it.startsWith(signal) }
+        if (earlier.any { (it.substringAfterLast(':').toLongOrNull() ?: 0) >= at }) return null
+        return rung - earlier + key
+    }
+
+    /** Забыть то, чего больше нет в списке ядра. Пришедшее, пока шёл запрос ([asked] его не знает), остаётся: ответ о нём ещё не знал. */
+    fun keep(rung: Set<String>, asked: Set<String>, current: Set<String>): Set<String> = rung.filterTo(mutableSetOf()) { it in current || it !in asked }
+}
+
 internal object WorkItems {
     /**
      * Показывается не больше пяти уведомлений, остальные — строкой «Ещё N». Поэтому сначала срочные и с ближайшим
@@ -140,10 +157,13 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
         val token = vault.read() ?: run { cancel(applicationContext); return Result.success() }
         val baseUrl = vault.readBaseUrl().ifBlank { return Result.success() }
         val version = inputData.getString(KEY_VERSION) ?: VERSION_UNKNOWN
+        val deliveredStore = DeliveredStore(applicationContext)
+        var asked = emptySet<String>()
         var found: Pair<String, List<WorkItem>>? = null
         for (pause in PAUSES_MS) {
             kotlinx.coroutines.delay(pause)
             try {
+                asked = deliveredStore.read()
                 found = if (vault.readAccountType() == "staff") staffItems(baseUrl, token, version) else workerItems(baseUrl, token, version)
                 break
             } catch (failure: Exception) {
@@ -160,11 +180,10 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
         val before = store.read(profile)
         val result = NewWorkDetector.detect(before, items)
         store.write(profile, result.seen)
-        val deliveredStore = DeliveredStore(applicationContext)
         val delivered = deliveredStore.read()
         val toNotify = result.toNotify.filter { it.key !in delivered }
         // A key that left the list (report resent, application closed) is forgotten, so a second return rings again.
-        deliveredStore.retain(result.seen)
+        deliveredStore.retain(asked, result.seen)
         // Заявку забрали: уведомление с её адресом в шторке больше не висит.
         NewWorkDetector.gone(before, result.seen).forEach { NotificationManagerCompat.from(applicationContext).cancel(it.hashCode()) }
         if (toNotify.isNotEmpty()) notify(applicationContext, toNotify)
@@ -217,16 +236,22 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
         fun write(profile: String, seen: Set<String>) { prefs.edit().putStringSet(key(profile), seen.take(MAX_SEEN).toSet()).apply() }
     }
 
-    /** Keys already shown by push ("assigned:101"); application ids are unique on the server, so no profile is needed. */
+    /**
+     * Keys already shown by push ("assigned:101"); application ids are unique on the server, so no profile is needed.
+     * Calls of signals are written by both paths. Push arrives while the check is running, so every change is under one lock.
+     */
     private class DeliveredStore(context: Context) {
         private val prefs = context.getSharedPreferences("urbelyx-staff-new-work", Context.MODE_PRIVATE)
         fun read(): Set<String> = prefs.getStringSet(KEY_DELIVERED, null)?.toSet().orEmpty()
-        fun add(key: String) { prefs.edit().putStringSet(KEY_DELIVERED, (read().toList().takeLast(MAX_SEEN - 1) + key).toSet()).apply() }
-        fun retain(current: Set<String>) { prefs.edit().putStringSet(KEY_DELIVERED, read().filterTo(mutableSetOf()) { it in current }).apply() }
+        private fun write(keys: Set<String>) { prefs.edit().putStringSet(KEY_DELIVERED, keys).apply() }
+        fun add(key: String) = synchronized(DELIVERED_LOCK) { write((read().toList().takeLast(MAX_SEEN - 1) + key).toSet()) }
+        fun claimCall(key: String): Boolean = synchronized(DELIVERED_LOCK) { SignalCalls.claim(read(), key)?.let { write(it); true } ?: false }
+        fun retain(asked: Set<String>, current: Set<String>) = synchronized(DELIVERED_LOCK) { write(SignalCalls.keep(read(), asked, current)) }
     }
 
     companion object {
         private const val KEY_DELIVERED = "push-delivered"
+        private val DELIVERED_LOCK = Any()
         private const val UNIQUE_PERIODIC = "staff-new-work-periodic"
         private const val UNIQUE_NOW = "staff-new-work-now"
         private const val KEY_VERSION = "app_version"
@@ -261,6 +286,9 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
         /** Push already showed this event: the background check must not ring for it again. */
         fun markDelivered(context: Context, key: String) { DeliveredStore(context.applicationContext).add(key) }
 
+        /** Сейчас позвоним об этом вызове. false — о нём уже позвонили другим путём: второй раз не надо. */
+        fun claimCall(context: Context, key: String): Boolean = DeliveredStore(context.applicationContext).claimCall(key)
+
         /** Предложение закрыто (принял, отказался, взял другой): убрать его уведомление, каким бы путём оно ни пришло. */
         fun dismissOffer(context: Context, number: Long) =
             NotificationManagerCompat.from(context.applicationContext).cancel("offer:$number".hashCode())
@@ -289,6 +317,8 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
             val compat = NotificationManagerCompat.from(context)
             // Шторка ставит выше то, что пришло позже: самые срочные отправляем последними, чтобы они были сверху.
             items.take(MAX_SHOWN).asReversed().forEach { item ->
+                // Мгновенное уведомление о том же вызове могло прийти, пока мы спрашивали ядро. Не показанное здесь («Ещё N») звонит через push.
+                if (SignalCalls.isCall(item.key) && !claimCall(context, item.key)) return@forEach
                 val id = item.notificationKey.hashCode()
                 // Авария идёт в свой канал, тот же, что у мгновенного уведомления. Его создаёт запуск приложения (StaffPushChannel).
                 val channel = if (item.emergency && manager.getNotificationChannel(WorkNotices.EMERGENCY_CHANNEL) != null) WorkNotices.EMERGENCY_CHANNEL else CHANNEL_ID
