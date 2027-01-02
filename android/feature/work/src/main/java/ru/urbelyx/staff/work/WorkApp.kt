@@ -2650,8 +2650,10 @@ internal fun AppReadinessScreen(refreshKey: Int, onBack: () -> Unit, onOpenSetti
     key(refreshKey) {
         val canInstall = android.os.Build.VERSION.SDK_INT < 26 || context.packageManager.canRequestPackageInstalls()
         // Не только разрешение: канал аварий выключают отдельно, а «Не беспокоить» глушит и разрешённое.
-        val deaf = emergencyAlertsText(ru.urbelyx.staff.push.EmergencyAlerts.of(context))
-        val canNotify = deaf == null
+        val alerts = ru.urbelyx.staff.push.EmergencyAlerts.of(context)
+        val allowed = android.os.Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val canNotify = allowed && alerts == ru.urbelyx.staff.push.EmergencyAlerts.HEARD
+        val deaf = if (allowed && alerts != ru.urbelyx.staff.push.EmergencyAlerts.ALL_OFF) emergencyAlertsText(alerts) else null
         val hasCamera = context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             StaffSectionHeader("Готовность приложения", "Проверьте разрешения на этом устройстве")
