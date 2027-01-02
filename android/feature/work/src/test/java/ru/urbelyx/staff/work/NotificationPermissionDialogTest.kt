@@ -54,6 +54,7 @@ class NotificationPermissionDialogTest {
         compose.onNodeWithTag("emergency_alerts_note").assertDoesNotExist()
         val silent = ru.urbelyx.staff.push.EmergencyAlerts.entries.filter { it != ru.urbelyx.staff.push.EmergencyAlerts.HEARD }
         assertEquals(silent.size, silent.mapNotNull(::emergencyAlertsText).toSet().size)
+        assertEquals(listOf(ru.urbelyx.staff.push.EmergencyAlerts.VOLUME_OFF), silent.filter { emergencyAlertsSetting(it) == "sound" })
     }
 
     @Test fun readinessRowIsReadyOnlyWhenPushReallyWorks() {

@@ -282,6 +282,7 @@
     <string name="staff_alerts_channel_off">Уведомления «Возможные аварии» выключены в настройках телефона. Об аварии вы узнаете, только когда откроете приложение.</string>
     <string name="staff_alerts_silent">Уведомления «Возможные аварии» приходят без звука. Включите звук в настройках телефона.</string>
     <string name="staff_alerts_dnd">На телефоне включён режим «Не беспокоить». Уведомление об аварии придёт без звука.</string>
+    <string name="staff_alerts_volume">Звук уведомлений на телефоне выключен. Об аварии телефон не зазвонит. Прибавьте громкость уведомлений.</string>
     <string name="staff_alerts_open_settings">Открыть настройки</string>
     <string name="staff_push_ready_title">Push-уведомления</string>
     <string name="staff_push_ready_off">Выключены</string>

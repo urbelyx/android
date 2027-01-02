@@ -1731,7 +1731,7 @@ fun WorkApp(
             if (known != null) openWorkerTask(known) else signalActions.open(signal)
         }
         return { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (deaf) EmergencyAlertsNote(emergencyAlerts) { onOpenReadinessSetting("notifications") }
+            if (deaf) EmergencyAlertsNote(emergencyAlerts) { onOpenReadinessSetting(emergencyAlertsSetting(emergencyAlerts)) }
             SignalBlock("Сигналы", shown, signals, actions, onAll = if (staffSession != null) ({ showSignals(SignalTab.MINE) }) else null, messages = messageHere)
             reportList?.invoke()
         } }
@@ -2660,11 +2660,11 @@ internal fun AppReadinessScreen(refreshKey: Int, onBack: () -> Unit, onOpenSetti
             Text("Устройство: ${device.ifBlank { "Android" }}", color = ru.urbelyx.staff.design.ui.staffPalette.muted, fontSize = 13.sp)
             ReadinessRow("Установка обновлений", canInstall, "Установщик Android попросит подтвердить обновление.") { onOpenSetting("install") }
             ReadinessRow("Камера", hasCamera, if (hasCamera) "Приложение использует системную камеру; фото хранятся в закрытой папке приложения." else "На устройстве не обнаружена камера.") { onOpenSetting("camera") }
-            ReadinessRow("Уведомления", canNotify, stringResource(deaf ?: R.string.staff_alerts_ready)) { onOpenSetting("notifications") }
+            ReadinessRow("Уведомления", canNotify, stringResource(deaf ?: R.string.staff_alerts_ready)) { onOpenSetting(if (allowed) emergencyAlertsSetting(alerts) else "notifications") }
             val (pushReady, pushText) = pushReadiness(ru.urbelyx.staff.push.StaffPush.status(context))
             // Кнопка настроек — только когда дело в разрешении Android; остальное (сборка, сервер, RuStore) в настройках не исправить.
             ReadinessRow(stringResource(R.string.staff_push_ready_title), pushReady && canNotify, stringResource(pushText), actionable = pushReady && !canNotify,
-                notReadyLabel = if (pushReady) null else stringResource(R.string.staff_push_ready_off)) { onOpenSetting("notifications") }
+                notReadyLabel = if (pushReady) null else stringResource(R.string.staff_push_ready_off)) { onOpenSetting(if (allowed) emergencyAlertsSetting(alerts) else "notifications") }
             ru.urbelyx.staff.design.ui.SecondaryButton("Назад", onClick = onBack, height = 48.dp)
         }
     }

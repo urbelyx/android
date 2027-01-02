@@ -315,10 +315,12 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
             val icon = BrandR.drawable.ic_stat_brand
             val colour = context.getColor(BrandR.color.staff_brand_notification)
             val compat = NotificationManagerCompat.from(context)
-            // Шторка ставит выше то, что пришло позже: самые срочные отправляем последними, чтобы они были сверху.
-            items.take(MAX_SHOWN).asReversed().forEach { item ->
+            // Из пачки Android озвучивает только первое уведомление, остальные глушит: первой отправляем аварию.
+            // Место в шторке задаёт время: чем срочнее, тем позже, поэтому самые срочные остаются сверху.
+            val now = System.currentTimeMillis()
+            items.take(MAX_SHOWN).sortedBy { !it.emergency }.forEachIndexed { place, item ->
                 // Мгновенное уведомление о том же вызове могло прийти, пока мы спрашивали ядро. Не показанное здесь («Ещё N») звонит через push.
-                if (SignalCalls.isCall(item.key) && !claimCall(context, item.key)) return@forEach
+                if (SignalCalls.isCall(item.key) && !claimCall(context, item.key)) return@forEachIndexed
                 val id = item.notificationKey.hashCode()
                 // Авария идёт в свой канал, тот же, что у мгновенного уведомления. Его создаёт запуск приложения (StaffPushChannel).
                 val channel = if (item.emergency && manager.getNotificationChannel(WorkNotices.EMERGENCY_CHANNEL) != null) WorkNotices.EMERGENCY_CHANNEL else CHANNEL_ID
@@ -334,6 +336,7 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
                     .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                     .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                     .setPublicVersion(public)
+                    .setWhen(now - place * 1000L)
                     .setAutoCancel(true)
                     .also { WorkNotices.markSignal(it, item.open?.signalId.orEmpty(), item.emergency) }
                     .apply { tap(id, item.open)?.let(::setContentIntent) }

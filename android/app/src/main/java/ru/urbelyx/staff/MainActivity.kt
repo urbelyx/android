@@ -195,6 +195,8 @@ class MainActivity : FragmentActivity() {
     private fun openReadinessSetting(kind: String) {
         val intent = if (kind == "install" && Build.VERSION.SDK_INT >= 26) {
             Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+        } else if (kind == "sound") {
+            Intent(Settings.ACTION_SOUND_SETTINGS)
         } else {
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
         }

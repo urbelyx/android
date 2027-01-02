@@ -23,7 +23,11 @@ internal fun emergencyAlertsText(state: EmergencyAlerts): Int? = when (state) {
     EmergencyAlerts.CHANNEL_OFF -> R.string.staff_alerts_channel_off
     EmergencyAlerts.SILENT -> R.string.staff_alerts_silent
     EmergencyAlerts.DO_NOT_DISTURB -> R.string.staff_alerts_dnd
+    EmergencyAlerts.VOLUME_OFF -> R.string.staff_alerts_volume
 }
+
+/** Громкость меняют в настройках звука телефона, остальное — в настройках уведомлений приложения. */
+internal fun emergencyAlertsSetting(state: EmergencyAlerts): String = if (state == EmergencyAlerts.VOLUME_OFF) "sound" else "notifications"
 
 /** Над списком заявок: настройки телефона не дадут узнать об аварии. */
 @Composable
