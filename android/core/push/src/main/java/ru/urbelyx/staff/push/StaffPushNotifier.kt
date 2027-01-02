@@ -35,6 +35,7 @@ internal object StaffPushNotifier {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(public)
             .setAutoCancel(true)
+            .also { ru.urbelyx.staff.offline.WorkNotices.markSignal(it, message.signalId, message.channel == StaffPushChannel.INCIDENT) }
             .apply { if (open != null) setContentIntent(open) }
             .build()
         try { NotificationManagerCompat.from(context).notify(id, notification) } catch (_: SecurityException) { }

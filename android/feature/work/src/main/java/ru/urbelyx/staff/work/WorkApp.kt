@@ -475,6 +475,7 @@ fun WorkApp(
     }
     /** Вход закончился: на телефоне не остаётся ни карточек, ни телефонов жителей. Неотправленное ждёт следующего входа этого человека. */
     suspend fun forgetSignedOut() {
+        ru.urbelyx.staff.offline.WorkNotices.clear(appContext)
         ownWorkKey = null; dataAt = null; correctingOwn = null
         withContext(Dispatchers.IO) { runCatching { offlineRepository.forgetSignedOut() } }
     }
@@ -986,7 +987,11 @@ fun WorkApp(
         val pace = RefreshPace(SIGNALS_REFRESH_MS, SIGNALS_REFRESH_LONGEST_MS)
         while (true) {
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                val askedAt = System.currentTimeMillis()
                 signals.refresh(activeToken)
+                // Аварию принял другой или её сняли: уведомление о ней больше не висит.
+                if (!signals.stale && !signals.signedOut && token == activeToken) ru.urbelyx.staff.offline.WorkNotices.keepWaitingSignals(appContext,
+                    signals.mine.filter { it.state == "open" }.mapTo(mutableSetOf()) { it.id }, signals.mine.size, askedAt)
                 // Вход закрыли: заявки с адресами и телефонами не должны ждать, пока человек сам нажмёт «Обновить».
                 if (signals.signedOut && token == activeToken) { applyUnauthorized(WorkerApiException(401, "")); return@LaunchedEffect }
                 if (signals.stale) {
@@ -1371,6 +1376,13 @@ fun WorkApp(
             }
         } else ru.urbelyx.staff.offline.NewWorkCheckWorker.cancel(appContext)
     }
+    // Вернулись в приложение, а телефон так и не привязан: пробуем сразу, не дожидаясь фонового повтора.
+    LaunchedEffect(readinessRefreshKey) {
+        val activeToken = token
+        if (session != null && activeToken != null && ru.urbelyx.staff.push.StaffPush.needsRegister(appContext)) withContext(Dispatchers.IO) {
+            ru.urbelyx.staff.push.StaffPush.register(appContext, baseUrl, activeToken, if (staffSession != null) "staff" else "worker", appVersionName)
+        }
+    }
     // Вход завершили из панели («Завершить сессию»): push уже очистил сохранённый вход, здесь — сразу экран входа.
     LaunchedEffect(Unit) {
         ru.urbelyx.staff.push.StaffPush.events.collect { event ->
@@ -1701,7 +1713,8 @@ fun WorkApp(
                                     finally { loading = false }
                                 }
 }
-    /** Над списком заявок: сначала сигналы, потом отчёты. Свой отчёт работник видит в «Отчётах» — второй раз о нём не пишем. */
+    val emergencyAlerts = remember(readinessRefreshKey, session?.login) { ru.urbelyx.staff.push.EmergencyAlerts.of(appContext) }
+    /** Над списком заявок: сначала сигналы, потом отчёты. Выше всего — что телефон об аварии не скажет. Свой отчёт работник видит в «Отчётах» — второй раз о нём не пишем. */
     fun listSlot(reportsTitle: String, part: ListPart = ListPart.ALL): (@Composable () -> Unit)? {
         // Передача с кнопками уже стоит в списке передач: сигнал о ней рядом был бы повтором.
         val shown = if (staffSession == null) signals.mine.filter { it.kind != "report_confirm" }
@@ -1711,12 +1724,14 @@ fun WorkApp(
         // Сообщение о сделанном показываем один раз и там, где нажали.
         val messageHere = part == ListPart.ALL || signals.aboutAlarm == (part == ListPart.FIRST)
         val message = messageHere && (signals.notice != null || signals.error != null)
-        if (shown.isEmpty() && !message && reportList == null) return null
+        val deaf = part != ListPart.REST && emergencyAlerts != ru.urbelyx.staff.push.EmergencyAlerts.HEARD
+        if (shown.isEmpty() && !message && reportList == null && !deaf) return null
         val actions = SignalActions(signalActions.act) { signal ->
             val known = applications.firstOrNull { staffSession == null && it.id == signal.taskNumber && !signal.kind.startsWith("report_") }
             if (known != null) openWorkerTask(known) else signalActions.open(signal)
         }
         return { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (deaf) EmergencyAlertsNote(emergencyAlerts) { onOpenReadinessSetting("notifications") }
             SignalBlock("Сигналы", shown, signals, actions, onAll = if (staffSession != null) ({ showSignals(SignalTab.MINE) }) else null, messages = messageHere)
             reportList?.invoke()
         } }
@@ -1935,7 +1950,8 @@ fun WorkApp(
             val leaving = token ?: return
             scope.launch {
                 busy = true
-                try { withContext(Dispatchers.IO) { ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, leaving, if (staff) "staff" else "worker", appVersionName); if (staff) staffApi?.logout(leaving) else api?.logout(leaving) } } catch (_: Exception) { }
+                // Запоминаем выход до запроса: без связи ядро узнает о нём позже само, а не никогда.
+                try { withContext(Dispatchers.IO) { val pending = ru.urbelyx.staff.offline.PendingSignOuts(appContext); val kept = pending.add(leaving, baseUrl); ru.urbelyx.staff.offline.SignOutWorker.schedule(appContext); ru.urbelyx.staff.push.StaffPush.unregister(appContext, baseUrl, leaving, if (staff) "staff" else "worker", appVersionName); if (staff) staffApi?.logout(leaving) else api?.logout(leaving); kept?.let(pending::remove) } } catch (_: Exception) { }
                 forgetSignedOut()
                 vault.clear(); token = null; session = null; staffSession = null; newTask.clear(); panel.clear(); applications = emptyList(); foremanApplications = emptyList(); foremanCounts = emptyMap()
                 handoverInbox = emptyList(); handoverNotice = null; selected = null; foremanSelected = null; area = StaffArea.HOME; sectionState.close(); busy = false
@@ -2633,14 +2649,16 @@ internal fun AppReadinessScreen(refreshKey: Int, onBack: () -> Unit, onOpenSetti
     val device = listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL).filter(String::isNotBlank).distinct().joinToString(" ")
     key(refreshKey) {
         val canInstall = android.os.Build.VERSION.SDK_INT < 26 || context.packageManager.canRequestPackageInstalls()
-        val canNotify = android.os.Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        // Не только разрешение: канал аварий выключают отдельно, а «Не беспокоить» глушит и разрешённое.
+        val deaf = emergencyAlertsText(ru.urbelyx.staff.push.EmergencyAlerts.of(context))
+        val canNotify = deaf == null
         val hasCamera = context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             StaffSectionHeader("Готовность приложения", "Проверьте разрешения на этом устройстве")
             Text("Устройство: ${device.ifBlank { "Android" }}", color = ru.urbelyx.staff.design.ui.staffPalette.muted, fontSize = 13.sp)
             ReadinessRow("Установка обновлений", canInstall, "Установщик Android попросит подтвердить обновление.") { onOpenSetting("install") }
             ReadinessRow("Камера", hasCamera, if (hasCamera) "Приложение использует системную камеру; фото хранятся в закрытой папке приложения." else "На устройстве не обнаружена камера.") { onOpenSetting("camera") }
-            ReadinessRow("Уведомления", canNotify, "Разрешите уведомления, чтобы видеть новые рабочие события.") { onOpenSetting("notifications") }
+            ReadinessRow("Уведомления", canNotify, stringResource(deaf ?: R.string.staff_alerts_ready)) { onOpenSetting("notifications") }
             val (pushReady, pushText) = pushReadiness(ru.urbelyx.staff.push.StaffPush.status(context))
             // Кнопка настроек — только когда дело в разрешении Android; остальное (сборка, сервер, RuStore) в настройках не исправить.
             ReadinessRow(stringResource(R.string.staff_push_ready_title), pushReady && canNotify, stringResource(pushText), actionable = pushReady && !canNotify,

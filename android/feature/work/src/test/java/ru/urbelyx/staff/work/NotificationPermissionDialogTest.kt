@@ -43,6 +43,19 @@ class NotificationPermissionDialogTest {
         assertEquals(1, later)
     }
 
+    @Test fun noteSaysWhyAnEmergencyWillNotBeHeardAndOpensSettings() {
+        var opened = 0
+        val state = androidx.compose.runtime.mutableStateOf(ru.urbelyx.staff.push.EmergencyAlerts.CHANNEL_OFF)
+        compose.setContent { ru.urbelyx.staff.design.ui.StaffUiTheme { EmergencyAlertsNote(state.value) { opened++ } } }
+        compose.onNodeWithTag("emergency_alerts_settings").performClick()
+        assertEquals(1, opened)
+        state.value = ru.urbelyx.staff.push.EmergencyAlerts.HEARD
+        compose.waitForIdle()
+        compose.onNodeWithTag("emergency_alerts_note").assertDoesNotExist()
+        val silent = ru.urbelyx.staff.push.EmergencyAlerts.entries.filter { it != ru.urbelyx.staff.push.EmergencyAlerts.HEARD }
+        assertEquals(silent.size, silent.mapNotNull(::emergencyAlertsText).toSet().size)
+    }
+
     @Test fun readinessRowIsReadyOnlyWhenPushReallyWorks() {
         assertTrue(pushReadiness(StaffPushStatus.ACTIVE).first)
         for (status in StaffPushStatus.entries.filter { it != StaffPushStatus.ACTIVE }) assertFalse(pushReadiness(status).first)

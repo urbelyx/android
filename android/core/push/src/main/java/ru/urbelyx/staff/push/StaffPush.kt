@@ -83,24 +83,43 @@ object StaffPush {
         return runCatching { StaffPushStatus.valueOf(prefs(context).getString("status", null) ?: "") }.getOrDefault(StaffPushStatus.NOT_REGISTERED)
     }
 
-    /** После входа: получить токен устройства и привязать к текущей сессии в Core. Ошибки не мешают работе. */
+    /**
+     * После входа: получить токен устройства и привязать к текущей сессии в Core. Ошибки не мешают работе, но и не забываются:
+     * не вышло из-за связи, сбоя ядра или Google — [PushRegisterWorker] повторит сам, без перезапуска приложения.
+     */
     suspend fun register(context: Context, baseUrl: String, sessionToken: String, accountType: String, appVersionName: String) {
+        if (tryRegister(context, baseUrl, sessionToken, accountType, appVersionName) == PushAttempt.AGAIN) PushRegisterWorker.schedule(context)
+        else PushRegisterWorker.cancel(context)
+    }
+
+    /** Телефон привязан, или повтором не помочь. Нет — при возвращении в приложение стоит попробовать сразу. */
+    fun needsRegister(context: Context): Boolean = (firebaseReady || ruStoreReady) && status(context) in setOf(StaffPushStatus.NOT_REGISTERED, StaffPushStatus.UNAVAILABLE)
+
+    internal suspend fun tryRegister(context: Context, baseUrl: String, sessionToken: String, accountType: String, appVersionName: String): PushAttempt {
         val app = context.applicationContext
-        if (!firebaseReady && !ruStoreReady) { setStatus(app, if (config.firebaseConfigured || config.ruStoreConfigured) StaffPushStatus.UNAVAILABLE else StaffPushStatus.NOT_IN_BUILD); return }
-        val device = deviceToken() ?: run { setStatus(app, StaffPushStatus.UNAVAILABLE); return }
+        if (!firebaseReady && !ruStoreReady) { setStatus(app, if (config.firebaseConfigured || config.ruStoreConfigured) StaffPushStatus.UNAVAILABLE else StaffPushStatus.NOT_IN_BUILD); return PushAttempt.DONE }
+        val device = deviceToken() ?: run { setStatus(app, StaffPushStatus.UNAVAILABLE); return PushAttempt.AGAIN }
         val delivery = try {
             if (accountType == "staff") StaffMobileApi(baseUrl, appVersionName = appVersionName).registerPushDevice(sessionToken, device.first, device.second)
             else WorkerApi(baseUrl, appVersionName = appVersionName).registerPushDevice(sessionToken, device.first, device.second)
         } catch (failure: WorkerApiException) {
             // 404 — старый Core без модуля push: работаем на опросе, как раньше.
-            setStatus(app, if (failure.status == 404) StaffPushStatus.SERVER_OFF else StaffPushStatus.NOT_REGISTERED); return
-        } catch (_: Exception) { setStatus(app, StaffPushStatus.NOT_REGISTERED); return }
+            setStatus(app, if (failure.status == 404) StaffPushStatus.SERVER_OFF else StaffPushStatus.NOT_REGISTERED)
+            return if (failure.status >= 500 || failure.status == 429) PushAttempt.AGAIN else PushAttempt.DONE
+        } catch (failure: Exception) {
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            setStatus(app, StaffPushStatus.NOT_REGISTERED); return PushAttempt.AGAIN
+        }
         prefs(app).edit().putString("provider", device.first).apply()
         setStatus(app, if (delivery) StaffPushStatus.ACTIVE else StaffPushStatus.SERVER_OFF)
+        return PushAttempt.DONE
     }
+
+    internal fun appVersion(context: Context): String = prefs(context).getString("app_version", null) ?: "0.0.0"
 
     /** Перед выходом: убрать токены этой сессии в Core. Сетевой сбой не мешает выходу (сервер сам не шлёт на завершённую сессию). */
     fun unregister(context: Context, baseUrl: String, sessionToken: String, accountType: String, appVersionName: String) {
+        PushRegisterWorker.cancel(context)
         runCatching {
             if (accountType == "staff") StaffMobileApi(baseUrl, appVersionName = appVersionName).unregisterPushDevice(sessionToken)
             else WorkerApi(baseUrl, appVersionName = appVersionName).unregisterPushDevice(sessionToken)
@@ -118,6 +137,8 @@ object StaffPush {
             if (vault.read() != null && (message.sessionKind.isEmpty() || message.sessionKind == vault.readAccountType())) {
                 vault.clear()
                 NewWorkCheckWorker.cancel(app)
+                PushRegisterWorker.cancel(app)
+                ru.urbelyx.staff.offline.WorkNotices.clear(app)
                 setStatus(app, StaffPushStatus.NOT_REGISTERED)
                 mutableEvents.tryEmit(StaffPushEvent.SessionRevoked)
             }
@@ -140,7 +161,7 @@ object StaffPush {
         val vault = SessionVault(app)
         val token = vault.read() ?: return
         val baseUrl = vault.readBaseUrl().ifBlank { return }
-        val version = prefs(app).getString("app_version", null) ?: "0.0.0"
+        val version = appVersion(app)
         scope.launch { register(app, baseUrl, token, vault.readAccountType(), version) }
     }
 

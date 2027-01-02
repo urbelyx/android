@@ -277,6 +277,12 @@
     <string name="staff_notifications_ask_text">%1$s сразу сообщит о новой заявке, возврате отчёта или вопросе жителя — без ожидания и обновления списка.\n\nНа заблокированном экране не видно адресов, имён и телефонов: только «Новая заявка» и похожие короткие строки.</string>
     <string name="staff_notifications_ask_allow">Разрешить</string>
     <string name="staff_notifications_ask_later">Не сейчас</string>
+    <string name="staff_alerts_ready">Разрешите уведомления, чтобы видеть новые рабочие события.</string>
+    <string name="staff_alerts_all_off">Уведомления выключены в настройках телефона. Об аварии вы узнаете, только когда откроете приложение.</string>
+    <string name="staff_alerts_channel_off">Уведомления «Возможные аварии» выключены в настройках телефона. Об аварии вы узнаете, только когда откроете приложение.</string>
+    <string name="staff_alerts_silent">Уведомления «Возможные аварии» приходят без звука. Включите звук в настройках телефона.</string>
+    <string name="staff_alerts_dnd">На телефоне включён режим «Не беспокоить». Уведомление об аварии придёт без звука.</string>
+    <string name="staff_alerts_open_settings">Открыть настройки</string>
     <string name="staff_push_ready_title">Push-уведомления</string>
     <string name="staff_push_ready_off">Выключены</string>
     <string name="staff_push_ready_active">Мгновенные уведомления включены: о новой работе телефон узнаёт сразу.</string>

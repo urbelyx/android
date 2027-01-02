@@ -73,12 +73,14 @@
 | `PendingSummary.kt` | экран «Неотправленное» | |
 | `ResidentPrivacy.kt` | убирает данные жителя, когда заявка больше не у работника | |
 | `NewWorkNotifications.kt` | проверка нового и местные уведомления (`NewWorkCheckWorker`) | |
+| `WorkNotices.kt` | что открыть по нажатию (`NoticeOpen`), убрать уведомления при выходе и о принятых сигналах | |
+| `PendingSignOut.kt` | выход без связи: хранит ключ входа зашифрованным и досылает (`SignOutWorker`) | |
 | `CompletionPayload.kt`, `PhotoPrep.kt`, `EncryptedAttachmentStore.kt` | состав отчёта, сжатие снимка, шифрованные фото | |
 | `OfflineDatabaseKeyVault.kt`, `ManualSync.kt` | ключ базы; когда ставить отправку: после действия, по кнопке, за идущей (`enqueueSync`); случайная пауза перед повтором (`firstRetryPauseMs`) | |
 
 ## `core/push`
 
-`StaffPush.kt`: настройка и приём. `StaffPushMessage.kt`: разбор. `StaffPushNotifier.kt`, `StaffPushChannel.kt`: показ. `StaffPushOpen.kt`: что открыть по нажатию. `Urbelyx…MessagingService.kt`: приём от FCM и RuStore.
+`StaffPush.kt`: настройка и приём. `StaffPushMessage.kt`: разбор. `StaffPushNotifier.kt`, `StaffPushChannel.kt`: показ. `StaffPushOpen.kt`: что открыть по нажатию. `Urbelyx…MessagingService.kt`: приём от FCM и RuStore. `PushRegisterWorker.kt`: повтор привязки телефона после сбоя. `EmergencyAlerts.kt`: услышит ли человек аварию при настройках Android (плашка — `feature/work`, `EmergencyAlertsNote.kt`).
 
 ## `feature/work`: экраны
 

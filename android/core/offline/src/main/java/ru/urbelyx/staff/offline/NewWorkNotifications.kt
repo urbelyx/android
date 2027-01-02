@@ -33,7 +33,7 @@ import java.util.concurrent.TimeUnit
  * - anyone the core calls with a signal (emergency, overdue, unknown topic): rings again on every repeat until someone accepts;
  * - staff with the `ai` module: a new AI suggestion for an application.
  * The first check after sign-in only remembers what is already there, so old items never ring.
- * On the lock screen only "Новая заявка" is shown, without the address.
+ * The address never goes into a notification: with "show all content" Android prints the whole text on the lock screen.
  * With instant push (core:push) this check stays as the fallback: an event already shown by push is marked delivered
  * and does not ring again here; both paths use the same notification id, so one replaces the other.
  */
@@ -41,9 +41,10 @@ import java.util.concurrent.TimeUnit
 /**
  * One thing that may deserve a notification. [key] is stable across checks, e.g. "assigned:101".
  * [lockText] is the only line shown on the lock screen: no address, no names.
+ * [open] — what a tap opens; null opens the app.
  * [covers] — the key of a plain item about the same event: it stays remembered but does not ring next to this one.
  */
-data class WorkItem(val key: String, val title: String, val text: String, val lockText: String = "Новая заявка", val covers: Set<String> = emptySet(), val notificationKey: String = key)
+data class WorkItem(val key: String, val title: String, val text: String, val lockText: String = "Новая заявка", val covers: Set<String> = emptySet(), val notificationKey: String = key, val open: NoticeOpen? = null, val emergency: Boolean = false)
 
 /** Pure decision: what is new since the last check. A null [seen] means the first check after sign-in. */
 object NewWorkDetector {
@@ -67,7 +68,7 @@ internal object WorkItems {
      * сроком (просроченные — первыми), иначе при пачке заявок просроченная могла уйти в «Ещё N».
      */
     fun worker(applications: List<ru.urbelyx.staff.network.WorkerApplication>) = applications.sortedWith(urgentFirst).map {
-        WorkItem("assigned:${it.id}", "Новая заявка ${it.publicNumber}", listOf(it.topic, it.address).filter(String::isNotBlank).joinToString(" · "))
+        WorkItem("assigned:${it.id}", "Новая заявка ${it.publicNumber}", it.topic, open = task(it.id))
     } + returned(applications)
 
     /**
@@ -84,7 +85,7 @@ internal object WorkItems {
 
     fun returned(applications: List<ru.urbelyx.staff.network.WorkerApplication>) = applications
         .filter { it.completionReportState in RETURNED || it.status in RETURNED }
-        .map { WorkItem("returned:${it.id}", "Отчёт вернули ${it.publicNumber}", listOf(it.topic, it.address).filter(String::isNotBlank).joinToString(" · "), "Отчёт вернули на доработку") }
+        .map { WorkItem("returned:${it.id}", "Отчёт вернули ${it.publicNumber}", it.topic, "Отчёт вернули на доработку", open = task(it.id)) }
 
     /**
      * Сигналы, которые никто не принял. На случай, если уведомление через push не дошло. Адреса на заблокированном экране нет.
@@ -94,9 +95,18 @@ internal object WorkItems {
         .mapNotNull { signal ->
             val key = signal.alertKey(personId) ?: return@mapNotNull null
             val head = SIGNAL_TITLES[signal.kind] ?: "Требует внимания"
-            WorkItem(key, head + signal.taskNumber?.let { " №$it" }.orEmpty(), listOf(signal.title, signal.address).filter(String::isNotBlank).joinToString(" · "), head,
-                covers = signal.taskNumber?.let { setOf("unassigned:$it", "review:$it") }.orEmpty(), notificationKey = "signal:${signal.id}")
+            WorkItem(key, head + signal.taskNumber?.let { " №$it" }.orEmpty(), signal.serviceName.ifBlank { "Откройте, чтобы принять" }, head,
+                covers = signal.taskNumber?.let { setOf("unassigned:$it", "review:$it") }.orEmpty(), notificationKey = "signal:${signal.id}", open = openSignal(signal), emergency = signal.kind == "emergency")
         }
+
+    private fun task(number: Long) = NoticeOpen("application", number)
+
+    /** То же, что открывает мгновенное уведомление о сигнале (server: modules/signals/service/deliver.ts, StaffPushMessage). */
+    internal fun openSignal(signal: ru.urbelyx.staff.network.StaffSignal): NoticeOpen = when {
+        signal.kind == "report_confirm" || signal.kind == "report_review" -> NoticeOpen("report", signal.taskNumber, signal.subjectId, signal.kind, signal.id)
+        signal.kind.startsWith("transfer_") || signal.taskNumber == null -> NoticeOpen("home", signal.taskNumber, type = signal.kind, signalId = signal.id)
+        else -> NoticeOpen("application", signal.taskNumber, type = signal.kind, signalId = signal.id)
+    }
 
     private val SIGNAL_TITLES = mapOf("emergency" to "Похоже на аварию", "overdue" to "Заявка просрочена", "not_taken" to "Заявку никто не взял",
         "unclassified" to "Нужно разобрать заявку", "review" to "Примите работу", "not_accepted" to "Исполнители не приняли заявку", "needs_manual" to "Назначьте исполнителя",
@@ -109,7 +119,7 @@ internal object WorkItems {
 
     /** Предложенная заявка (свободные в очереди службы не звонят). Тот же ключ у push «offer»: отклик на одном пути гасит другой. */
     fun offers(offers: List<ru.urbelyx.staff.network.WorkerOffer>) = offers.filterNot { it.expired || it.free }.map {
-        WorkItem("offer:${it.number}", "Вам предложена заявка №${it.number}", it.topic, "Предложена заявка")
+        WorkItem("offer:${it.number}", "Вам предложена заявка №${it.number}", it.topic, "Предложена заявка", open = NoticeOpen("offers", it.number))
     }
 
     private val RETURNED = setOf("returned", "needs_clarification")
@@ -117,11 +127,11 @@ internal object WorkItems {
     fun unassigned(applications: List<ru.urbelyx.staff.network.ForemanApplication>) = applications
         // Пока ядро само предлагает заявку исполнителям или ждёт смены, начальника не зовём.
         .filter { it.assigneeUserId == null && it.dispatch.isEmpty() && it.status !in setOf("closed", "completed", "awaiting_review") }
-        .map { WorkItem("unassigned:${it.id}", "Заявка без исполнителя ${it.publicNumber}", listOf(it.topic, it.address).filter(String::isNotBlank).joinToString(" · ")) }
+        .map { WorkItem("unassigned:${it.id}", "Заявка без исполнителя ${it.publicNumber}", it.topic, open = task(it.id)) }
 
     fun reports(applications: List<ru.urbelyx.staff.network.ForemanApplication>) = applications
         .filter { it.status == "awaiting_review" }
-        .map { WorkItem("review:${it.id}", "Отчёт на проверку ${it.publicNumber}", listOf(it.assigneeName, it.topic).filter(String::isNotBlank).joinToString(" · ")) }
+        .map { WorkItem("review:${it.id}", "Отчёт на проверку ${it.publicNumber}", it.topic, open = task(it.id)) }
 }
 
 class NewWorkCheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -130,12 +140,22 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
         val token = vault.read() ?: run { cancel(applicationContext); return Result.success() }
         val baseUrl = vault.readBaseUrl().ifBlank { return Result.success() }
         val version = inputData.getString(KEY_VERSION) ?: VERSION_UNKNOWN
-        val (profile, items) = try {
-            if (vault.readAccountType() == "staff") staffItems(baseUrl, token, version) else workerItems(baseUrl, token, version)
-        } catch (failure: Exception) {
-            // No network or a refused session: try again on the next run, never ring about errors.
-            return Result.success()
+        var found: Pair<String, List<WorkItem>>? = null
+        for (pause in PAUSES_MS) {
+            kotlinx.coroutines.delay(pause)
+            try {
+                found = if (vault.readAccountType() == "staff") staffItems(baseUrl, token, version) else workerItems(baseUrl, token, version)
+                break
+            } catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                // Отказ ядра повтором не исправить. А сеть свёрнутому приложению Android открывает не сразу: первый запрос
+                // часто падает, хотя связь есть. Раньше это записывалось как «проверено», и проверок в фоне не было вовсе.
+                if (!worthRetry(failure)) return Result.success()
+            }
         }
+        val (profile, items) = found ?: return if (runAttemptCount < MAX_TRIES) Result.retry() else Result.success()
+        // Пока спрашивали ядро, человек вышел: показывать уже некому.
+        if (vault.read() != token) return Result.success()
         val store = SeenStore(applicationContext)
         val before = store.read(profile)
         val result = NewWorkDetector.detect(before, items)
@@ -159,7 +179,7 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
         SessionVault(applicationContext).readProfileKey()?.let { key ->
             runCatching { WorkerOfflineRepository(applicationContext).saveApplications(key, applications) }
         }
-        return "worker:${me.login}" to WorkItems.signals(signalsApi(baseUrl, version).mine(token), me.login) +
+        return "worker:${me.login}" to WorkItems.signals(signals(baseUrl, token, version), me.login) +
             WorkItems.offers(api.offers(token)) + WorkItems.worker(applications)
     }
 
@@ -169,7 +189,7 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
         val canAssign = "application.update" in me.capabilities && "queue.read" in me.capabilities
         val canReview = "application.completion_review" in me.capabilities
         // Сигналы первыми: показываем не больше пяти, и память «уже видел» тоже не бесконечна.
-        val items = WorkItems.signals(signalsApi(baseUrl, version).mine(token), me.login).toMutableList()
+        val items = WorkItems.signals(signals(baseUrl, token, version), me.login).toMutableList()
         if (canAssign || canReview) {
             for (department in api.departments(token).take(MAX_DEPARTMENTS)) {
                 val here = me.capabilitiesIn(department.id)
@@ -181,7 +201,13 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
         return "staff:${me.id}" to items
     }
 
-    private fun signalsApi(baseUrl: String, version: String) = ru.urbelyx.staff.network.SignalsApi(baseUrl, version)
+    /** Сигналы человека; уведомления о тех, что уже приняли или сняли, сразу уходят из шторки. */
+    private fun signals(baseUrl: String, token: String, version: String): List<ru.urbelyx.staff.network.StaffSignal> {
+        val askedAt = System.currentTimeMillis()
+        return ru.urbelyx.staff.network.SignalsApi(baseUrl, version).mine(token).also { all ->
+            WorkNotices.keepWaitingSignals(applicationContext, all.filter { it.state == "open" }.mapTo(mutableSetOf()) { it.id }, all.size, askedAt)
+        }
+    }
 
     private class SeenStore(context: Context) {
         private val prefs = context.getSharedPreferences("urbelyx-staff-new-work", Context.MODE_PRIVATE)
@@ -209,6 +235,13 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
         private const val MAX_DEPARTMENTS = 10
         private const val MAX_SEEN = 500
         private const val MAX_SHOWN = 5
+        /** Паузы перед попытками внутри одной проверки: пока она идёт, Android держит сеть открытой. */
+        private val PAUSES_MS = longArrayOf(0, 2_000, 5_000, 10_000)
+        /** Дальше ждём следующей проверки через 15 минут. */
+        private const val MAX_TRIES = 3
+
+        internal fun worthRetry(failure: Exception): Boolean = failure is java.io.IOException ||
+            failure is ru.urbelyx.staff.network.WorkerApiException && (failure.status >= 500 || failure.status == 429)
 
         /** Call when a session is active: periodic check every 15 minutes plus one check right now. */
         fun schedule(context: Context, appVersionName: String) {
@@ -247,17 +280,21 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
                     description = "Новые назначенные заявки и отчёты на проверку"
                 })
             }
-            val open = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
-                PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            fun tap(id: Int, open: NoticeOpen?): PendingIntent? = context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launch ->
+                launch.addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                PendingIntent.getActivity(context, id, open?.put(launch) ?: launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             }
             val icon = BrandR.drawable.ic_stat_brand
             val colour = context.getColor(BrandR.color.staff_brand_notification)
             val compat = NotificationManagerCompat.from(context)
             // Шторка ставит выше то, что пришло позже: самые срочные отправляем последними, чтобы они были сверху.
             items.take(MAX_SHOWN).asReversed().forEach { item ->
-                // The lock screen shows only a neutral line; the address is visible after unlocking.
-                val public = NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(icon).setColor(colour).setContentTitle(Brand.NAME).setContentText(item.lockText).build()
-                val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                val id = item.notificationKey.hashCode()
+                // Авария идёт в свой канал, тот же, что у мгновенного уведомления. Его создаёт запуск приложения (StaffPushChannel).
+                val channel = if (item.emergency && manager.getNotificationChannel(WorkNotices.EMERGENCY_CHANNEL) != null) WorkNotices.EMERGENCY_CHANNEL else CHANNEL_ID
+                // The lock screen shows only a neutral line until unlocked.
+                val public = NotificationCompat.Builder(context, channel).setSmallIcon(icon).setColor(colour).setContentTitle(Brand.NAME).setContentText(item.lockText).build()
+                val notification = NotificationCompat.Builder(context, channel)
                     .setSmallIcon(icon)
                     .setColor(colour)
                     .setContentTitle(item.title)
@@ -268,16 +305,17 @@ class NewWorkCheckWorker(context: Context, params: WorkerParameters) : Coroutine
                     .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                     .setPublicVersion(public)
                     .setAutoCancel(true)
-                    .apply { if (open != null) setContentIntent(open) }
+                    .also { WorkNotices.markSignal(it, item.open?.signalId.orEmpty(), item.emergency) }
+                    .apply { tap(id, item.open)?.let(::setContentIntent) }
                     .build()
-                try { compat.notify(item.notificationKey.hashCode(), notification) } catch (_: SecurityException) { }
+                try { compat.notify(id, notification) } catch (_: SecurityException) { }
             }
             if (items.size > MAX_SHOWN) {
                 val summary = NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(icon).setColor(colour)
                     .setContentTitle("Ещё ${items.size - MAX_SHOWN} новых").setContentText("Откройте приложение, чтобы увидеть все")
                     .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(
                         NotificationCompat.Builder(context, CHANNEL_ID).setSmallIcon(icon).setColor(colour).setContentTitle(Brand.NAME).setContentText("Новые заявки").build(),
-                    ).setAutoCancel(true).apply { if (open != null) setContentIntent(open) }.build()
+                    ).setAutoCancel(true).apply { tap(CHANNEL_ID.hashCode(), null)?.let(::setContentIntent) }.build()
                 try { compat.notify(CHANNEL_ID.hashCode(), summary) } catch (_: SecurityException) { }
             }
         }
